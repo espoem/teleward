@@ -14,7 +14,7 @@ React 19 with React Router 8 in framework mode: the public Directory is server-r
 
 ## Users
 
-- **Clinicians in a tele-ICU (doctors; nurses are an open decision).** They watch many bedside camera Streams at once on a ward monitor or a laptop, react to Alerts from live vital signs, and switch Focus to one Bed without losing the rest of the grid. They also run consultations from the WaitingRoom and record Encounters and Observations.
+- **Clinicians (doctors and nurses) in a tele-ICU.** They watch many bedside camera Streams at once on a ward monitor or a laptop, react to Alerts from live vital signs, and switch Focus to one Bed without losing the rest of the grid. They also run consultations from the WaitingRoom and record Encounters and Observations.
 - **Patients.** They book an Appointment through a validated form, wait in the WaitingRoom with a visible position, share a webcam during a consultation, and see only their own records.
 - **Members of the public.** They search the healthcare provider Directory by name, specialty, and location, often on a phone.
 - **Integrators.** They connect third-party apps through the FHIR R4 API with SMART on FHIR scopes.
@@ -39,7 +39,7 @@ teleward is a tele-ICU monitoring and telemedicine consultation platform. It put
 ## Capabilities and Constraints
 
 - Bounded contexts: Identity, Scheduling, Clinical, Monitoring, Directory. One ubiquitous language across code, APIs, events, UI, and docs (GLOSSARY.md, added with the first context).
-- Roles: doctor and patient. A nurse role is proposed and still open. Clinicians use multi-factor authentication. Sign-in uses Amazon Cognito with the authorization-code flow and PKCE.
+- Roles: doctor, nurse, and patient. Clinicians use multi-factor authentication. Sign-in uses Amazon Cognito with the authorization-code flow and PKCE.
 - The AI triage assistant uses free OpenRouter models with a fallback list and a per-user rate limit (20 requests per minute, 50 per day on the free tier). The UI must state clearly when the daily quota is used up.
 - The Directory is bilingual (Czech and English, hreflang cs/en) and server-rendered with schema.org `MedicalClinic` and `Physician` data.
 - Performance budgets gate pull requests: LCP < 2.5 s, INP < 200 ms, CLS < 0.1 (Lighthouse CI, real-user p75 reported).
