@@ -17,10 +17,10 @@ if (endpoint) {
 
 	sdk.start();
 
-	// Flush spans on shutdown; main.ts closes the server and pool, and the process exits once idle.
-	for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-		process.once(signal, () => {
-			sdk.shutdown().catch((error: unknown) => console.error('OpenTelemetry shutdown failed', error));
-		});
-	}
+	// Flush spans only after main.ts has closed the HTTP server and the database pool:
+	// main.ts emits 'teleward:drained' once server.close() and pool.end() complete, and this
+	// module (a side-effect --import) listens for that event instead of owning signal handlers.
+	process.on('teleward:drained', () => {
+		sdk.shutdown().catch((error: unknown) => console.error('OpenTelemetry shutdown failed', error));
+	});
 }

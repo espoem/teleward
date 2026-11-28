@@ -2,9 +2,20 @@
 	"type": "base",
 	"version": "10",
 	"dialect": "postgres",
-	"id": "4e191e64-5517-4506-af30-4e184db5a769",
+	"id": "81d87577-9f36-48b0-80c8-2cbba583da90",
 	"prevIds": ["00000000-0000-0000-0000-000000000000"],
 	"footprints": [
+		{
+			"statementType": "create_enum",
+			"statementTarget": ["enum", "public", "user_role"],
+			"writes": [
+				"s|enum|public.user_role",
+				"n|enum|public.user_role",
+				"e|enum|public.user_role",
+				"n|type|public.user_role"
+			],
+			"reads": ["n|sch|public"]
+		},
 		{
 			"statementType": "create_table",
 			"statementTarget": ["table", "public", "scheduling_appointments"],
@@ -83,7 +94,7 @@
 				"n|rel|public.identity_users_pkey",
 				"n|rel|public.identity_users_email_key"
 			],
-			"reads": ["n|sch|public"]
+			"reads": ["n|sch|public", "n|enum|public.user_role"]
 		}
 	],
 	"ddl": [
@@ -122,6 +133,12 @@
 			"name": "identity_users",
 			"isRlsEnabled": false,
 			"entityType": "tables"
+		},
+		{
+			"schema": "public",
+			"name": "user_role",
+			"values": ["doctor", "nurse", "patient"],
+			"entityType": "enums"
 		},
 		{
 			"schema": "public",
@@ -231,7 +248,7 @@
 			"schema": "public",
 			"table": "clinical_patients",
 			"name": "birth_date",
-			"type": "text",
+			"type": "date",
 			"typeSchema": null,
 			"notNull": true,
 			"dimensions": 0,
@@ -530,8 +547,8 @@
 			"schema": "public",
 			"table": "identity_users",
 			"name": "role",
-			"type": "text",
-			"typeSchema": null,
+			"type": "user_role",
+			"typeSchema": "public",
 			"notNull": true,
 			"dimensions": 0,
 			"default": null,

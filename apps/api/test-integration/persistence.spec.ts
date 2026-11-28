@@ -40,7 +40,7 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const db = createDatabase(pool);
 
 		try {
-			await runMigrations(db);
+			await runMigrations(connectionUri);
 
 			// Verify one table per bounded context can be queried / written to
 			// 1. Identity
@@ -115,6 +115,57 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 			expect(mappedDomain.createdAt.toISOString()).toBe(entity.createdAt.toISOString());
 		} finally {
 			await pool.end();
+		}
+	});
+
+	it('rejects an invalid birth_date at the PostgreSQL level', async () => {
+		const pool = createDatabasePool(connectionUri);
+		const db = createDatabase(pool);
+
+		try {
+			await runMigrations(connectionUri);
+			await expect(db.insert(clinicalPatients).values({ name: 'Bad Date', birthDate: 'not-a-date' })).rejects.toThrow(
+				/.+/,
+			);
+		} finally {
+			await pool.end();
+		}
+	});
+
+	it('rejects an unknown user role at the PostgreSQL level', async () => {
+		const pool = createDatabasePool(connectionUri);
+		const db = createDatabase(pool);
+
+		try {
+			await runMigrations(connectionUri);
+			await expect(db.insert(users).values({ email: 'x@teleward.local', role: 'admin' as never })).rejects.toThrow(
+				/.+/,
+			);
+		} finally {
+			await pool.end();
+		}
+	});
+
+	it('serializes concurrent runMigrations calls on a fresh database', async () => {
+		// Use a fresh database name to avoid leftover state from other tests.
+		const adminPool = createDatabasePool(connectionUri);
+		const dbName = `teleward_conc_${Date.now()}`;
+		await adminPool.query(`CREATE DATABASE ${dbName}`);
+		await adminPool.end();
+
+		const baseUri = connectionUri.replace(/\/[^/]*$/, `/${dbName}`);
+		const poolA = createDatabasePool(baseUri);
+		const dbA = createDatabase(poolA);
+
+		try {
+			await Promise.all([runMigrations(baseUri), runMigrations(baseUri)]);
+			const rows = await dbA.select().from(clinicalPatients);
+			expect(Array.isArray(rows)).toBe(true);
+		} finally {
+			await poolA.end();
+			const cleanupPool = createDatabasePool(connectionUri);
+			await cleanupPool.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
+			await cleanupPool.end();
 		}
 	});
 
