@@ -21,5 +21,6 @@ describe('api HTTP seam', () => {
 		const response = await fetch(`${base}/nope`);
 		expect(response.status).toBe(404);
 		expect(response.headers.get('content-type')).toBe('application/problem+json');
+		expect(await response.json()).toEqual({ type: 'about:blank', title: 'Not Found', status: 404 });
 	});
 });

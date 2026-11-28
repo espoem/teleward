@@ -11,7 +11,12 @@
 			"!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
 			"!{projectRoot}/tsconfig.spec.json"
 		],
-		"sharedGlobals": ["{workspaceRoot}/tsconfig.base.json", "{workspaceRoot}/mise.toml"]
+		"sharedGlobals": [
+			"{workspaceRoot}/tsconfig.base.json",
+			"{workspaceRoot}/mise.toml",
+			"{workspaceRoot}/package.json",
+			"{workspaceRoot}/pnpm-lock.yaml"
+		]
 	},
 	"plugins": [
 		{
