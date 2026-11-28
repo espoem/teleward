@@ -23,6 +23,6 @@ teleward requires structured persistence for its bounded contexts (Identity, Sch
 
 ## Consequences
 
-- Schema changes require generating migration SQL with `pnpm exec drizzle-kit generate --config apps/api/drizzle.config.ts` (run from the repository root) or `pnpm exec drizzle-kit generate --config drizzle.config.ts` (run from `apps/api`), and committing the migration folder.
+- Schema changes require generating migration SQL with `pnpm --filter ./apps/api exec drizzle-kit generate --config drizzle.config.ts` (from the repository root), and committing the migration folder.
 - Production and local start scripts can execute `runMigrations(db)` deterministically before accepting traffic or run `nx run api:migrate`.
 - Ticket 28 is fully closed with positive proof on PostgreSQL 18.7.

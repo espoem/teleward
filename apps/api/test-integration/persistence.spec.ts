@@ -40,7 +40,7 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const db = createDatabase(pool);
 
 		try {
-			await runMigrations(db);
+			await runMigrations(connectionUri);
 
 			// Verify one table per bounded context can be queried / written to
 			// 1. Identity
@@ -123,7 +123,7 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const db = createDatabase(pool);
 
 		try {
-			await runMigrations(db);
+			await runMigrations(connectionUri);
 			await expect(db.insert(clinicalPatients).values({ name: 'Bad Date', birthDate: 'not-a-date' })).rejects.toThrow(
 				/.+/,
 			);
@@ -137,7 +137,7 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const db = createDatabase(pool);
 
 		try {
-			await runMigrations(db);
+			await runMigrations(connectionUri);
 			await expect(db.insert(users).values({ email: 'x@teleward.local', role: 'admin' as never })).rejects.toThrow(
 				/.+/,
 			);
@@ -156,16 +156,13 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const baseUri = connectionUri.replace(/\/[^/]*$/, `/${dbName}`);
 		const poolA = createDatabasePool(baseUri);
 		const dbA = createDatabase(poolA);
-		const poolB = createDatabasePool(baseUri);
-		const dbB = createDatabase(poolB);
 
 		try {
-			await Promise.all([runMigrations(dbA), runMigrations(dbB)]);
+			await Promise.all([runMigrations(baseUri), runMigrations(baseUri)]);
 			const rows = await dbA.select().from(clinicalPatients);
 			expect(Array.isArray(rows)).toBe(true);
 		} finally {
 			await poolA.end();
-			await poolB.end();
 			const cleanupPool = createDatabasePool(connectionUri);
 			await cleanupPool.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
 			await cleanupPool.end();

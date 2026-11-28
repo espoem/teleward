@@ -1,3 +1,4 @@
+CREATE TYPE "user_role" AS ENUM('doctor', 'nurse', 'patient');--> statement-breakpoint
 CREATE TABLE "scheduling_appointments" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 	"patient_id" uuid NOT NULL,
@@ -10,7 +11,7 @@ CREATE TABLE "scheduling_appointments" (
 CREATE TABLE "clinical_patients" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 	"name" text NOT NULL,
-	"birth_date" text NOT NULL,
+	"birth_date" date NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -45,6 +46,6 @@ CREATE TABLE "outbox" (
 CREATE TABLE "identity_users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 	"email" text NOT NULL UNIQUE,
-	"role" text NOT NULL,
+	"role" "user_role" NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
