@@ -1,0 +1,28 @@
+{
+	"name": "@teleward/api",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		"./package.json": "./package.json",
+		".": {
+			"@teleward/source": "./src/index.ts",
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"lint": "oxlint --deny-warnings src",
+		"start": "node dist/main.js"
+	},
+	"dependencies": {
+		"tslib": "2.9.1"
+	},
+	"nx": {
+		"name": "api"
+	}
+}
