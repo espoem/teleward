@@ -1,0 +1,14 @@
+title = "teleward gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "github-pat-classic"
+description = "GitHub classic PAT"
+regex = '''ghp_[A-Za-z0-9]{36,}'''
+tags = ["key", "github"]
+
+[allowlist]
+description = "Allow example and test fixtures"
+paths = ['''(^|/)mise\.local\.toml\.example$''', '''.agents/''']

@@ -1,0 +1,28 @@
+{
+	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
+	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+	onboarding: false,
+	requireConfig: 'optional',
+	dependencyDashboard: true,
+	major: { enabled: true },
+	// Newest majors ship as separate PRs; minors and patches are grouped.
+	packageRules: [
+		{
+			matchUpdateTypes: ['minor', 'patch'],
+			groupName: 'dependencies (non-major)',
+		},
+	],
+	// Managers: npm (pnpm), mise, github-actions, dockerfile, docker-compose.
+	npm: { managerFilePatterns: ['/(^|/)package\\.json$/', '/(^|/)pnpm-workspace\\.yaml$/', '/(^|/)\\.npmrc$/'] },
+	mise: { managerFilePatterns: ['/(^|/)mise\\.toml$/', '/(^|/)mise\\.lock$/'] },
+	'github-actions': { managerFilePatterns: ['/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/'] },
+	dockerfile: { managerFilePatterns: ['/(^|/)deploy/[^/]+\\.Dockerfile$/', '/(^|/)Dockerfile$/'] },
+	'docker-compose': { managerFilePatterns: ['/(^|/)compose\\.ya?ml$/'] },
+	hostRules: [
+		{
+			matchHost: 'npm.pkg.github.com',
+			hostType: 'npm',
+			token: '{{ secrets.GITHUB_PACKAGES_TOKEN }}',
+		},
+	],
+}
