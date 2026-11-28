@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:18.7-alpine
+    container_name: teleward-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: teleward
+      POSTGRES_USER: teleward
+      POSTGRES_PASSWORD: teleward_local_password
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teleward -d teleward"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+
+  floci:
+    image: docker.io/floci/floci:2.5.0
+    container_name: teleward-floci
+    restart: unless-stopped
+    user: root
+    security_opt:
+      - label:disable
+    environment:
+      AWS_DEFAULT_REGION: eu-north-1
+    ports:
+      - "127.0.0.1:4566:4566"
+      - "127.0.0.1:7001-7010:7001-7010"
+    volumes:
+      - ${PODMAN_SOCKET_PATH:-/run/podman/podman.sock}:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/4566; printf \"GET /_floci/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3; read -r line <&3; [[ $$line == *\"200\"* ]]'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  otel-lgtm:
+    image: docker.io/grafana/otel-lgtm:0.41.2
+    container_name: teleward-otel-lgtm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3000" # Grafana Web UI
+      - "127.0.0.1:4317:4317" # OTLP gRPC receiver
+      - "127.0.0.1:4318:4318" # OTLP HTTP receiver
+    volumes:
+      - lgtm-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  postgres-data:
+  lgtm-data:

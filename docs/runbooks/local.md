@@ -32,7 +32,71 @@ hk check --all        # the linters CI runs
 hk fix --all          # apply formatter fixes
 ```
 
-## 4. floci probe
+### Integration tests with Testcontainers
+
+Integration tests run against real PostgreSQL 18.7 via Testcontainers in a dedicated target:
+
+```sh
+# On macOS with Podman:
+export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
+export TESTCONTAINERS_RYUK_DISABLED="true"
+
+mise exec -- pnpm nx run api:integration
+```
+
+Under standard Docker (or in Linux CI), Testcontainers discovers the engine socket automatically without extra environment variables.
+
+## 4. Local stack
+
+The root `compose.yaml` starts PostgreSQL 18.7 (`postgres:18.7-alpine`), floci 2.5.0, and Grafana LGTM (`grafana/otel-lgtm:0.41.2`).
+
+### Start
+
+```sh
+podman compose up -d --wait
+```
+
+The floci service mounts the container runtime socket from `PODMAN_SOCKET_PATH` (default `/run/podman/podman.sock`, the in-VM Podman socket). On Docker, override it before starting: `PODMAN_SOCKET_PATH=/var/run/docker.sock docker compose up -d --wait`. CI does exactly that and then checks `/health`.
+
+All ports bind to `127.0.0.1` only. If another PostgreSQL already holds port 5432, pick a free host port with `POSTGRES_PORT=55432 podman compose up -d --wait` and set `DATABASE_URL = "postgresql://teleward:teleward_local_password@localhost:55432/teleward"` under `[env]` in `mise.local.toml` (mise sets `DATABASE_URL` for the default port).
+
+### Apply migrations
+
+```sh
+# Apply Drizzle migrations to local PostgreSQL:
+pnpm nx run api:migrate
+```
+
+### Run the api with traces
+
+```sh
+pnpm nx run api:build
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm --filter ./apps/api start
+```
+
+`start` loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+
+### Integration tests on Docker
+
+CI runs `nx affected -t integration` on Docker with no extra settings, so the Ryuk reaper stays on. Only the local Podman machine needs `DOCKER_HOST` and `TESTCONTAINERS_RYUK_DISABLED=true` as above.
+
+### Open Grafana (Observability)
+
+Grafana is reachable at [http://localhost:3001](http://localhost:3001) (default credentials: admin / admin). It receives traces via OTLP HTTP on port 4318 (`OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`).
+
+### Stop
+
+```sh
+podman compose stop
+```
+
+### Reset (drop volumes)
+
+```sh
+podman compose down -v
+```
+
+## 5. floci probe
 
 floci emulates the AWS services the stack uses. The probe starts nothing by itself; run floci first:
 

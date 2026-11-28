@@ -21,3 +21,6 @@ DISABLE_TELEMETRY = "1"
 NX_NO_CLOUD = "true"
 # Local `podman compose` uses the pinned Docker Compose binary, the same implementation CI runs.
 PODMAN_COMPOSE_PROVIDER = "docker-compose"
+# The local PostgreSQL from compose.yaml; not a secret. Override it in mise.local.toml when
+# POSTGRES_PORT moves the host port. Deployed environments set their own.
+DATABASE_URL = "postgresql://teleward:teleward_local_password@localhost:5432/teleward"
