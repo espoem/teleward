@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.nx/
+tmp/
+test-results/
+playwright-report/
+*.tsbuildinfo
+# Local secrets and overrides: never commit.
+mise.local.toml
+.env
+.env.*
+vitest.config.*.timestamp*
+.vitest
+out-tsc/
+!mise.local.toml.example
+test-output/

@@ -1,0 +1,16 @@
+{
+	"name": "@teleward/api",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "oxlint --deny-warnings src",
+		"start": "node dist/main.js"
+	},
+	"dependencies": {
+		"tslib": "2.9.1"
+	},
+	"nx": {
+		"name": "api"
+	}
+}
