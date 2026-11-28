@@ -32,7 +32,8 @@ You need [mise](https://mise.jdx.dev), Podman (or Docker), and a GitHub account.
    mise install
    pnpm install
    hk install --mise
-   pnpm check
+   pnpm check            # Nx lint, typecheck, test, build
+   hk check --all        # formatters and the other linters CI runs
    ```
 
 The [local runbook](docs/runbooks/local.md) covers the details, including Linux and CI.

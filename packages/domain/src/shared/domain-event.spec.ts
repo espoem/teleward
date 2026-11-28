@@ -1,13 +1,31 @@
 import { createDomainEvent } from './domain-event.js';
 
 describe('createDomainEvent', () => {
-	it('stamps a unique id and the clock time on an immutable event', () => {
-		const at = new Date('2026-11-28T10:00:00Z');
+	const at = new Date('2026-11-28T10:00:00Z');
+
+	it('stamps a unique id and the clock time', () => {
 		const first = createDomainEvent('monitoring.alert.raised', { bedId: 'B1' }, () => at);
 		const second = createDomainEvent('monitoring.alert.raised', { bedId: 'B1' }, () => at);
 
-		expect(first).toMatchObject({ type: 'monitoring.alert.raised', occurredAt: at, data: { bedId: 'B1' } });
+		expect(first).toEqual({
+			id: expect.any(String),
+			type: 'monitoring.alert.raised',
+			occurredAt: '2026-11-28T10:00:00.000Z',
+			data: { bedId: 'B1' },
+		});
 		expect(first.id).not.toEqual(second.id);
-		expect(Object.isFrozen(first)).toBe(true);
+	});
+
+	it('cannot be changed after it was raised, through the event or the caller’s data', () => {
+		const data = { bedId: 'B1', vitals: { heartRate: 80 } };
+		const event = createDomainEvent('monitoring.alert.raised', data, () => at);
+
+		data.vitals.heartRate = 200;
+		at.setFullYear(2000);
+		expect(event.data.vitals.heartRate).toBe(80);
+		expect(event.occurredAt).toBe('2026-11-28T10:00:00.000Z');
+		expect(() => {
+			(event.data.vitals as { heartRate: number }).heartRate = 1;
+		}).toThrow(TypeError);
 	});
 });
