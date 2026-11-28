@@ -1,4 +1,4 @@
-import { createDomainEvent } from './domain-event.js';
+import { createDomainEvent, type JsonValue } from './domain-event.js';
 
 describe('createDomainEvent', () => {
 	const at = new Date('2026-11-28T10:00:00Z');
@@ -27,5 +27,14 @@ describe('createDomainEvent', () => {
 		expect(() => {
 			(event.data.vitals as { heartRate: number }).heartRate = 1;
 		}).toThrow(TypeError);
+	});
+});
+
+describe('JsonValue', () => {
+	it('admits plain data and keeps out values that freezing cannot make immutable', () => {
+		expectTypeOf<{ bedId: string; vitals: { heartRate: number }[] }>().toExtend<JsonValue>();
+		expectTypeOf<{ at: Date }>().not.toExtend<JsonValue>();
+		expectTypeOf<{ raw: Uint8Array }>().not.toExtend<JsonValue>();
+		expectTypeOf<{ seen: Set<string> }>().not.toExtend<JsonValue>();
 	});
 });
