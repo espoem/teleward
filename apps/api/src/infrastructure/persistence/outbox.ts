@@ -8,8 +8,8 @@ export interface MinimalTransaction {
 }
 
 export interface OutboxOptions {
-	aggregateType?: string;
-	aggregateId?: string;
+	aggregateType: string;
+	aggregateId: string;
 	traceContext?: Record<string, unknown> | null;
 }
 
@@ -19,13 +19,13 @@ export interface OutboxOptions {
 export async function appendToOutbox(
 	tx: MinimalTransaction,
 	event: DomainEvent,
-	options: OutboxOptions = {},
+	options: OutboxOptions,
 ): Promise<void> {
-	const context = options.aggregateType ?? event.type.split('.')[0] ?? 'unknown';
+	const context = options.aggregateType;
 	await tx.insert(outbox).values({
 		id: event.id,
 		aggregateType: context,
-		aggregateId: options.aggregateId ?? event.id,
+		aggregateId: options.aggregateId,
 		eventType: event.type,
 		payload: {
 			specversion: '1.0',

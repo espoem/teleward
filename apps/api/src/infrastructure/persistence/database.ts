@@ -3,8 +3,17 @@ import { dirname, resolve } from 'node:path';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { defineRelations, type ExtractTablesWithRelations } from 'drizzle-orm/relations';
-import { Pool } from 'pg';
-import * as schema from './schema.js';
+import { Client, Pool } from 'pg';
+import { appointments, clinicalPatients, directoryProviders, monitoringBeds, outbox, users } from './schema.js';
+
+const schema = {
+	appointments,
+	clinicalPatients,
+	directoryProviders,
+	monitoringBeds,
+	outbox,
+	users,
+};
 
 export const relations = defineRelations(schema);
 export type DatabaseRelations = ExtractTablesWithRelations<{}, typeof schema>;
@@ -33,7 +42,28 @@ export function getMigrationsFolder(): string {
 	return resolve(dirname(fileURLToPath(import.meta.url)), '../../../src/infrastructure/persistence/migrations');
 }
 
-export async function runMigrations(db: Database, migrationsFolder?: string): Promise<void> {
-	const folder = migrationsFolder || getMigrationsFolder();
-	await migrate(db, { migrationsFolder: folder });
+// Fixed bigint key that serializes concurrent migration runs (pg_advisory_lock).
+export const TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY = 0x74656c6577617264n;
+
+/**
+ * Applies pending migrations on one dedicated session that holds the advisory lock, so a
+ * second runner waits until the first finished. The session has no query timeout: waiting for
+ * the lock or rewriting a table may take longer than the pool's 5 s request budget.
+ */
+export async function runMigrations(
+	connectionString = process.env.DATABASE_URL,
+	migrationsFolder = getMigrationsFolder(),
+): Promise<void> {
+	if (!connectionString) throw new Error('DATABASE_URL is not set (mise.toml sets the local one)');
+	const client = new Client({ connectionString, connectionTimeoutMillis: 3000 });
+	await client.connect();
+	const key = TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY.toString();
+	try {
+		await client.query('SELECT pg_advisory_lock($1::bigint)', [key]);
+		await migrate(drizzle({ client, relations }), { migrationsFolder });
+	} finally {
+		// Closing the session releases the lock even if unlocking fails; never mask a migration error.
+		await client.query('SELECT pg_advisory_unlock($1::bigint)', [key]).catch(() => undefined);
+		await client.end();
+	}
 }
