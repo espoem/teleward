@@ -21,9 +21,22 @@ server.listen(port, () => {
 	console.log(`api listening on :${port}`);
 });
 
-// Stop accepting requests, finish in-flight ones, close the pool; the process exits once idle.
+// Shutdown ordering: stop accepting requests, finish in-flight ones, close the pool,
+// then emit 'teleward:drained' so telemetry.ts can flush OpenTelemetry spans only after
+// the HTTP server and the database pool are fully closed. telemetry.ts listens for
+// 'teleward:drained' (see its comment) instead of registering its own signal handlers.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 	process.once(signal, () => {
-		server.close(() => void pool.end());
+		server.close(() => {
+			pool
+				.end()
+				.then(() => {
+					process.emit('teleward:drained');
+				})
+				.catch((error: unknown) => {
+					console.error('database pool close failed:', error);
+					process.emit('teleward:drained');
+				});
+		});
 	});
 }

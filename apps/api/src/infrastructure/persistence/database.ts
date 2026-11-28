@@ -4,7 +4,16 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { defineRelations, type ExtractTablesWithRelations } from 'drizzle-orm/relations';
 import { Pool } from 'pg';
-import * as schema from './schema.js';
+import { appointments, clinicalPatients, directoryProviders, monitoringBeds, outbox, users } from './schema.js';
+
+const schema = {
+	appointments,
+	clinicalPatients,
+	directoryProviders,
+	monitoringBeds,
+	outbox,
+	users,
+};
 
 export const relations = defineRelations(schema);
 export type DatabaseRelations = ExtractTablesWithRelations<{}, typeof schema>;
@@ -33,7 +42,18 @@ export function getMigrationsFolder(): string {
 	return resolve(dirname(fileURLToPath(import.meta.url)), '../../../src/infrastructure/persistence/migrations');
 }
 
+// Fixed bigint key used to serialize concurrent Drizzle migration runs via pg_advisory_lock.
+export const TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY = 0x74656c6577617264n;
+
 export async function runMigrations(db: Database, migrationsFolder?: string): Promise<void> {
 	const folder = migrationsFolder || getMigrationsFolder();
-	await migrate(db, { migrationsFolder: folder });
+	const pool = (db as unknown as { $client: Pool }).$client;
+	const client = await pool.connect();
+	try {
+		await client.query('SELECT pg_advisory_lock($1::bigint)', [TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY.toString()]);
+		await migrate(db, { migrationsFolder: folder });
+	} finally {
+		await client.query('SELECT pg_advisory_unlock($1::bigint)', [TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY.toString()]);
+		client.release();
+	}
 }

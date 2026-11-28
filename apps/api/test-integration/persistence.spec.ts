@@ -118,6 +118,60 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		}
 	});
 
+	it('rejects an invalid birth_date at the PostgreSQL level', async () => {
+		const pool = createDatabasePool(connectionUri);
+		const db = createDatabase(pool);
+
+		try {
+			await runMigrations(db);
+			await expect(db.insert(clinicalPatients).values({ name: 'Bad Date', birthDate: 'not-a-date' })).rejects.toThrow(
+				/.+/,
+			);
+		} finally {
+			await pool.end();
+		}
+	});
+
+	it('rejects an unknown user role at the PostgreSQL level', async () => {
+		const pool = createDatabasePool(connectionUri);
+		const db = createDatabase(pool);
+
+		try {
+			await runMigrations(db);
+			await expect(db.insert(users).values({ email: 'x@teleward.local', role: 'admin' as never })).rejects.toThrow(
+				/.+/,
+			);
+		} finally {
+			await pool.end();
+		}
+	});
+
+	it('serializes concurrent runMigrations calls on a fresh database', async () => {
+		// Use a fresh database name to avoid leftover state from other tests.
+		const adminPool = createDatabasePool(connectionUri);
+		const dbName = `teleward_conc_${Date.now()}`;
+		await adminPool.query(`CREATE DATABASE ${dbName}`);
+		await adminPool.end();
+
+		const baseUri = connectionUri.replace(/\/[^/]*$/, `/${dbName}`);
+		const poolA = createDatabasePool(baseUri);
+		const dbA = createDatabase(poolA);
+		const poolB = createDatabasePool(baseUri);
+		const dbB = createDatabase(poolB);
+
+		try {
+			await Promise.all([runMigrations(dbA), runMigrations(dbB)]);
+			const rows = await dbA.select().from(clinicalPatients);
+			expect(Array.isArray(rows)).toBe(true);
+		} finally {
+			await poolA.end();
+			await poolB.end();
+			const cleanupPool = createDatabasePool(connectionUri);
+			await cleanupPool.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
+			await cleanupPool.end();
+		}
+	});
+
 	it('inserts outbox row together with state change in a transaction (both persist)', async () => {
 		const pool = createDatabasePool(connectionUri);
 		const db = createDatabase(pool);

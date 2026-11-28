@@ -1,0 +1,68 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "5a61cd27-5837-4f6d-b205-1feca2b97501",
+	"prevIds": ["4e191e64-5517-4506-af30-4e184db5a769"],
+	"footprints": [
+		{
+			"statementType": "create_enum",
+			"statementTarget": ["enum", "public", "user_role"],
+			"writes": [
+				"s|enum|public.user_role",
+				"n|enum|public.user_role",
+				"e|enum|public.user_role",
+				"n|type|public.user_role"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "clinical_patients", "birth_date"],
+			"writes": [
+				"s|colprop|public.clinical_patients.birth_date.type",
+				"s|colprop|public.clinical_patients.birth_date.default"
+			],
+			"reads": ["n|tbl|public.clinical_patients", "n|sch|public", "n|col|public.clinical_patients.birth_date"],
+			"sqlHash": "ed7fa09efc47be28"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "identity_users", "role"],
+			"writes": ["s|colprop|public.identity_users.role.type", "s|colprop|public.identity_users.role.default"],
+			"reads": [
+				"n|tbl|public.identity_users",
+				"n|sch|public",
+				"n|col|public.identity_users.role",
+				"n|enum|public.user_role"
+			],
+			"sqlHash": "3bbcf4c8a439ea00"
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "user_role",
+				"values": ["doctor", "nurse", "patient"],
+				"entityType": "enums"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"clinical_patients\",\"birth_date\"]",
+			"set": {
+				"type": "date"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"identity_users\",\"role\"]",
+			"set": {
+				"type": "user_role",
+				"typeSchema": "public"
+			}
+		}
+	]
+}

@@ -1,10 +1,12 @@
-import { integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { date, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+export const userRole = pgEnum('user_role', ['doctor', 'nurse', 'patient']);
 
 // 1. Identity bounded context: minimal table to prove migrations
 export const users = pgTable('identity_users', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	email: text('email').notNull().unique(),
-	role: text('role').notNull(),
+	role: userRole('role').notNull(),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -22,7 +24,7 @@ export const appointments = pgTable('scheduling_appointments', {
 export const clinicalPatients = pgTable('clinical_patients', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	name: text('name').notNull(),
-	birthDate: text('birth_date').notNull(),
+	birthDate: date('birth_date', { mode: 'string' }).notNull(),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
