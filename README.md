@@ -13,7 +13,7 @@ Status: under active development.
 
 You need [mise](https://mise.jdx.dev), Podman (or Docker), and a GitHub account.
 
-1. Create a classic personal access token with only the `read:packages` scope (GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)). GitHub Packages requires a token even for public packages, and teleward depends on `@espoem/proxyloom-contracts` from there. Store it in the macOS Keychain:
+1. Create a classic personal access token with only the `read:packages` scope (GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)). GitHub Packages requires a token even for public packages, and teleward installs `@espoem/proxyloom-contracts` from there (the Directory consumer adds it). Store it in the macOS Keychain:
 
    ```sh
    security add-generic-password -a "$USER" -s github-packages-read -w

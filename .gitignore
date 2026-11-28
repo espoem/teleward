@@ -13,3 +13,5 @@ mise.local.toml
 vitest.config.*.timestamp*
 .vitest
 out-tsc/
+!mise.local.toml.example
+test-output/

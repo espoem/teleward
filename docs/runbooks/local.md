@@ -17,7 +17,7 @@ GitHub Packages requires a token for every install, public packages included. Us
 
 1. Store it in the Keychain: `security add-generic-password -a "$USER" -s github-packages-read -w` (paste the token at the prompt).
 2. `cp mise.local.toml.example mise.local.toml && mise trust`. The file is git-ignored and reads the token from the Keychain each time mise loads the environment.
-3. Check: `mise exec -- sh -c 'test -n "$NODE_AUTH_TOKEN" && echo token loaded'`.
+3. Check: `mise exec -- sh -c 'test -n "$NODE_AUTH_TOKEN" && test -n "$pnpm_config__auth" && echo token loaded'`.
 
 On Linux without a Keychain, replace the `exec(...)` template with your secret store's command (for example `pass show github/packages-read`). Never write the token into `.npmrc`: pnpm 12 ignores credentials there.
 

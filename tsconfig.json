@@ -2,5 +2,5 @@
 	"extends": "./tsconfig.base.json",
 	"compileOnSave": false,
 	"files": [],
-	"references": [{ "path": "./libs/domain" }, { "path": "./apps/api" }]
+	"references": [{ "path": "./packages/domain" }, { "path": "./apps/api" }]
 }
