@@ -1,0 +1,61 @@
+{
+	"name": "@teleward/functions",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "oxlint --deny-warnings src",
+		"build": "tsc -p tsconfig.json",
+		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"test": "vitest run --config vitest.config.mts"
+	},
+	"dependencies": {
+		"@espoem/proxyloom-contracts": "workspace:*",
+		"@teleward/domain": "workspace:*",
+		"ajv": "8.20.0",
+		"pg": "8.23.1",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.11",
+		"@types/pg": "8.23.1",
+		"typescript": "npm:@typescript/typescript6@6.0.2",
+		"vitest": "5.1.2"
+	},
+	"nx": {
+		"name": "functions",
+		"targets": {
+			"lint": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "oxlint --deny-warnings src",
+					"cwd": "apps/functions"
+				}
+			},
+			"typecheck": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "tsc --noEmit -p tsconfig.json",
+					"cwd": "apps/functions"
+				}
+			},
+			"test": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "vitest run --config vitest.config.mts",
+					"cwd": "apps/functions"
+				}
+			},
+			"build": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "tsc -p tsconfig.json",
+					"cwd": "apps/functions"
+				},
+				"outputs": [
+					"{projectRoot}/dist"
+				]
+			}
+		}
+	}
+}
