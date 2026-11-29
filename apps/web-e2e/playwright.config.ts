@@ -1,0 +1,32 @@
+import { defineConfig, devices } from '@playwright/test';
+import { loadEnv } from './support/env.ts';
+
+// Loads `.env.local` into process.env, which the web servers below inherit.
+loadEnv();
+
+export default defineConfig({
+	testDir: './tests',
+	workers: 1,
+	forbidOnly: Boolean(process.env.CI),
+	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+	outputDir: 'test-results',
+	use: { baseURL: 'http://localhost:5173', trace: 'retain-on-failure' },
+	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+	webServer: [
+		{
+			// `nx run web-e2e:e2e` builds the api first.
+			command: 'node --import ./dist/telemetry.js dist/main.js',
+			cwd: '../api',
+			url: 'http://localhost:3000/health',
+			reuseExistingServer: !process.env.CI,
+			timeout: 60_000,
+		},
+		{
+			command: 'pnpm exec react-router dev',
+			cwd: '../web',
+			url: 'http://localhost:5173',
+			reuseExistingServer: !process.env.CI,
+			timeout: 120_000,
+		},
+	],
+});

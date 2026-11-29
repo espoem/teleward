@@ -1,0 +1,53 @@
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import * as z from 'zod/mini';
+
+/** Environment the api needs to verify Cognito access tokens. */
+const AuthEnv = z.object({
+	COGNITO_ISSUER: z.url(),
+	COGNITO_CLIENT_ID: z.string().check(z.minLength(1)),
+});
+
+/** Claims of a Cognito access token (`token_use=access`) that the api relies on. */
+const AccessTokenClaims = z.object({
+	token_use: z.literal('access'),
+	client_id: z.string(),
+	scope: z.optional(z.string()),
+});
+
+export interface VerifiedAccessToken {
+	/** SMART on FHIR scopes granted to the token, for example `user/*.read`. */
+	scopes: ReadonlySet<string>;
+}
+
+export type AccessTokenVerifier = (token: string) => Promise<VerifiedAccessToken>;
+
+interface AccessTokenVerifierOptions {
+	issuer: string;
+	/** The app client the token was issued to; Cognito access tokens carry it as `client_id`, not `aud`. */
+	clientId: string;
+	/** Resolves the signing key; the JWKS of the pool in production, a local key set in tests. */
+	getKey: JWTVerifyGetKey;
+}
+
+/** Rejects (throws) unless the token is a valid, unexpired RS256 access token of this pool and client. */
+export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): AccessTokenVerifier {
+	return async (token) => {
+		const { payload } = await jwtVerify(token, options.getKey, {
+			issuer: options.issuer,
+			algorithms: ['RS256'],
+		});
+		const claims = z.parse(AccessTokenClaims, payload);
+		if (claims.client_id !== options.clientId) throw new Error('access token was issued to another client');
+		return { scopes: new Set(claims.scope?.split(' ').filter(Boolean)) };
+	};
+}
+
+/** Builds the verifier from `COGNITO_ISSUER` and `COGNITO_CLIENT_ID`, fetching the pool's JWKS lazily. */
+export function createAccessTokenVerifierFromEnv(env: NodeJS.ProcessEnv = process.env): AccessTokenVerifier {
+	const { COGNITO_ISSUER: issuer, COGNITO_CLIENT_ID: clientId } = z.parse(AuthEnv, env);
+	return createAccessTokenVerifier({
+		issuer,
+		clientId,
+		getKey: createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`)),
+	});
+}

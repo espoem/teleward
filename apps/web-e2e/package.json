@@ -1,0 +1,47 @@
+{
+	"name": "@teleward/web-e2e",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"e2e": "playwright test",
+		"typecheck": "tsc --noEmit",
+		"lint": "oxlint --deny-warnings ."
+	},
+	"devDependencies": {
+		"@aws-sdk/client-cognito-identity-provider": "3.1179.0",
+		"@playwright/test": "1.65.1",
+		"otpauth": "9.6.0",
+		"zod": "4.6.7"
+	},
+	"nx": {
+		"name": "web-e2e",
+		"targets": {
+			"e2e": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "pnpm exec playwright test",
+					"cwd": "apps/web-e2e"
+				},
+				"dependsOn": [
+					"api:build"
+				],
+				"cache": false
+			},
+			"typecheck": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "tsc --noEmit",
+					"cwd": "apps/web-e2e"
+				}
+			},
+			"lint": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "oxlint --deny-warnings .",
+					"cwd": "apps/web-e2e"
+				}
+			}
+		}
+	}
+}

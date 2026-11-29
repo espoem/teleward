@@ -96,7 +96,11 @@ podman compose stop
 podman compose down -v
 ```
 
-## 5. floci probe
+## 5. Identity (Cognito on floci)
+
+With the stack up, `pnpm identity:bootstrap` creates the local Cognito pool, groups, app client and seeded users and writes `.env.local`. `docs/runbooks/identity.md` covers the seeded users, running the web app and api, and the e2e suite.
+
+## 6. floci probe
 
 floci emulates the AWS services the stack uses. The probe starts nothing by itself; run floci first:
 

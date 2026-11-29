@@ -1,0 +1,59 @@
+# Identity runbook
+
+Local sign-in uses Cognito as emulated by floci. See [ADR 0003](../adr/0003-identity-and-token-handling.md) for the design and for what floci does and does not do.
+
+## Bootstrap
+
+Start the stack, then create the pool, groups, resource server, app client, scope Lambda and seeded users:
+
+```sh
+podman compose up -d --wait
+pnpm identity:bootstrap
+```
+
+The script is idempotent. It reuses the pool `teleward-local` and rewrites the git-ignored `.env.local` at the repository root with the pool id, client id, endpoints and the seeded credentials. A rerun keeps the TOTP secrets already in `.env.local`. To start clean, run `podman compose down -v`, delete `.env.local`, and bootstrap again. `.env.local` and any `.cognito-*` file hold local-only credentials: never commit them, and never paste their contents into issues or logs.
+
+The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`). Set `TELEWARD_LOCAL_PASSWORD` in `mise.local.toml` (git-ignored) to change the seed password; the default is for local development only.
+
+## Seeded users
+
+| Role    | Email                    | MFA              | Scopes in the access token                    |
+| ------- | ------------------------ | ---------------- | --------------------------------------------- |
+| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read launch fhirUser`    |
+| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read launch fhirUser`    |
+| patient | `patient@teleward.local` | none             | `openid email patient/*.read launch fhirUser` |
+
+The password is `TelewardLocal1!` unless `TELEWARD_LOCAL_PASSWORD` is set. floci's hosted login does not prompt for the TOTP code; the e2e suite proves MFA on the Cognito API sign-in instead.
+
+## Run the stack by hand
+
+```sh
+pnpm nx run api:build
+node --env-file=.env.local --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+pnpm --filter @teleward/web dev
+```
+
+The web app listens on <http://localhost:5173>, which is the registered callback origin (`/auth/callback`). Vite reads the `VITE_COGNITO_*` values from `.env.local`; the api reads `COGNITO_ISSUER` and `COGNITO_CLIENT_ID`.
+
+## Run the e2e suite on Podman
+
+```sh
+export MISE_EXEC_AUTO_INSTALL=0
+podman compose up -d --wait        # POSTGRES_PORT=55432 podman compose up -d --wait if 5432 is taken
+pnpm identity:bootstrap
+pnpm -C apps/web-e2e exec playwright install chromium   # once
+mise exec -- pnpm nx run web-e2e:e2e
+podman compose down -v
+```
+
+If 5432 is taken, also set `DATABASE_URL` for port 55432 in `mise.local.toml` (see `docs/runbooks/local.md`). The target builds the api, and Playwright starts the api (port 3000) and the web dev server (port 5173) itself, or reuses servers already running there. It signs in as doctor, nurse and patient through the hosted login and asserts the role shown, empty `localStorage` and `sessionStorage`, sign-out, the api answers (200 with `user/*.read`, 403 for the patient, 401 without a token), and the TOTP challenge for clinicians. Chromium only.
+
+## CI
+
+The `e2e` job in `.github/workflows/ci.yml` runs the same steps on Docker (`PODMAN_SOCKET_PATH=/var/run/docker.sock`) and uploads the Playwright report when it fails.
+
+## Troubleshooting
+
+- `Invalid input` from the api or the web at start-up: `.env.local` is missing or stale. Run `pnpm identity:bootstrap`.
+- The sign-in button does nothing: the browser console shows the cause. A CORS error on the token endpoint means the web origin is not `http://localhost:5173`.
+- A token is rejected with 401 after `podman compose down -v`: the pool has a new id. Bootstrap again and restart the api.

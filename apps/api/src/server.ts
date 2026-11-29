@@ -1,16 +1,20 @@
 import { createServer, STATUS_CODES, type Server } from 'node:http';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type pg from 'pg';
+import type { AccessTokenVerifier } from './infrastructure/identity/access-token.js';
+import { requireScope } from './interface/http/require-scope.js';
 
 export interface ApiServerOptions {
 	pool: pg.Pool;
+	/** Verifies Cognito access tokens; protected routes are mounted only when it is given. */
+	accessTokens?: AccessTokenVerifier;
 }
 
 export function createExpressApp(options: ApiServerOptions): Express {
 	const app = express();
 	app.use(express.json());
 
-	const { pool } = options;
+	const { pool, accessTokens } = options;
 
 	app.get('/health', async (_req: Request, res: Response) => {
 		try {
@@ -26,6 +30,13 @@ export function createExpressApp(options: ApiServerOptions): Express {
 			});
 		}
 	});
+
+	// Clinicians search patients with the SMART scope user/*.read; patients hold patient/*.read instead.
+	if (accessTokens) {
+		app.get('/fhir/Patient', requireScope(accessTokens, 'user/*.read'), (_req: Request, res: Response) => {
+			res.type('application/fhir+json').json({ resourceType: 'Bundle', type: 'searchset', total: 0, entry: [] });
+		});
+	}
 
 	// RFC 9457 404 handler
 	app.use((_req: Request, res: Response) => {

@@ -1,0 +1,15 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"composite": false,
+		"declaration": false,
+		"declarationMap": false,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"rewriteRelativeImportExtensions": false,
+		"customConditions": [],
+		"lib": ["ES2024", "DOM"],
+		"types": ["node"]
+	},
+	"include": ["playwright.config.ts", "support/**/*.ts", "tests/**/*.ts"]
+}

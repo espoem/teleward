@@ -37,7 +37,8 @@
 			"plugin": "@nx/vitest",
 			"options": {
 				"testTargetName": "test"
-			}
+			},
+			"exclude": ["apps/web/**"]
 		}
 	],
 	"targetDefaults": {
