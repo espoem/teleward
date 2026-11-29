@@ -48,6 +48,18 @@ describe('pre-token-generation handler (floci V1 event)', () => {
 		expect(await scopeOf(event(['auditor']))).toEqual(['openid', 'email']);
 	});
 
+	it('suppresses unknown, foreign-prefixed and whitespace-variant scopes, even for a role that is granted', async () => {
+		const requested = [
+			'openid',
+			'aws.cognito.signin.user.admin',
+			'other/user/*.read',
+			'user/*.read ',
+			' launch',
+			'profile',
+		];
+		expect(await scopeOf(event(['doctor'], requested))).toEqual(['openid', 'profile']);
+	});
+
 	it('grants only what was requested', async () => {
 		expect(await scopeOf(event(['doctor'], ['openid', 'teleward/launch']))).toEqual(['openid', 'launch']);
 		expect(await scopeOf(event(['doctor'], []))).toEqual([]);
@@ -65,6 +77,12 @@ async function suppressed(input: PreTokenGenerationEvent): Promise<string[]> {
 describe('pre-token-generation handler (real Cognito V2 event)', () => {
 	it('suppresses the clinician scopes for a patient', async () => {
 		expect(await suppressed(event(['patient'], ALL, '2'))).toEqual(['teleward/user/*.read']);
+	});
+
+	it('suppresses unknown scopes and keeps allowed prefixed ones for a doctor', async () => {
+		expect(
+			await suppressed(event(['doctor'], [...ALL, 'aws.cognito.signin.user.admin', 'teleward/user/*.read\t'], '2')),
+		).toEqual(['teleward/patient/*.read', 'aws.cognito.signin.user.admin', 'teleward/user/*.read\t']);
 	});
 
 	it('suppresses every SMART scope for a user in several role groups', async () => {

@@ -1,6 +1,8 @@
 import * as oauth from 'oauth4webapi';
 import * as z from 'zod/mini';
+import type { Account } from './env.ts';
 import { loadEnv } from './env.ts';
+import { totpCode } from './totp.ts';
 
 const { env } = loadEnv();
 const origin = 'http://localhost:5173';
@@ -17,9 +19,13 @@ export function scopesOf(accessToken: string): string[] {
 
 /**
  * Runs the authorization-code flow with PKCE against the hosted login without the web app, so a test can
- * craft the `scope` parameter. Returns the access token.
+ * craft the `scope` parameter. Returns the access token. When the hosted login answers the password with a
+ * second-factor form (real Cognito does for clinicians; floci never does), it submits the TOTP code.
  */
-export async function signInRequesting(email: string, password: string, scope: string): Promise<string> {
+export async function signInRequesting(
+	account: Pick<Account, 'email' | 'password' | 'totpSecret'>,
+	scope: string,
+): Promise<string> {
 	const verifier = oauth.generateRandomCodeVerifier();
 	const params = {
 		response_type: 'code',
@@ -33,15 +39,22 @@ export async function signInRequesting(email: string, password: string, scope: s
 	const form = await fetch(`${LOGIN_ENDPOINT}?${new URLSearchParams(params)}`, { redirect: 'manual' });
 	const csrf = /name="_csrf" value="([^"]+)"/.exec(await form.text())?.[1];
 	if (!csrf) throw new Error('The hosted login form has no CSRF field.');
-	const submitted = await fetch(LOGIN_ENDPOINT, {
-		method: 'POST',
-		redirect: 'manual',
-		headers: {
-			'content-type': 'application/x-www-form-urlencoded',
-			cookie: form.headers.get('set-cookie')?.split(';')[0] ?? '',
-		},
-		body: new URLSearchParams({ ...params, _csrf: csrf, username: email, password }),
-	});
+	const cookie = form.headers.get('set-cookie')?.split(';')[0] ?? '';
+	const post = (fields: Record<string, string>) =>
+		fetch(LOGIN_ENDPOINT, {
+			method: 'POST',
+			redirect: 'manual',
+			headers: { 'content-type': 'application/x-www-form-urlencoded', cookie },
+			body: new URLSearchParams({ ...params, ...fields }),
+		});
+	let submitted = await post({ _csrf: csrf, username: account.email, password: account.password });
+	if (submitted.status === 200 && account.totpSecret) {
+		const prompt = await submitted.text();
+		const promptCsrf = /name="_csrf" value="([^"]+)"/.exec(prompt)?.[1];
+		if (promptCsrf && /name="code"/.test(prompt)) {
+			submitted = await post({ _csrf: promptCsrf, code: totpCode(account.totpSecret) });
+		}
+	}
 	const code = new URL(submitted.headers.get('location') ?? '').searchParams.get('code');
 	if (!code) throw new Error(`The hosted login returned no code (status ${submitted.status}).`);
 	const response = await fetch(env.VITE_COGNITO_TOKEN_ENDPOINT, {

@@ -1,9 +1,9 @@
 import { createServer, type Server } from 'node:http';
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type pg from 'pg';
 import type { AccessTokenVerifier } from './infrastructure/identity/access-token.js';
-import { sendProblem } from './interface/http/problem.js';
+import { errorHandler, sendProblem } from './interface/http/problem.js';
 import { requireScope } from './interface/http/require-scope.js';
 
 export interface ApiServerOptions {
@@ -60,12 +60,7 @@ export function createExpressApp(options: ApiServerOptions): Express {
 
 	app.use((_req: Request, res: Response) => sendProblem(res, 404));
 
-	// Never pass err.message on: for a 500 it carries internals such as SQL errors.
-	app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-		const status =
-			typeof err === 'object' && err !== null && 'status' in err && typeof err.status === 'number' ? err.status : 500;
-		sendProblem(res, status >= 400 && status <= 599 ? status : 500);
-	});
+	app.use(errorHandler);
 
 	return app;
 }

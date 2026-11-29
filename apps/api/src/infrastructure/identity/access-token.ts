@@ -1,10 +1,13 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { DEFAULT_RESOURCE_SERVER, scopesOfClaim } from '@teleward/domain';
 import * as z from 'zod/mini';
 
 /** Environment the api needs to verify Cognito access tokens. */
 const AuthEnv = z.object({
 	COGNITO_ISSUER: z.url(),
 	COGNITO_CLIENT_ID: z.string().check(z.minLength(1)),
+	/** Prefix Cognito puts on custom scopes (`teleward/user/*.read`); the api matches the bare SMART name. */
+	COGNITO_RESOURCE_SERVER: z.prefault(z.string().check(z.minLength(1)), DEFAULT_RESOURCE_SERVER),
 });
 
 /** Claims of a Cognito access token (`token_use=access`) that the api relies on. */
@@ -29,6 +32,8 @@ interface AccessTokenVerifierOptions {
 	clientId: string;
 	/** Resolves the signing key; the JWKS of the pool in production, a local key set in tests. */
 	getKey: JWTVerifyGetKey;
+	/** Resource server identifier whose prefix is stripped from scopes. Defaults to `teleward`. */
+	resourceServer?: string;
 }
 
 /** Rejects (throws) unless the token is a valid, unexpired RS256 access token of this pool and client. */
@@ -44,16 +49,21 @@ export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): 
 		if (claims.aud !== undefined && ![claims.aud].flat().includes(options.clientId)) {
 			throw new Error('access token audience is another client');
 		}
-		return { scopes: new Set(claims.scope?.split(' ').filter(Boolean)) };
+		return { scopes: scopesOfClaim(claims.scope ?? '', options.resourceServer ?? DEFAULT_RESOURCE_SERVER) };
 	};
 }
 
 /** Builds the verifier from `COGNITO_ISSUER` and `COGNITO_CLIENT_ID`, fetching the pool's JWKS lazily. */
 export function createAccessTokenVerifierFromEnv(env: NodeJS.ProcessEnv = process.env): AccessTokenVerifier {
-	const { COGNITO_ISSUER: issuer, COGNITO_CLIENT_ID: clientId } = z.parse(AuthEnv, env);
+	const {
+		COGNITO_ISSUER: issuer,
+		COGNITO_CLIENT_ID: clientId,
+		COGNITO_RESOURCE_SERVER: resourceServer,
+	} = z.parse(AuthEnv, env);
 	return createAccessTokenVerifier({
 		issuer,
 		clientId,
+		resourceServer,
 		getKey: createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`)),
 	});
 }

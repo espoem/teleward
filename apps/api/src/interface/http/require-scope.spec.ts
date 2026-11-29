@@ -76,6 +76,22 @@ describe('GET /fhir/Patient scope enforcement', () => {
 		expect(await response.json()).toMatchObject({ title: 'Unauthorized', status: 401 });
 	});
 
+	it('accepts the resource server prefix Cognito puts on custom scopes', async () => {
+		expect((await get(`Bearer ${await token({ scope: 'openid teleward/user/*.read teleward/launch' })}`)).status).toBe(
+			200,
+		);
+	});
+
+	it('rejects a scope with a foreign prefix', async () => {
+		expect((await get(`Bearer ${await token({ scope: 'openid other/user/*.read' })}`)).status).toBe(403);
+	});
+
+	it('rejects whitespace variants of a scope instead of normalising them', async () => {
+		for (const scope of ['user/*.read\t', 'user/*.read\n', ' user/*.read\u00a0', 'User/*.read']) {
+			expect((await get(`Bearer ${await token({ scope })}`)).status).toBe(403);
+		}
+	});
+
 	it('answers 401 for a malformed token', async () => {
 		expect((await get('Bearer not-a-jwt')).status).toBe(401);
 	});
@@ -133,6 +149,28 @@ describe('rate limit on /fhir', () => {
 			expect(limited.headers.get('ratelimit')).toBeTruthy();
 			expect(await limited.json()).toMatchObject({ type: 'about:blank', title: 'Too Many Requests', status: 429 });
 			for (let i = 0; i < 5; i++) expect((await fetch(`${base}/health`)).status).toBe(200);
+		} finally {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
+
+	it('counts invalid-token requests, so a flood of bad tokens still gets 429', async () => {
+		const server = createApiServer({
+			pool,
+			accessTokens: async () => {
+				throw new Error('invalid token');
+			},
+			rateLimitPerMinute: 2,
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		try {
+			const get = () => fetch(`${base}/fhir/Patient`, { headers: { authorization: 'Bearer bad' } });
+			expect((await get()).status).toBe(401);
+			expect((await get()).status).toBe(401);
+			const limited = await get();
+			expect(limited.status).toBe(429);
+			expect(limited.headers.get('content-type')).toContain('application/problem+json');
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}

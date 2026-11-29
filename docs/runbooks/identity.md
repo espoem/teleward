@@ -13,7 +13,7 @@ pnpm identity:bootstrap
 
 The script is idempotent. It reuses the pool `teleward-local` and rewrites the git-ignored `.env.local` at the repository root with the pool id, client id, endpoints and the seeded credentials. A rerun keeps the TOTP secrets already in `.env.local`. To start clean, run `podman compose down -v`, delete `.env.local`, and bootstrap again. `.env.local` and any `.cognito-*` file hold local-only credentials: never commit them, and never paste their contents into issues or logs.
 
-The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`). Set `TELEWARD_LOCAL_PASSWORD` in `mise.local.toml` (git-ignored) to change the seed password; the default is for local development only.
+The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`). The script refuses any endpoint that is not `http://localhost:<port>` or `http://127.0.0.1:<port>`; a deliberate deploy sets `ALLOW_REMOTE_COGNITO=1` and real AWS credentials. The api reads `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, optional `COGNITO_RESOURCE_SERVER` (default `teleward`) and optional `PORT` (1 to 65535). Set `TELEWARD_LOCAL_PASSWORD` in `mise.local.toml` (git-ignored) to change the seed password; the default is for local development only.
 
 ## Seeded users
 

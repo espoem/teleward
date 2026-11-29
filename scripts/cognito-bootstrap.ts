@@ -10,17 +10,26 @@ import * as lambda from '@aws-sdk/client-lambda';
 import { strToU8, zipSync } from 'fflate';
 import * as otpauth from 'otpauth';
 import * as z from 'zod/mini';
+import { assertLocalEndpoint } from './endpoint-guard.ts';
 import { writePrivateFile } from './private-file.ts';
-import { RESOURCE_SERVER, ROLES, SMART_SCOPES, type Role } from './pre-token-generation.ts';
+import {
+	DEFAULT_RESOURCE_SERVER as RESOURCE_SERVER,
+	ROLES,
+	SMART_SCOPES,
+	type Role,
+} from '../packages/domain/src/identity/scopes.ts';
 
 const Env = z.object({
 	AWS_ENDPOINT_URL: z.prefault(z.url(), 'http://localhost:4566'),
 	AWS_DEFAULT_REGION: z.prefault(z.string(), 'eu-north-1'),
 	WEB_ORIGIN: z.prefault(z.url(), 'http://localhost:5173'),
 	// Local development only: the floci stack is not reachable from outside the machine.
+	ALLOW_REMOTE_COGNITO: z.optional(z.string()),
 	TELEWARD_LOCAL_PASSWORD: z.prefault(z.string().check(z.minLength(8)), 'TelewardLocal1!'),
 });
 const env = z.parse(Env, process.env);
+const remote = env.ALLOW_REMOTE_COGNITO === '1';
+assertLocalEndpoint(env.AWS_ENDPOINT_URL, remote);
 
 const POOL_NAME = 'teleward-local';
 const SPA_CLIENT_NAME = 'teleward-spa';
@@ -31,8 +40,12 @@ const ENV_FILE = new URL('../.env.local', import.meta.url);
 
 const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
 
-const credentials = { accessKeyId: 'test', secretAccessKey: 'test' };
-const clientConfig = { region: env.AWS_DEFAULT_REGION, endpoint: env.AWS_ENDPOINT_URL, credentials };
+// floci takes any credentials. A remote endpoint gets the real ones from the default provider chain.
+const clientConfig = {
+	region: env.AWS_DEFAULT_REGION,
+	endpoint: env.AWS_ENDPOINT_URL,
+	...(remote ? {} : { credentials: { accessKeyId: 'test', secretAccessKey: 'test' } }),
+};
 const idp = new cognito.CognitoIdentityProviderClient(clientConfig);
 const fn = new lambda.LambdaClient(clientConfig);
 
@@ -76,10 +89,18 @@ async function ensurePool(): Promise<string> {
 	return required(created.UserPool?.Id, 'user pool id');
 }
 
-/** The Lambda is scripts/pre-token-generation.ts with its types stripped, deployed as an ES module. */
+const stripTypes = (url: string) => stripTypeScriptTypes(readFileSync(new URL(url, import.meta.url), 'utf8'));
+
+/** The Lambda: scripts/pre-token-generation.ts and the shared scopes module, types stripped, as ES modules. */
 function preTokenGenerationZip(): Uint8Array {
-	const source = stripTypeScriptTypes(readFileSync(new URL('./pre-token-generation.ts', import.meta.url), 'utf8'));
-	return zipSync({ 'index.mjs': strToU8(source) });
+	const handler = stripTypes('./pre-token-generation.ts').replace(
+		/'\.\.\/packages\/domain\/src\/identity\/scopes\.ts'/,
+		"'./scopes.mjs'",
+	);
+	return zipSync({
+		'index.mjs': strToU8(handler),
+		'scopes.mjs': strToU8(stripTypes('../packages/domain/src/identity/scopes.ts')),
+	});
 }
 
 async function ensurePreTokenLambda(poolId: string): Promise<string> {
@@ -116,6 +137,23 @@ async function ensurePreTokenLambda(poolId: string): Promise<string> {
 		),
 	);
 	return required(arn, 'function arn');
+}
+
+/** Attaches the trigger, reads it back, and retries once. A pool without it would issue unfiltered scopes. */
+async function attachPreTokenTrigger(poolId: string, preTokenArn: string): Promise<void> {
+	for (const attempt of [1, 2]) {
+		try {
+			await setPreTokenTrigger(poolId, preTokenArn);
+			const { UserPool } = await idp.send(new cognito.DescribeUserPoolCommand({ UserPoolId: poolId }));
+			if (UserPool?.LambdaConfig?.PreTokenGeneration === preTokenArn) return;
+		} catch (error) {
+			if (attempt === 2) console.error('Attaching the pre-token trigger failed:', error);
+		}
+	}
+	console.error(
+		`FATAL: pool ${poolId} has no pre-token-generation trigger and would issue unfiltered scopes. Rerun the bootstrap.`,
+	);
+	process.exit(1);
 }
 
 /** Sets the pool's trigger. UpdateUserPool replaces unspecified settings on real Cognito, so it restates them. */
@@ -322,7 +360,7 @@ await setPreTokenTrigger(poolId, undefined);
 try {
 	for (const role of ROLES) users[role] = await seedUser(poolId, testClientId, role, previous);
 } finally {
-	await setPreTokenTrigger(poolId, preTokenArn);
+	await attachPreTokenTrigger(poolId, preTokenArn);
 }
 writePrivateFile(ENV_FILE, renderEnv(poolId, clientId, testClientId, users));
 console.log(`Cognito bootstrap complete: pool ${poolId}, client ${clientId}. Wrote .env.local.`);

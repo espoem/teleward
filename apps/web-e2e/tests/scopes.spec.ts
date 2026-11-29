@@ -17,19 +17,19 @@ const doctor = accounts.find((account) => account.role === 'doctor')!;
 const ALL = 'openid email teleward/patient/*.read teleward/user/*.read teleward/launch teleward/fhirUser';
 
 test('a patient who asks for user/*.read gets no user/*.read', async () => {
-	const scopes = scopesOf(await signInRequesting(patient.email, patient.password, ALL));
+	const scopes = scopesOf(await signInRequesting(patient, ALL));
 	expect(scopes).toContain('patient/*.read');
 	expect(scopes).not.toContain('user/*.read');
 });
 
 test('a patient who asks only for user/*.read gets no SMART scope at all', async () => {
-	const scopes = scopesOf(await signInRequesting(patient.email, patient.password, 'openid teleward/user/*.read'));
+	const scopes = scopesOf(await signInRequesting(patient, 'openid teleward/user/*.read'));
 	expect(scopes).not.toContain('user/*.read');
 	expect(scopes).not.toContain('patient/*.read');
 });
 
 test('a doctor who asks for patient/*.read gets no patient/*.read', async () => {
-	const scopes = scopesOf(await signInRequesting(doctor.email, doctor.password, ALL));
+	const scopes = scopesOf(await signInRequesting(doctor, ALL));
 	expect(scopes).toContain('user/*.read');
 	expect(scopes).not.toContain('patient/*.read');
 });
@@ -70,7 +70,7 @@ test.describe('a user in two role groups', () => {
 	});
 
 	test('gets no SMART scope and no escalation to the clinician role', async () => {
-		const scopes = scopesOf(await signInRequesting(email, password, ALL));
+		const scopes = scopesOf(await signInRequesting({ email, password, totpSecret: undefined }, ALL));
 		expect(scopes).not.toContain('user/*.read');
 		expect(scopes).not.toContain('patient/*.read');
 		expect(scopes).not.toContain('launch');

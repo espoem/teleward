@@ -1,21 +1,13 @@
 // Cognito pre-token-generation trigger. It alone decides which SMART on FHIR scopes a token carries, so a
 // crafted authorize request cannot widen them. Written as erasable TypeScript: the bootstrap strips the types
-// and deploys this file unchanged as the Lambda, and the unit tests import it directly.
-
-export const ROLES = ['doctor', 'nurse', 'patient'] as const;
-export type Role = (typeof ROLES)[number];
-
-/** Cognito resource server identifier: the app client requests scopes as `teleward/<scope>`. */
-export const RESOURCE_SERVER = 'teleward';
-
-export const SMART_SCOPES = ['patient/*.read', 'user/*.read', 'launch', 'fhirUser'] as const;
-
-// Clinicians read across patients (user/*); a patient reads only their own record (patient/*).
-export const ROLE_SCOPES: Record<Role, readonly string[]> = {
-	doctor: ['user/*.read', 'launch', 'fhirUser'],
-	nurse: ['user/*.read', 'launch', 'fhirUser'],
-	patient: ['patient/*.read', 'launch', 'fhirUser'],
-};
+// and deploys this file with scopes.ts as the Lambda, and the unit tests import it directly.
+import {
+	DEFAULT_RESOURCE_SERVER,
+	normalizeScope,
+	ROLE_SCOPES,
+	ROLES,
+	SMART_SCOPES,
+} from '../packages/domain/src/identity/scopes.ts';
 
 export interface PreTokenGenerationEvent {
 	version?: string;
@@ -29,28 +21,27 @@ function granted(groups: readonly string[]): readonly string[] {
 	return roles.length === 1 ? ROLE_SCOPES[roles[0]!] : [];
 }
 
-const smartName = (scope: string): string | undefined => {
-	const name = scope.startsWith(`${RESOURCE_SERVER}/`) ? scope.slice(RESOURCE_SERVER.length + 1) : scope;
-	return (SMART_SCOPES as readonly string[]).includes(name) ? name : undefined;
-};
-
 export async function handler(event: PreTokenGenerationEvent): Promise<PreTokenGenerationEvent> {
 	const requested = event.request.scopes ?? [];
 	const allowed = granted(event.request.groupConfiguration?.groupsToOverride ?? []);
+	// A requested scope survives only if it is a known OpenID Connect scope, or a SMART scope the role grants.
+	// Unknown, malformed and foreign-prefixed scopes are suppressed.
 	const kept = requested.filter((scope) => {
-		const name = smartName(scope);
-		return name === undefined || allowed.includes(name);
+		const name = normalizeScope(scope, DEFAULT_RESOURCE_SERVER);
+		if (name === undefined) return false;
+		return !(SMART_SCOPES as readonly string[]).includes(name) || allowed.includes(name);
 	});
-	const suppressed = requested.filter((scope) => !kept.includes(scope));
 
 	if (event.version === '2') {
-		// Real Cognito (V2 event): remove the scopes the user's role does not grant from the access token.
+		// Real Cognito (V2 event): remove everything not kept from the access token. The scopes that stay keep
+		// their resource server prefix; the api strips it with the same normalizeScope.
+		const suppressed = requested.filter((scope) => !kept.includes(scope));
 		event.response = {
 			claimsAndScopeOverrideDetails: { accessTokenGeneration: { scopesToSuppress: suppressed } },
 		};
 	} else {
-		// floci (V1 event): replace the scope claim with the granted scopes, in the bare SMART form the api checks.
-		const scope = kept.map((name) => smartName(name) ?? name).join(' ');
+		// floci (V1 event): replace the scope claim with the kept scopes in their bare form.
+		const scope = kept.map((name) => normalizeScope(name, DEFAULT_RESOURCE_SERVER)).join(' ');
 		event.response = { claimsOverrideDetails: { claimsToAddOrOverride: { scope } } };
 	}
 	return event;
