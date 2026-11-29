@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { AccessTokenVerifier } from '@teleward/identity';
-import { parseStreamPath, VIEWER_SUBPROTOCOL, type StreamId } from '@teleward/media-protocol';
+import { parseStreamPath, VIEWER_SUBPROTOCOL, type Rendition, type StreamId } from '@teleward/media-protocol';
 import type { Logger } from 'pino';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -90,8 +90,11 @@ function answerHttp(response: ServerResponse, path: string | undefined, closing:
 		.end('{"type":"about:blank","title":"Not Found","status":404}');
 }
 
+const keyOf = (streamId: StreamId, rendition: Rendition) => `${streamId}/${rendition}`;
+
 export function createGateway({ config, verifyAccessToken, logger }: GatewayOptions): Gateway {
-	const streams = new Map<StreamId, LiveStream>();
+	// One LiveStream per Rendition of a Stream: each has its own producer, init segment and last GOP.
+	const streams = new Map<string, LiveStream>();
 	const clients = new Map<WebSocket, { alive: boolean }>();
 	let viewerCount = 0;
 	let verifying = 0;
@@ -106,16 +109,18 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 	});
 	const producerSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PRODUCER_MESSAGE_BYTES });
 
-	const streamOf = (streamId: StreamId): LiveStream => {
-		let stream = streams.get(streamId);
+	const streamOf = (streamId: StreamId, rendition: Rendition): LiveStream => {
+		const key = keyOf(streamId, rendition);
+		let stream = streams.get(key);
 		if (!stream) {
 			stream = new LiveStream(config.maxViewerBufferedBytes);
-			streams.set(streamId, stream);
+			streams.set(key, stream);
 		}
 		return stream;
 	};
-	const forgetIfIdle = (streamId: StreamId) => {
-		if (streams.get(streamId)?.isIdle) streams.delete(streamId);
+	const forgetIfIdle = (streamId: StreamId, rendition: Rendition) => {
+		const key = keyOf(streamId, rendition);
+		if (streams.get(key)?.isIdle) streams.delete(key);
 	};
 
 	/** One timer pings every socket. A socket that never answered the previous ping is dead: terminate it. */
@@ -141,27 +146,27 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 		socket.on('error', (error) => logger.debug({ err: error }, 'websocket error'));
 	};
 
-	const serveViewer = (socket: WebSocket, streamId: StreamId) => {
+	const serveViewer = (socket: WebSocket, streamId: StreamId, rendition: Rendition) => {
 		track(socket);
 		viewerCount += 1;
-		const stream = streamOf(streamId);
+		const stream = streamOf(streamId, rendition);
 		stream.addViewer(socket);
-		logger.info({ streamId, viewers: viewerCount }, 'viewer joined');
+		logger.info({ streamId, rendition, viewers: viewerCount }, 'viewer joined');
 		socket.on('message', () => socket.close(CLOSE_POLICY_VIOLATION, 'viewers send nothing'));
 		socket.on('close', () => {
 			viewerCount -= 1;
 			stream.removeViewer(socket);
-			forgetIfIdle(streamId);
-			logger.info({ streamId, viewers: viewerCount }, 'viewer left');
+			forgetIfIdle(streamId, rendition);
+			logger.info({ streamId, rendition, viewers: viewerCount }, 'viewer left');
 		});
 	};
 
-	const serveProducer = (socket: WebSocket, streamId: StreamId) => {
+	const serveProducer = (socket: WebSocket, streamId: StreamId, rendition: Rendition) => {
 		track(socket);
-		const stream = streamOf(streamId);
+		const stream = streamOf(streamId, rendition);
 		stream.attachProducer(socket)?.close(CLOSE_GOING_AWAY, 'replaced by a newer producer');
 		const splitter = new Fmp4Splitter();
-		logger.info({ streamId }, 'producer attached');
+		logger.info({ streamId, rendition }, 'producer attached');
 		socket.on('message', (data, isBinary) => {
 			if (!isBinary || !Buffer.isBuffer(data)) {
 				socket.close(CLOSE_UNSUPPORTED_DATA, 'binary media only');
@@ -177,14 +182,14 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 			} catch (error) {
 				if (!(error instanceof Fmp4FormatError)) throw error;
 				// The details go to the log. The producer gets a fixed close reason.
-				logger.warn({ streamId, reason: error.message }, 'producer sent invalid media');
+				logger.warn({ streamId, rendition, reason: error.message }, 'producer sent invalid media');
 				socket.close(CLOSE_INVALID_DATA, 'invalid media');
 			}
 		});
 		socket.on('close', () => {
 			stream.detachProducer(socket);
-			forgetIfIdle(streamId);
-			logger.info({ streamId }, 'producer detached');
+			forgetIfIdle(streamId, rendition);
+			logger.info({ streamId, rendition }, 'producer detached');
 		});
 	};
 
@@ -202,7 +207,9 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 
 		if (target.role === 'ingest') {
 			if (!isProducer(request, config.ingestToken)) return rejectUpgrade(socket, 401);
-			producerSockets.handleUpgrade(request, socket, head, (ws) => serveProducer(ws, target.streamId));
+			producerSockets.handleUpgrade(request, socket, head, (ws) =>
+				serveProducer(ws, target.streamId, target.rendition),
+			);
 			return;
 		}
 
@@ -223,7 +230,7 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 		if (socket.destroyed) return;
 		// The gateway began closing while the token was being verified: answer instead of leaving the client hanging.
 		if (closing) return rejectUpgrade(socket, 503);
-		viewerSockets.handleUpgrade(request, socket, head, (ws) => serveViewer(ws, target.streamId));
+		viewerSockets.handleUpgrade(request, socket, head, (ws) => serveViewer(ws, target.streamId, target.rendition));
 	};
 
 	const server = createServer((request, response) => answerHttp(response, pathOf(request), closing));

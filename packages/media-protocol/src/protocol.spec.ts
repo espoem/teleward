@@ -4,6 +4,7 @@ import {
 	encodeViewerMessage,
 	mimeTypeOf,
 	parseStreamPath,
+	Rendition,
 	StreamId,
 	streamPath,
 } from './protocol.js';
@@ -47,8 +48,55 @@ describe('StreamId', () => {
 
 describe('parseStreamPath', () => {
 	it('round-trips both roles', () => {
-		expect(parseStreamPath(streamPath('viewer', 'bed-1'))).toEqual({ role: 'viewer', streamId: 'bed-1' });
-		expect(parseStreamPath(streamPath('ingest', 'bed-1'))).toEqual({ role: 'ingest', streamId: 'bed-1' });
+		expect(parseStreamPath(streamPath('viewer', 'bed-1'))).toEqual({
+			role: 'viewer',
+			streamId: 'bed-1',
+			rendition: '360p',
+		});
+		expect(parseStreamPath(streamPath('ingest', 'bed-1'))).toEqual({
+			role: 'ingest',
+			streamId: 'bed-1',
+			rendition: '360p',
+		});
+	});
+
+	it('names the Rendition in one segment, and 360p has none', () => {
+		expect(streamPath('viewer', 'bed-1', '360p')).toBe('/streams/bed-1');
+		expect(streamPath('viewer', 'bed-1', '720p')).toBe('/streams/bed-1/720p');
+		expect(streamPath('ingest', 'bed-2', '720p')).toBe('/ingest/bed-2/720p');
+		expect(parseStreamPath('/streams/bed-1/720p')).toEqual({ role: 'viewer', streamId: 'bed-1', rendition: '720p' });
+		expect(parseStreamPath('/ingest/bed-2/720p')).toEqual({ role: 'ingest', streamId: 'bed-2', rendition: '720p' });
+	});
+
+	it.each([
+		'/streams/bed-1/360p',
+		'/streams/bed-1/720p/',
+		'/streams/bed-1/720p/x',
+		'/streams/bed-1/1080p',
+		'/streams/bed-1/720P',
+		'/streams/bed-1/720p\n',
+		'/streams/bed-1/\u0001720p',
+		'/streams/bed-1/720p\u0085',
+		'/streams/bed-1/ 720p',
+		'/streams/bed-1/',
+		'/streams/bed-1//720p',
+		'/streams/bed-1/%37%32%30p',
+		'/streams//720p',
+		'/ingest/bed-1/360p',
+	])('gives nothing for the rendition path %j', (path) => {
+		expect(parseStreamPath(path)).toBeUndefined();
+	});
+
+	it('scans a path of 50k slashes or characters in under 200 ms', () => {
+		for (const hostile of [
+			`/streams/bed-1/${'7'.repeat(50_000)}`,
+			`/streams/${'/'.repeat(50_000)}`,
+			`/streams/a${'/720p'.repeat(12_500)}`,
+		]) {
+			const started = performance.now();
+			expect(parseStreamPath(hostile)).toBeUndefined();
+			expect(performance.now() - started).toBeLessThan(200);
+		}
 	});
 
 	it.each([
@@ -68,6 +116,18 @@ describe('parseStreamPath', () => {
 		expect(parseStreamPath(`/streams/${id}`)).toBeUndefined();
 		expect(parseStreamPath(`/ingest/${id}`)).toBeUndefined();
 	});
+});
+
+describe('Rendition', () => {
+	it.each(['360p', '720p'])('accepts %s', (value) => {
+		expect(Rendition.safeParse(value).success).toBe(true);
+	});
+	it.each(['', ' ', '720p\n', '720P', '1080p', '720', 'p720', '\u0001', '\u0085720p', null, 720])(
+		'rejects %j',
+		(value) => {
+			expect(Rendition.safeParse(value).success).toBe(false);
+		},
+	);
 });
 
 describe('AvcCodec', () => {
