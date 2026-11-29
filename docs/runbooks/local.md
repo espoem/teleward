@@ -135,3 +135,14 @@ pnpm exec modern-web-guidance legacy-scan apps/web/app --json       # legacy web
 The first run of the `impeccable` launcher downloads its engine (version in `.claude/skills/impeccable/scripts/VERSION`) from GitHub Releases and verifies it against `engine-checksums.txt`; the same two scans run in `.github/workflows/design.yml`.
 
 Preview a theme without changing the operating system: in the browser console on the signed-in page run `document.documentElement.dataset.theme = 'dark'` (or `'light'`; `delete document.documentElement.dataset.theme` returns to the system setting). The sign-in flow needs the stack and `pnpm identity:bootstrap` (see `docs/runbooks/identity.md`); with floci's hosted login the seeded `doctor`, `nurse` and `patient` users show the clinician shell twice and the no-access notice once.
+
+## 8. Quality gates
+
+GitHub Actions workflows are linted by zizmor (pinned in `mise.toml`) through the `zizmor` step in `hk.pkl`, which runs in `hk check --all` and the pre-commit hook. The step runs offline, so no GitHub token is needed to commit:
+
+```sh
+mise exec -- zizmor --offline --min-severity low --persona regular .github/workflows
+mise exec -- hk check --all
+```
+
+CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
