@@ -71,10 +71,11 @@ pnpm nx run api:migrate
 
 ```sh
 pnpm nx run api:build
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm --filter ./apps/api start
+pnpm identity:bootstrap   # the api needs COGNITO_ISSUER and COGNITO_CLIENT_ID from .env.local
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 ```
 
-`start` loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+The command loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
 
 ### Integration tests on Docker
 
