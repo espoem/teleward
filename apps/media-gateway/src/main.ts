@@ -1,7 +1,7 @@
 import { onStopRequested } from './lifecycle.js';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { pino } from 'pino';
-import { loadGatewayConfig } from './config.js';
+import { configWarnings, loadGatewayConfig } from './config.js';
 import { createGateway, type Gateway } from './gateway.js';
 
 const logger = pino({
@@ -32,6 +32,7 @@ onStopRequested(shutdown);
 
 try {
 	const config = loadGatewayConfig();
+	for (const warning of configWarnings(config)) logger.warn(warning);
 	const verifyAccessToken = createAccessTokenVerifierFromEnv();
 	if (!stopping) {
 		const started = createGateway({ config, verifyAccessToken, logger });

@@ -61,32 +61,41 @@ function connect(deps: StreamDeps, streamId: string, token: string, player: Play
 }
 
 /**
- * One connection to the gateway for one Stream. Returns whether the Stream played, so the caller knows
- * whether the connection counts as healthy.
+ * One connection to the gateway for one Stream. Sets `outcome.played` as soon as the Stream plays, so the caller knows
+ * whether the connection was healthy even when the session ends with an error.
  */
-function* viewSession(deps: StreamDeps, streamId: string, token: string, video: HTMLVideoElement, attempt: number) {
-	const player = deps.createPlayer(video);
-	const channel: EventChannel<SocketEvent> = yield call(connect, deps, streamId, token, player);
+function* viewSession(
+	deps: StreamDeps,
+	streamId: string,
+	token: string,
+	video: HTMLVideoElement,
+	attempt: number,
+	outcome: { played: boolean },
+) {
 	const report = (status: StreamStatus) => put(statusChanged({ streamId, status, attempt }));
-	let played = false;
+	let player: Player | undefined;
+	let channel: EventChannel<SocketEvent> | undefined;
 	try {
+		// Inside the try, so a player that was created is destroyed even when connecting throws.
+		player = deps.createPlayer(video);
+		channel = yield call(connect, deps, streamId, token, player);
 		while (true) {
-			const event: SocketEvent = yield take(channel);
-			if (event.kind === 'closed') return played;
+			const event: SocketEvent = yield take(channel!);
+			if (event.kind === 'closed') return;
 			if (event.kind === 'media') player.append(event.bytes);
 			else if (event.kind === 'message' && event.message.type === 'stream') {
 				player.reset(event.message.codec);
 				yield report('buffering');
 			} else if (event.kind === 'message') yield report('offline');
 			else if (event.event === 'playing') {
-				played = true;
+				outcome.played = true;
 				yield report('live');
 			} else if (event.event === 'waiting') yield report('buffering');
 			else yield report('offline');
 		}
 	} finally {
-		channel.close();
-		player.destroy();
+		channel?.close();
+		player?.destroy();
 	}
 }
 
@@ -105,13 +114,14 @@ function* keepStreamPlaying(deps: StreamDeps, streamId: string) {
 		}
 		// A failure inside one session (a rejected append, a player that cannot be created) ends that session only.
 		// The loop below still backs off and reconnects. Cancelling the watch is not an exception and passes through.
-		let played = false;
+		const outcome = { played: false };
 		try {
-			played = yield call(viewSession, deps, streamId, token, video, attempt);
+			yield call(viewSession, deps, streamId, token, video, attempt, outcome);
 		} catch (error) {
 			console.error('The Stream session failed; reconnecting.', error);
 		}
-		if (played) {
+		// A Stream that played before its session failed was healthy, so the backoff starts over.
+		if (outcome.played) {
 			attempt = 0;
 			backoff = retry.next();
 		}

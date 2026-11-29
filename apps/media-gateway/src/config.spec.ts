@@ -1,4 +1,4 @@
-import { loadGatewayConfig } from './config.js';
+import { configWarnings, loadGatewayConfig } from './config.js';
 
 const token = 'x'.repeat(32);
 
@@ -70,5 +70,21 @@ describe('loadGatewayConfig', () => {
 		expect(loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, MEDIA_PING_INTERVAL_MS: '59999' }).pingIntervalMs).toBe(
 			59_999,
 		);
+	});
+});
+
+const load = (extra: Record<string, string> = {}) => loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, ...extra });
+
+describe('configWarnings', () => {
+	it('warns in production when no proxy is trusted', () => {
+		expect(configWarnings(load(), { NODE_ENV: 'production' })).toEqual([expect.stringContaining('MEDIA_TRUST_PROXY')]);
+	});
+
+	it.each([
+		['production with one trusted proxy', { NODE_ENV: 'production' }, { MEDIA_TRUST_PROXY: '1' }],
+		['development', { NODE_ENV: 'development' }, {}],
+		['no NODE_ENV', {}, {}],
+	])('stays quiet in %s', (_name, env, extra) => {
+		expect(configWarnings(load(extra), env)).toEqual([]);
 	});
 });

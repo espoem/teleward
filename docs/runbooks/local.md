@@ -200,7 +200,7 @@ Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack o
 - `MEDIA_PING_INTERVAL_MS` (gateway): ping every socket, default `25000`, at most `59999` because the ALB idles out at 60 s.
 - `MEDIA_MAX_VIEWERS` (gateway): default `200`; viewers beyond it get 503.
 - `MEDIA_UPGRADES_PER_MINUTE` (gateway): default `120`; upgrades one client address may attempt per minute before the gateway answers 429.
-- `MEDIA_TRUST_PROXY` (gateway): default `0`; the number of proxies in front (ECS behind the ALB: `1`), so the client address is read from `X-Forwarded-For`.
+- `MEDIA_TRUST_PROXY` (gateway): default `0`; the number of proxies in front, so the client address is read from `X-Forwarded-For`. Required: `1` behind the ALB. With `0` in production every client shares one upgrade rate limit, and the gateway logs a warning at startup when `NODE_ENV=production`. The deploy slice (ticket 17) must set it.
 - `MEDIA_MAX_VIEWER_BUFFERED_BYTES` (gateway): default `8388608`; a slower viewer is closed and reconnects at the live edge.
 - `GATEWAY_URL` (stream-sim): default `ws://127.0.0.1:8090`; `wss:` anywhere, `ws:` to loopback only.
 - `STREAM_IDS` (stream-sim): comma-separated Stream ids, one synthetic Bed each, default `bed-1`.

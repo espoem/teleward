@@ -155,7 +155,8 @@ describe('Stream lifecycle', () => {
 
 	it('closes a viewer that falls behind, so it reconnects at the live edge, and keeps serving the others', async () => {
 		await harness.close();
-		harness = await startGateway({ maxViewerBufferedBytes: 64 * 1024 });
+		// Big enough that a quick viewer in this same busy process is not mistaken for a slow one, small enough for 25 MB to fill it.
+		harness = await startGateway({ maxViewerBufferedBytes: 4 * 1024 * 1024 });
 		const source = await producer();
 		source.socket.send(init);
 		const slow = await viewer();

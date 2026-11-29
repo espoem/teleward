@@ -109,6 +109,17 @@ describe('the gateway process', () => {
 		expect(run.output()).not.toContain(SECRET);
 	});
 
+	it.each([
+		['warns', {}, true],
+		['stays quiet with one trusted proxy', { MEDIA_TRUST_PROXY: '1' }, false],
+	])('in production %s about MEDIA_TRUST_PROXY', async (_name, extra, warns) => {
+		const run = launched({ PORT: String(await freePort()), NODE_ENV: 'production', ...extra });
+		await waitForOutput(run, '"listening"');
+		expect(run.output().includes('MEDIA_TRUST_PROXY is 0 in production')).toBe(warns);
+		run.child.kill('SIGTERM');
+		expect(await run.exit).toEqual({ code: 0, signal: null });
+	});
+
 	it('exits 1 through the same path when the port is taken', async () => {
 		const taken = createServer().listen(0, '127.0.0.1');
 		await once(taken, 'listening');

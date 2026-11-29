@@ -230,6 +230,48 @@ describe('the stream saga', () => {
 		logged.mockRestore();
 	});
 
+	it('resets the backoff when a Stream that had played fails on append, and destroys the player', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		await watch();
+		// A first connection that never plays fails: attempt 1.
+		sockets[0]!.close();
+		await until(() => sockets.length >= 2, 'the reconnect');
+		// The second connection plays, then its append fails.
+		sockets[1]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players[1]!.resets.length === 1, 'the stream message');
+		players[1]!.fire('playing');
+		await until(() => status().status === 'live', 'live');
+		appendFails = true;
+		sockets[1]!.send(Buffer.alloc(40));
+		await until(() => players[1]!.destroyed, 'the session to end');
+		// It played, so the count starts over at 1. Without the reset it would continue from 1 to 2.
+		expect(status().attempt).toBe(1);
+		logged.mockRestore();
+	});
+
+	it('destroys the player when connecting throws, and reconnects', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const original = app;
+		app.stop();
+		let first = true;
+		app = createAppStore({
+			...deps(),
+			gatewayUrl: () => {
+				if (first) {
+					first = false;
+					throw new Error('no gateway url');
+				}
+				return deps().gatewayUrl();
+			},
+		});
+		await watch();
+		expect(original).not.toBe(app);
+		expect(players[0]!.destroyed).toBe(true);
+		await until(() => players.length >= 2, 'a second player after the retry');
+		expect(players[1]!.destroyed).toBe(false);
+		logged.mockRestore();
+	});
+
 	it('starts one watcher per Stream: a second request while one runs opens no second socket or player', async () => {
 		await watch();
 		sockets[0]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));

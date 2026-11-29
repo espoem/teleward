@@ -55,3 +55,13 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
 		trustProxyHops: parsed.MEDIA_TRUST_PROXY,
 	};
 }
+
+/**
+ * A warning for a deployment that probably forgot `MEDIA_TRUST_PROXY`. Behind the ALB every upgrade arrives from the
+ * balancer's address, so with 0 trusted proxies all clients share one rate-limit budget.
+ */
+export function configWarnings(config: GatewayConfig, env: NodeJS.ProcessEnv = process.env): string[] {
+	return env.NODE_ENV === 'production' && config.trustProxyHops === 0
+		? ['MEDIA_TRUST_PROXY is 0 in production: behind the ALB set it to 1, or all clients share one upgrade rate limit']
+		: [];
+}
