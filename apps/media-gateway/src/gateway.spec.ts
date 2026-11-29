@@ -170,9 +170,9 @@ describe('Stream lifecycle', () => {
 			source.socket.send(big);
 			if (sent % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 5));
 		}
-		await quick.waitFor(() => quick.messages.length >= 100, 'fragments for the quick viewer');
+		await quick.waitFor(() => quick.messages.length >= 100, 'fragments for the quick viewer', 20_000);
 		tcp.resume();
-		await slow.waitFor(() => slow.closed !== undefined, 'the slow viewer to be closed');
+		await slow.waitFor(() => slow.closed !== undefined, 'the slow viewer to be closed', 20_000);
 		expect(slow.closed?.code).toBe(1013);
 		expect(quick.socket.readyState).toBe(WebSocket.OPEN);
 		// It pushes about 25 MB through loopback, which takes longer while the other targets run in parallel.

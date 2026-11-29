@@ -23,22 +23,27 @@ interface Run {
 	exit: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
-function start(env: Record<string, string | undefined>): Run {
-	const child = spawn(
-		process.execPath,
-		['--import', './dist/lifecycle.js', '--import', './dist/telemetry.js', 'dist/main.js'],
-		{
-			cwd: appDir,
-			env: {
-				PATH: process.env.PATH,
-				MEDIA_INGEST_TOKEN: SECRET,
-				COGNITO_ISSUER: 'http://127.0.0.1:1/eu-north-1_lifecycle',
-				COGNITO_CLIENT_ID: 'lifecycle-client',
-				...env,
-			},
-			stdio: ['ignore', 'pipe', 'pipe'],
+const slowLoad = fileURLToPath(new URL('support/slow-load.mjs', import.meta.url));
+
+function start(env: Record<string, string | undefined>, slow: boolean): Run {
+	const preloads = [
+		'--import',
+		'./dist/lifecycle.js',
+		...(slow ? ['--import', slowLoad] : []),
+		'--import',
+		'./dist/telemetry.js',
+	];
+	const child = spawn(process.execPath, [...preloads, 'dist/main.js'], {
+		cwd: appDir,
+		env: {
+			PATH: process.env.PATH,
+			MEDIA_INGEST_TOKEN: SECRET,
+			COGNITO_ISSUER: 'http://127.0.0.1:1/eu-north-1_lifecycle',
+			COGNITO_CLIENT_ID: 'lifecycle-client',
+			...env,
 		},
-	);
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
 	let text = '';
 	child.stdout?.on('data', (chunk: Buffer) => (text += chunk.toString()));
 	child.stderr?.on('data', (chunk: Buffer) => (text += chunk.toString()));
@@ -49,9 +54,16 @@ function start(env: Record<string, string | undefined>): Run {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitForOutput(run: Run, text: string): Promise<void> {
+	for (let attempt = 0; !run.output().includes(text); attempt += 1) {
+		if (attempt > 400) throw new Error(`never saw ${text} in: ${run.output()}`);
+		await sleep(25);
+	}
+}
+
 const running: Run[] = [];
-const launched = (env: Record<string, string | undefined> = {}) => {
-	const run = start(env);
+const launched = (env: Record<string, string | undefined> = {}, slow = false) => {
+	const run = start(env, slow);
 	running.push(run);
 	return run;
 };
@@ -60,18 +72,27 @@ afterEach(() => {
 });
 
 describe('the gateway process', () => {
-	it.each([50, 100, 150, 250, 400])('drains and exits 0 when SIGTERM arrives %i ms into startup', async (delay) => {
-		const port = await freePort();
-		const run = launched({ PORT: String(port) });
+	// Node needs a few tens of milliseconds to boot before any script runs, and no script can answer a signal before
+	// that. These tests count from the moment the first preload (lifecycle.js) has run, while module loading is blocked.
+	it.each([50, 100, 150, 400])('drains and exits 0 when SIGTERM arrives %i ms into module loading', async (delay) => {
+		const run = launched({ PORT: String(await freePort()) }, true);
+		await waitForOutput(run, 'slow-load started');
 		await sleep(delay);
 		run.child.kill('SIGTERM');
 		expect(await run.exit).toEqual({ code: 0, signal: null });
 		expect(run.output()).not.toContain('failed to start');
 	});
 
-	it('exits 0 on SIGINT too, early or late', async () => {
+	it('drains and exits 0 when SIGTERM arrives while the gateway is starting to listen', async () => {
 		const run = launched({ PORT: String(await freePort()) });
-		await sleep(100);
+		await waitForOutput(run, '"listening"');
+		run.child.kill('SIGTERM');
+		expect(await run.exit).toEqual({ code: 0, signal: null });
+	});
+
+	it('exits 0 on SIGINT too, early or late', async () => {
+		const run = launched({ PORT: String(await freePort()) }, true);
+		await waitForOutput(run, 'slow-load started');
 		run.child.kill('SIGINT');
 		expect(await run.exit).toEqual({ code: 0, signal: null });
 	});
@@ -116,10 +137,7 @@ describe('the gateway process', () => {
 				PORT: String(port),
 				OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${(collector.address() as AddressInfo).port}`,
 			});
-			for (let attempt = 0; !run.output().includes('"listening"'); attempt += 1) {
-				if (attempt > 200) throw new Error(`the gateway never listened: ${run.output()}`);
-				await sleep(25);
-			}
+			await waitForOutput(run, '"listening"');
 			expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
 			run.child.kill('SIGTERM');
 			expect(await run.exit).toEqual({ code: 0, signal: null });
