@@ -4,10 +4,21 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { defineRelations, type ExtractTablesWithRelations } from 'drizzle-orm/relations';
 import { Client, Pool } from 'pg';
-import { appointments, clinicalPatients, directoryProviders, monitoringBeds, outbox, users } from './schema.js';
+import {
+	appointments,
+	clinicalEncounters,
+	clinicalObservations,
+	clinicalPatients,
+	directoryProviders,
+	monitoringBeds,
+	outbox,
+	users,
+} from './schema.js';
 
 const schema = {
 	appointments,
+	clinicalEncounters,
+	clinicalObservations,
 	clinicalPatients,
 	directoryProviders,
 	monitoringBeds,

@@ -1,0 +1,17 @@
+query PatientsPage($first: Int!, $after: String) {
+	patients(first: $first, after: $after) {
+		totalCount
+		edges {
+			cursor
+			node {
+				id
+				name
+				birthDate
+			}
+		}
+		pageInfo {
+			hasNextPage
+			endCursor
+		}
+	}
+}

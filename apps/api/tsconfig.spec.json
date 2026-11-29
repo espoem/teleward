@@ -3,7 +3,8 @@
 	"compilerOptions": {
 		"outDir": "./out-tsc/vitest",
 		"types": ["vitest/globals", "vitest/importMeta", "vite/client", "node", "vitest"],
-		"forceConsistentCasingInFileNames": true
+		"forceConsistentCasingInFileNames": true,
+		"resolveJsonModule": true
 	},
 	"include": [
 		"vite.config.ts",
@@ -15,6 +16,7 @@
 		"src/**/*.spec.ts",
 		"test-integration/**/*.test.ts",
 		"test-integration/**/*.spec.ts",
+		"test-integration/support/*.ts",
 		"src/**/*.test.tsx",
 		"src/**/*.spec.tsx",
 		"src/**/*.test.js",

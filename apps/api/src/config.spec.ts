@@ -2,7 +2,12 @@ import { loadHttpConfig } from './config.js';
 
 describe('loadHttpConfig', () => {
 	it('defaults to 300 requests a minute and no trusted proxy', () => {
-		expect(loadHttpConfig({})).toEqual({ port: 3000, rateLimitPerMinute: 300, trustProxyHops: 0 });
+		expect(loadHttpConfig({})).toEqual({
+			port: 3000,
+			rateLimitPerMinute: 300,
+			trustProxyHops: 0,
+			development: false,
+		});
 	});
 
 	it('reads both settings from the environment', () => {
@@ -10,7 +15,16 @@ describe('loadHttpConfig', () => {
 			port: 8080,
 			rateLimitPerMinute: 60,
 			trustProxyHops: 1,
+			development: false,
 		});
+	});
+
+	it('opens GraphQL to arbitrary operations only for NODE_ENV=development', () => {
+		expect(loadHttpConfig({ NODE_ENV: 'development' }).development).toBe(true);
+		for (const mode of ['production', 'test', 'Development', 'development ', '']) {
+			expect(loadHttpConfig({ NODE_ENV: mode }).development).toBe(false);
+		}
+		expect(loadHttpConfig({}).development).toBe(false);
 	});
 
 	it('rejects a limit that is not a positive integer', () => {

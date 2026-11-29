@@ -1,0 +1,6 @@
+{
+	"resourceType": "Patient",
+	"id": "example-patient",
+	"name": [{ "text": "Alice Springs" }],
+	"birthDate": "1992-05-14"
+}
