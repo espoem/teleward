@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import type { AccessTokenVerifier, VerifiedAccessToken } from '../../infrastructure/identity/access-token.js';
+import type { AccessTokenVerifier, VerifiedAccessToken } from '@teleward/identity';
 import { sendProblem } from './problem.js';
 
 /** Writes an error response; `sendProblem` (RFC 9457) by default, `sendOutcome` (FHIR) under /fhir. */

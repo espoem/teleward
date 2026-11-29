@@ -1,8 +1,61 @@
-import { defineConfig, devices } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 import { loadEnv } from './support/env.ts';
 
 // Loads `.env.local` into process.env, which the web servers below inherit.
 loadEnv();
+
+// `nx run web-e2e:e2e-media` sets E2E_MEDIA=1: the live-tile spec runs in all three engines against the real media
+// path (stream-sim with ffmpeg in a container, media-gateway, web), without the api and PostgreSQL.
+const media = process.env.E2E_MEDIA === '1';
+// The producer secret is new on every run and never leaves the two processes that need it.
+process.env.MEDIA_INGEST_TOKEN ??= randomBytes(24).toString('hex');
+const mediaGatewayUrl = 'ws://127.0.0.1:8090';
+
+const web = {
+	command: 'pnpm exec react-router dev',
+	cwd: '../web',
+	url: 'http://localhost:5173',
+	reuseExistingServer: !process.env.CI,
+	timeout: 120_000,
+	env: { VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl },
+};
+
+const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
+	{
+		// `nx run web-e2e:e2e` builds the api first.
+		// --env-file gives the api the COGNITO_* settings the bootstrap wrote, the same way locally and in CI.
+		command: 'node --env-file=../../.env.local --import ./dist/telemetry.js dist/main.js',
+		cwd: '../api',
+		// AUTO_MIGRATE applies the migrations on start, the way a deployment does, so the first request finds its tables.
+		env: { ...(process.env as Record<string, string>), AUTO_MIGRATE: 'true' },
+		url: 'http://localhost:3000/health',
+		reuseExistingServer: !process.env.CI,
+		timeout: 60_000,
+	},
+	web,
+];
+
+const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
+	{
+		// The gateway verifies the clinician's access token against the same pool as the api.
+		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
+		cwd: '../media-gateway',
+		url: 'http://127.0.0.1:8090/health',
+		reuseExistingServer: false,
+		timeout: 60_000,
+	},
+	{
+		// ffmpeg runs from the pinned container image; the first run pulls it. The producer is ready once it connected.
+		command: 'node dist/main.js',
+		cwd: '../stream-sim',
+		wait: { stdout: /connected to the gateway/ },
+		reuseExistingServer: false,
+		timeout: 180_000,
+		gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
+	},
+	web,
+];
 
 export default defineConfig({
 	testDir: './tests',
@@ -12,25 +65,12 @@ export default defineConfig({
 	outputDir: 'test-results',
 	// Traces record token endpoint responses, so CI keeps none; the artifact is the HTML report only.
 	use: { baseURL: 'http://localhost:5173', trace: process.env.CI ? 'off' : 'retain-on-failure' },
-	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-	webServer: [
-		{
-			// `nx run web-e2e:e2e` builds the api first.
-			// --env-file gives the api the COGNITO_* settings the bootstrap wrote, the same way locally and in CI.
-			command: 'node --env-file=../../.env.local --import ./dist/telemetry.js dist/main.js',
-			cwd: '../api',
-			// AUTO_MIGRATE applies the migrations on start, the way a deployment does, so the first request finds its tables.
-			env: { ...(process.env as Record<string, string>), AUTO_MIGRATE: 'true' },
-			url: 'http://localhost:3000/health',
-			reuseExistingServer: !process.env.CI,
-			timeout: 60_000,
-		},
-		{
-			command: 'pnpm exec react-router dev',
-			cwd: '../web',
-			url: 'http://localhost:5173',
-			reuseExistingServer: !process.env.CI,
-			timeout: 120_000,
-		},
-	],
+	projects: media
+		? [
+				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile/ },
+				{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile/ },
+				{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile/ },
+			]
+		: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile/ }],
+	webServer: media ? mediaServers : apiServers,
 });

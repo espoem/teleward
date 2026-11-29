@@ -45,7 +45,6 @@ const en = {
 	patientsColBirth: 'Date of birth',
 	patientsTotal: (shown: number, total: number) => `Showing ${shown} of ${total}`,
 	rackTitle: 'Rack',
-	rackEmpty: 'No Station is selected. The rack of Bed caps and the tile grid arrive with the monitoring slices.',
 	legendTitle: 'Status key',
 	legendSeverity: 'Alert severity',
 	legendTileState: 'Tile state',
@@ -64,6 +63,15 @@ const en = {
 	noAccessTitle: 'No access to the monitoring area',
 	noAccessBody:
 		'This area is for doctors and nurses. Your account has no clinician role, so nothing is shown. Sign out to switch accounts.',
+	// Live video tile (ticket 10)
+	stateBuffering: 'Buffering',
+	bedName: (number: number) => `Bed ${number}`,
+	tileVideoLabel: (bed: string) => `${bed} camera, synthetic Stream`,
+	tileNoteBuffering: 'Waiting for the first image.',
+	tileNoteLive: 'Live, 360p.',
+	tileNoteReconnecting: 'The connection was lost. Reconnecting.',
+	tileNoteOffline: 'No camera signal for this Bed.',
+	tileVideoFallback: 'This browser cannot play the live video. The state of the Stream is written below.',
 } as const;
 
 export type Messages = {
@@ -108,7 +116,6 @@ const cs: Messages = {
 	patientsColBirth: 'Datum narození',
 	patientsTotal: (shown: number, total: number) => `Zobrazeno ${shown} z ${total}`,
 	rackTitle: 'Stojan',
-	rackEmpty: 'Není vybrána žádná stanice. Stojan s kloboučky lůžek a mřížka dlaždic přijdou s monitorovacími kroky.',
 	legendTitle: 'Legenda stavů',
 	legendSeverity: 'Závažnost upozornění',
 	legendTileState: 'Stav dlaždice',
@@ -127,6 +134,15 @@ const cs: Messages = {
 	noAccessTitle: 'Přístup do monitorovací oblasti chybí',
 	noAccessBody:
 		'Tato oblast je pro lékaře a sestry. Váš účet nemá roli klinika, proto se nic nezobrazuje. Pro přepnutí účtu se odhlaste.',
+	// Live video tile (ticket 10)
+	stateBuffering: 'Načítám obraz',
+	bedName: (number) => `Lůžko ${number}`,
+	tileVideoLabel: (bed) => `${bed}, kamera, simulovaný záznam`,
+	tileNoteBuffering: 'Čekám na první obraz.',
+	tileNoteLive: 'Živě, 360p.',
+	tileNoteReconnecting: 'Spojení bylo přerušeno. Obnovuji.',
+	tileNoteOffline: 'Pro toto lůžko není signál kamery.',
+	tileVideoFallback: 'Tento prohlížeč neumí přehrát živé video. Stav záznamu je napsán níže.',
 };
 
 export const messages: Record<Locale, Messages> = { en, cs };

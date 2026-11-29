@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import type { Compartment } from '../../infrastructure/persistence/clinical-store.js';
-import type { VerifiedAccessToken } from '../../infrastructure/identity/access-token.js';
+import type { VerifiedAccessToken } from '@teleward/identity';
 
 /** The SMART scopes that let a token read clinical records. */
 export const READ_SCOPES = ['user/*.read', 'patient/*.read'] as const;

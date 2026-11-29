@@ -42,6 +42,7 @@ const ALLOWLIST: Allowed[] = [
 			'background: repeating-linear-gradient(45deg, var(--color-state-offline) 0 25%, var(--color-hatch) 25% 50%)',
 		reason: 'offline hatch geometry (angle and stop shares)',
 	},
+	{ declaration: 'aspect-ratio: 16 / 9', reason: 'the 360p Rendition is 640x360, so the video well is 16:9' },
 	{ declaration: 'width: 100%', reason: 'the unavailable menu button fills its list item like the links' },
 ];
 
@@ -79,7 +80,7 @@ export function literals(source: string, used = new Set<string>()): string[] {
 
 describe('shell stylesheets use tokens only', () => {
 	it('finds the stylesheets', () => {
-		expect(stylesheets).toEqual(['app.css', 'base.css', 'shell.css']);
+		expect(stylesheets).toEqual(['app.css', 'base.css', 'shell.css', 'tile.css']);
 	});
 
 	const used = new Set<string>();
