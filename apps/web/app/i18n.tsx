@@ -51,6 +51,18 @@ const en = {
 	noAccessTitle: 'No access to the monitoring area',
 	noAccessBody:
 		'This area is for doctors and nurses. Your account has no clinician role, so nothing is shown. Sign out to switch accounts.',
+	directoryTitle: 'Public directory of healthcare providers',
+	directorySearchPlaceholder: 'Search by name, specialty or location',
+	directorySearchButton: 'Search',
+	directoryNoResults: 'No providers found.',
+	directoryProviderType: 'Type of care',
+	directorySpecialties: 'Specialties',
+	directoryMunicipality: 'Municipality',
+	directoryContacts: 'Contacts',
+	directoryAttribution:
+		'Data: NRPZS (ÚZIS ČR), licensed CC BY 4.0. EMA attribution applies to medicinal product data where shown.',
+	directoryBackToList: 'Back to the directory',
+	directoryDetailTitle: 'Provider detail',
 } as const;
 
 export type Messages = {
@@ -101,6 +113,18 @@ const cs: Messages = {
 	noAccessTitle: 'Přístup do monitorovací oblasti chybí',
 	noAccessBody:
 		'Tato oblast je pro lékaře a sestry. Váš účet nemá roli klinika, proto se nic nezobrazuje. Pro přepnutí účtu se odhlaste.',
+	directoryTitle: 'Veřejný adresář poskytovatelů zdravotní péče',
+	directorySearchPlaceholder: 'Hledat podle názvu, oboru nebo místa',
+	directorySearchButton: 'Hledat',
+	directoryNoResults: 'Žádní poskytovatelé nenalezeni.',
+	directoryProviderType: 'Druh péče',
+	directorySpecialties: 'Obory',
+	directoryMunicipality: 'Obec',
+	directoryContacts: 'Kontakty',
+	directoryAttribution:
+		'Data: NRPZS (ÚZIS ČR), licence CC BY 4.0. Uvádění EMA se vztahuje na data o léčivých přípravcích, pokud jsou uvedena.',
+	directoryBackToList: 'Zpět do adresáře',
+	directoryDetailTitle: 'Detail poskytovatele',
 };
 
 export const messages: Record<Locale, Messages> = { en, cs };
@@ -124,9 +148,9 @@ interface LocaleState {
 
 const LocaleContext = createContext<LocaleState>({ locale: 'en', setLocale: () => undefined, t: en });
 
-export function LocaleProvider({ children }: { children: React.ReactNode }) {
-	const [locale, setLocale] = useState<Locale>(() =>
-		detectLocale(typeof navigator === 'undefined' ? [] : navigator.languages),
+export function LocaleProvider({ children, initialLocale }: { children: React.ReactNode; initialLocale?: Locale }) {
+	const [locale, setLocale] = useState<Locale>(
+		() => initialLocale ?? detectLocale(typeof navigator === 'undefined' ? [] : navigator.languages),
 	);
 	useEffect(() => {
 		document.documentElement.lang = locale;

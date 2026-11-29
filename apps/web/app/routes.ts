@@ -4,4 +4,8 @@ export default [
 	index('routes/home.tsx'),
 	route('auth/callback', 'routes/callback.tsx'),
 	route('signed-in', 'routes/signed-in.tsx'),
+	route(':lang/directory', 'routes/directory/index.tsx'),
+	route(':lang/directory/:id', 'routes/directory/detail.tsx'),
+	route('sitemap.xml', 'routes/sitemap.tsx'),
+	route('robots.txt', 'routes/robots.tsx'),
 ] satisfies RouteConfig;
