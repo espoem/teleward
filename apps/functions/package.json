@@ -4,9 +4,9 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"lint": "oxlint --deny-warnings src",
+		"lint": "oxlint --deny-warnings src test-integration",
 		"build": "tsc -p tsconfig.json",
-		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"typecheck": "tsc --noEmit -p tsconfig.integration.json",
 		"test": "vitest run --config vitest.config.mts"
 	},
 	"dependencies": {
@@ -17,8 +17,11 @@
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
+		"@testcontainers/postgresql": "12.2.2",
+		"@types/aws-lambda": "8.10.164",
 		"@types/node": "26.6.11",
 		"@types/pg": "8.23.1",
+		"testcontainers": "12.2.2",
 		"typescript": "npm:@typescript/typescript6@6.0.2",
 		"vitest": "5.1.2"
 	},
@@ -28,14 +31,14 @@
 			"lint": {
 				"executor": "nx:run-commands",
 				"options": {
-					"command": "oxlint --deny-warnings src",
+					"command": "oxlint --deny-warnings src test-integration",
 					"cwd": "apps/functions"
 				}
 			},
 			"typecheck": {
 				"executor": "nx:run-commands",
 				"options": {
-					"command": "tsc --noEmit -p tsconfig.json",
+					"command": "tsc --noEmit -p tsconfig.integration.json",
 					"cwd": "apps/functions"
 				}
 			},
@@ -55,6 +58,13 @@
 				"outputs": [
 					"{projectRoot}/dist"
 				]
+			},
+			"integration": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "vitest run --config vitest.integration.config.mts",
+					"cwd": "apps/functions"
+				}
 			}
 		}
 	}
