@@ -1,0 +1,98 @@
+<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>teleward – Flowsheet</title><meta name="viewport" content="width=1440">
+<!-- Card B "Flowsheet". WCAG AA ratios (computed from relative luminance):
+ LIGHT  ink #1b1a17 / paper #f5f0e2 15.3:1 | ink-2 #57514a / paper 6.8:1 | red ink #b3201a / paper 5.9:1 | blue ink #1d4f9c / paper 6.9:1
+        white / crit-bg #b3201a 6.7:1 | warn-ink #7a4800 / paper 6.7:1 | warn glyph #a86400 / paper 4.1:1 (graphic, needs 3) | live #1e7a45 4.7:1 | recon #5b4a9a 6.3:1 | off #6a6458 5.1:1
+        bar-ink #f3eedf / bar #1c2433 13.4:1 | video-ink #d6d2c4 / video #12151b 11.6:1
+ DARK   ink #ece7d6 / paper #0e1523 14.9:1 | ink-2 #b4b09f 8.4:1 | red #ff8279 7.5:1 | blue #86b4ff 8.8:1 | crit #ff6258 6.7:1 | warn #f0b232 9.8:1 | white / crit-bg #a51d17 7.9:1
+ State = glyph shape + text label, never colour alone: crit octagon "!", warn triangle "!", live disc, reconnecting dashed ring, offline hatched square. Series = mark shape too: HR dot, NIBP up/down carets, SpO2 ring, RR diamond (blue), Temp ink diamond. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&amp;display=swap">
+<style>
+:root{--f:"Source Sans 3",system-ui,sans-serif;--t-xs:11px;--t-sm:12.5px;--t-md:14px;--t-lg:18px;--t-xl:44px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--r:2px;--m:11px;
+--paper:#f5f0e2;--panel:#fbf8ef;--ink:#1b1a17;--ink-2:#57514a;--rule:#cfc7b2;--red:#b3201a;--blue:#1d4f9c;--crit:#b3201a;--on-crit:#fff;--crit-bg:#b3201a;--on-crit-bg:#fff;--crit-tint:#f6d9d3;
+--warn:#a86400;--on-warn:#fff;--warn-ink:#7a4800;--warn-tint:#f6e6bd;--live:#1e7a45;--recon:#5b4a9a;--off:#6a6458;--bar:#1c2433;--bar-ink:#f3eedf;--bar-field:#2a3446;--bar-mute:#b9b4a4;--video:#12151b;--video-ink:#d6d2c4;--focus:#1b1a17}
+@media(prefers-color-scheme:dark){:root{--paper:#0e1523;--panel:#151e30;--ink:#ece7d6;--ink-2:#b4b09f;--rule:#34405a;--red:#ff8279;--blue:#86b4ff;--crit:#ff6258;--on-crit:#1b0a08;--crit-bg:#a51d17;--crit-tint:#3b1a1f;
+--warn:#f0b232;--on-warn:#1b1a17;--warn-ink:#f6c960;--warn-tint:#3a2e12;--live:#4fc27d;--recon:#b3a2f5;--off:#9a9585;--bar:#080d17;--bar-field:#1a2438;--video:#06080c;--focus:#ece7d6}}
+*{box-sizing:border-box;margin:0}html,body{height:900px;overflow:hidden;background:var(--paper)}
+body{width:1440px;font:400 var(--t-md)/1.25 var(--f);color:var(--ink);font-variant-numeric:tabular-nums;caret-color:var(--ink);scrollbar-color:var(--rule) transparent}
+::selection{background:var(--ink);color:var(--paper)}:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.app{display:grid;grid:48px 44px 1fr/240px 1fr 300px;height:900px;overflow:hidden}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:var(--s4);padding:0 var(--s4);background:var(--bar);color:var(--bar-ink)}
+.logo{font-size:var(--t-lg);font-weight:700;margin-right:var(--s2)}.top nav{display:flex;gap:var(--s1)}
+.top a{padding:var(--s2) var(--s3);color:inherit;text-decoration:none;border-bottom:2px solid transparent}.top a[aria-current]{border-color:var(--bar-ink);font-weight:700}
+.top em{font:700 var(--t-xs)/1 var(--f);font-style:normal;background:var(--crit-bg);color:var(--on-crit-bg);padding:2px 6px;border-radius:9px;margin-left:4px}
+.sel,.top input{background:var(--bar-field);color:var(--bar-ink);border:1px solid var(--bar-mute);border-radius:var(--r);padding:6px var(--s3);font:inherit}.sel::after{content:"";display:inline-block;margin-left:var(--s2);border:4px solid transparent;border-top-color:currentColor;translate:0 2px}
+.top input{width:230px;margin-left:auto}.top input::placeholder{color:var(--bar-mute)}.usr small{color:var(--bar-mute);margin-left:var(--s1)}
+.ban{grid-column:1/-1;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--crit-bg);color:var(--on-crit-bg);font-size:var(--t-md)}
+.ban .chip{margin-left:auto;display:flex;gap:var(--s2);align-items:center;background:var(--panel);color:var(--ink);padding:4px var(--s3);border-radius:var(--r)}
+.ban button{font:700 var(--t-sm) var(--f);padding:5px var(--s3);border-radius:var(--r);border:1px solid var(--on-crit-bg);background:transparent;color:var(--on-crit-bg)}.ban button.pri{background:var(--on-crit-bg);color:var(--crit-bg)}
+.s{display:inline-grid;place-items:center;flex:none;width:14px;height:14px;font:800 10px/1 var(--f)}
+.s.crit{background:var(--crit);color:var(--on-crit);clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)}
+.s.warn{background:var(--warn);color:var(--on-warn);clip-path:polygon(50% 0,100% 100%,0 100%);align-content:end}
+.s.live{background:var(--live);border-radius:50%}.s.rec{border:2px dashed var(--recon);border-radius:50%}
+.s.off{border:1.5px solid var(--off);background:repeating-linear-gradient(45deg,var(--off) 0 2px,transparent 2px 4px)}
+.beds,.thumbs{background:var(--panel);padding:var(--s3);overflow:hidden}.beds{border-right:1px solid var(--ink)}.thumbs{border-left:1px solid var(--ink)}
+h2{font:700 var(--t-xs)/1 var(--f);font-variant-caps:all-small-caps;letter-spacing:.08em;color:var(--ink-2);padding-bottom:var(--s2);display:flex;justify-content:space-between}
+.beds ul{list-style:none;padding:0}.beds li{display:grid;grid:auto auto/22px 1fr;align-items:center;padding:4px var(--s2);border-bottom:1px solid var(--rule)}.beds .s{grid-row:span 2}
+.beds li b{font-weight:600}.beds small{font-size:var(--t-sm);color:var(--ink-2)}.beds li.w small{color:var(--warn-ink)}
+.beds li[aria-current]{background:var(--crit-tint);outline:2px solid var(--ink);outline-offset:-2px}.beds li[aria-current] small{color:var(--ink);font-weight:600}
+.key{margin-top:var(--s3);display:grid;gap:var(--s2);font-size:var(--t-sm);color:var(--ink-2)}.key span{display:flex;gap:var(--s2);align-items:center}
+.focus{padding:var(--s3) var(--s4);display:grid;grid:auto auto 1fr/1fr;gap:var(--s3);min-width:0}
+.focus header{display:flex;align-items:center;gap:var(--s3)}.focus h1{font:700 22px/1 var(--f)}.focus header span{color:var(--ink-2)}
+.hd{display:grid;grid:auto/minmax(0,1fr) 272px;gap:var(--s4)}
+.vid{position:relative;background:var(--video);color:var(--video-ink);border:1px solid var(--ink);font-size:var(--t-sm);aspect-ratio:16/9;display:grid;place-items:center}
+.vid>*{position:absolute}.vid .c{top:var(--s2);left:var(--s3)}.vid .ts{top:var(--s2);right:var(--s3)}.vid .tg{bottom:var(--s2);left:var(--s3);display:flex;gap:6px;align-items:center}.vid .mid{position:static;text-align:center}
+.vid.off{background:repeating-linear-gradient(45deg,var(--video) 0 6px,color-mix(in srgb,var(--video) 80%,var(--video-ink)) 6px 7px)}
+.vit{display:grid;gap:var(--s2);align-content:start}.vit div{display:grid;grid:auto auto/1fr auto;align-items:baseline;padding:var(--s1) var(--s3);border:1px solid var(--rule);background:var(--panel)}
+.vit dt{font:700 var(--t-xs)/1 var(--f);font-variant-caps:all-small-caps;letter-spacing:.08em;color:var(--ink-2)}.vit dd{grid-row:span 2;font-size:var(--t-sm);color:var(--ink-2)}.vit b{font-size:34px;line-height:1;font-weight:600;color:var(--ink)}
+.vit .c{border:2px solid var(--crit);background:var(--crit-tint)}.vit .c dt{color:var(--ink);display:flex;gap:6px;align-items:center}.vit .c b{color:var(--crit)}
+.sheet{position:relative;align-self:end;border-top:1px solid var(--ink)}
+.row{display:grid;grid:auto/84px 1fr}.row>span{font-size:var(--t-sm);color:var(--ink-2);align-self:center}.row>span b{display:block;color:var(--ink);font-weight:600}
+.hrs{display:grid;grid:auto/repeat(6,1fr);font:600 var(--t-sm)/1 var(--f);color:var(--ink-2)}.hrs span{border-left:1px solid var(--ink);padding:3px 0 3px 3px}
+.p{--ph:56px;position:relative;height:var(--ph);border-bottom:1px solid var(--ink);border-right:1px solid var(--ink);background:linear-gradient(90deg,var(--rule) 1px,transparent 1px) 0 0/calc(100%/6) 100%}
+.p i,.p b{position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1%);width:var(--m);height:var(--m);translate:-50% -50%}
+.hr i{border-radius:50%;background:var(--red)}.sy i{background:var(--red);clip-path:polygon(50% 0,0 100%,100% 100%)}.sy b{background:var(--red);clip-path:polygon(0 0,100% 0,50% 100%)}
+.sp i{border-radius:50%;border:2px solid var(--blue)}.rr i{background:var(--blue);rotate:45deg;scale:.8}.tp i{background:var(--ink);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.on{position:absolute;top:0;bottom:0;left:calc(84px + (100% - 84px)*.989);width:2px;background:var(--crit);z-index:2}
+.on u{position:absolute;top:-1px;right:6px;white-space:nowrap;text-decoration:none;background:var(--crit);color:var(--on-crit);font:700 var(--t-xs)/1 var(--f);padding:3px 6px}
+.gap{position:absolute;top:0;bottom:0;right:0;background:repeating-linear-gradient(45deg,var(--off) 0 1px,transparent 1px 5px)}.wr{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--warn)}
+.t{padding:var(--s2) 0 var(--s3);border-bottom:1px solid var(--rule);display:grid;grid:auto auto/112px 1fr;gap:var(--s1) var(--s2)}.t .vid{aspect-ratio:16/9;font-size:var(--t-xs)}.t .vid .c{top:3px;left:5px}.t .vid .tg{display:none}
+.t .info{display:grid;gap:2px;align-content:start;font-size:var(--t-sm);line-height:1.2}.t .info b{font-weight:700}.t .info span{display:flex;gap:6px;align-items:center}.t .info .v{color:var(--ink-2)}
+.t .strip{grid-column:1/-1}.t .p{--ph:18px;--m:7px;border-top:1px solid var(--rule)}.t .p:first-of-type{border-top:0}.thumbs .hrs{margin-bottom:var(--s1)}
+</style></head><body><div class="app">
+<header class="top"><b class="logo">teleward</b><nav aria-label="Hlavní"><a href="#" aria-current="page">Stanice</a><a href="#">Upozornění<em>2</em></a><a href="#">Pacienti</a><a href="#">Rozvrh</a></nav>
+<button class="sel">Stanice: <b>ICU-B Kardio</b> · 14 lůžek</button><input type="search" placeholder="Hledat lůžko nebo pacienta" aria-label="Hledat lůžko nebo pacienta"><span class="usr">MUDr. P. Svoboda<small>Lékař</small></span><a href="#">Odhlásit</a></header>
+<div class="ban" role="alert"><span class="s crit">!</span><b>KRITICKÉ</b><span>ICU-B 07 · J. K. · SpO2 84 % po dobu 2 min · od 07:56</span><button class="pri">Potvrdit</button><button>Přejít na lůžko</button>
+<span class="chip"><span class="s warn">!</span><b>Varování</b> ICU-B 03 · HR 124 bpm od 07:41</span></div>
+<aside class="beds" aria-label="Lůžka"><h2><span>Lůžka · ICU-B Kardio</span><span>14</span></h2><ul>
+<li><span class="s live"></span><span><b>ICU-B 01</b> A. N.</span><small>Živě · SpO2 97 %</small></li>
+<li><span class="s live"></span><span><b>ICU-B 02</b> L. P.</span><small>Živě · SpO2 96 %</small></li>
+<li class="w"><span class="s warn">!</span><span><b>ICU-B 03</b> M. H.</span><small>Varování · HR 124 bpm</small></li>
+<li><span class="s live"></span><span><b>ICU-B 04</b> T. R.</span><small>Živě · SpO2 95 %</small></li>
+<li><span class="s rec"></span><span><b>ICU-B 05</b> V. S.</span><small>Připojování · 38 s</small></li>
+<li><span class="s live"></span><span><b>ICU-B 06</b> O. B.</span><small>Živě · SpO2 98 %</small></li>
+<li aria-current="true"><span class="s crit">!</span><span><b>ICU-B 07</b> J. K.</span><small>Kritické · SpO2 84 %</small></li>
+<li><span class="s live"></span><span><b>ICU-B 08</b> D. F.</span><small>Živě · SpO2 94 %</small></li>
+<li><span class="s off"></span><span><b>ICU-B 09</b> E. M.</span><small>Offline od 07:12</small></li>
+<li><span class="s live"></span><span><b>ICU-B 10</b> R. Č.</span><small>Živě · SpO2 99 %</small></li>
+<li><span class="s live"></span><span><b>ICU-B 11</b> K. Z.</span><small>Živě · SpO2 96 %</small></li>
+<li><span class="s live"></span><span><b>ICU-B 12</b> H. J.</span><small>Živě · SpO2 97 %</small></li>
+<li><span class="s live"></span><span><b>ICU-B 13</b> S. D.</span><small>Živě · SpO2 95 %</small></li>
+<li><span class="s live"></span><span><b>ICU-B 14</b> N. V.</span><small>Živě · SpO2 98 %</small></li></ul></aside>
+<main class="focus"><header><h1>ICU-B 07</h1><span>J. K. · Fokus</span><span class="s crit">!</span><b>Kritické</b><span>Živě · 720p</span></header>
+<div class="hd"><figure class="vid"><span class="c">Kamera 1 · ICU-B 07</span><span class="ts">07:58:12</span><span class="tg"><span class="s live"></span>Živě · 720p</span></figure>
+<dl class="vit"><div class="c"><dt><span class="s crit">!</span>SpO2 · kritické</dt><dd>% · &lt; 90 % 2 min</dd><b>84</b></div><div><dt>HR</dt><dd>bpm</dd><b>118</b></div><div><dt>NIBP</dt><dd>mmHg · 07:55</dd><b>158/96</b></div><div><dt>RR</dt><dd>/min</dd><b>28</b></div><div><dt>Temp</dt><dd>°C</dd><b>38.4</b></div></dl></div>
+<section class="sheet" aria-label="Flowsheet 6 h"><div class="row"><span>Posledních 6 h</span><div class="hrs"><span>02:00</span><span>03:00</span><span>04:00</span><span>05:00</span><span>06:00</span><span>07:00</span></div></div>
+<div class="on"><u>07:56 Nástup</u></div>
+<div class="row"><span><b>HR</b>bpm</span><div class="p hr"><i style=--x:2;--y:66></i><i style=--x:8;--y:67></i><i style=--x:14;--y:64></i><i style=--x:20;--y:62></i><i style=--x:26;--y:61></i><i style=--x:32;--y:60></i><i style=--x:38;--y:55></i><i style=--x:44;--y:57></i><i style=--x:50;--y:54></i><i style=--x:56;--y:49></i><i style=--x:62;--y:48></i><i style=--x:68;--y:43></i><i style=--x:74;--y:39></i><i style=--x:80;--y:34></i><i style=--x:86;--y:33></i><i style=--x:92;--y:30></i><i style=--x:98;--y:28></i></div></div>
+<div class="row"><span><b>NIBP</b>mmHg ▲▼</span><div class="p sy"><i style=--x:2;--y:42></i><i style=--x:14;--y:40></i><i style=--x:26;--y:37></i><i style=--x:38;--y:34></i><i style=--x:50;--y:29></i><i style=--x:62;--y:26></i><i style=--x:74;--y:23></i><i style=--x:86;--y:20></i><i style=--x:97;--y:16></i><b style=--x:2;--y:76></b><b style=--x:14;--y:76></b><b style=--x:26;--y:74></b><b style=--x:38;--y:73></b><b style=--x:50;--y:69></b><b style=--x:62;--y:67></b><b style=--x:74;--y:64></b><b style=--x:86;--y:66></b><b style=--x:97;--y:58></b></div></div>
+<div class="row"><span><b>SpO2</b>%</span><div class="p sp"><i style=--x:2;--y:30></i><i style=--x:10;--y:27></i><i style=--x:18;--y:31></i><i style=--x:26;--y:27></i><i style=--x:34;--y:30></i><i style=--x:42;--y:27></i><i style=--x:50;--y:30></i><i style=--x:58;--y:27></i><i style=--x:66;--y:34></i><i style=--x:74;--y:30></i><i style=--x:82;--y:34></i><i style=--x:88;--y:38></i><i style=--x:93;--y:44></i><i style=--x:96;--y:52></i><i style=--x:97.6;--y:60></i><i style=--x:98.4;--y:68></i><i style=--x:99.2;--y:78></i></div></div>
+<div class="row"><span><b>RR</b>/min</span><div class="p rr"><i style=--x:2;--y:73></i><i style=--x:14;--y:70></i><i style=--x:26;--y:67></i><i style=--x:38;--y:61></i><i style=--x:50;--y:55></i><i style=--x:62;--y:49></i><i style=--x:74;--y:43></i><i style=--x:86;--y:37></i><i style=--x:97;--y:31></i></div></div>
+<div class="row"><span><b>Temp</b>°C</span><div class="p tp"><i style=--x:2;--y:63></i><i style=--x:14;--y:61></i><i style=--x:26;--y:56></i><i style=--x:38;--y:51></i><i style=--x:50;--y:46></i><i style=--x:62;--y:39></i><i style=--x:74;--y:34></i><i style=--x:86;--y:29></i><i style=--x:97;--y:27></i></div></div></section></main>
+<aside class="thumbs" aria-label="Další lůžka"><h2><span>Další lůžka</span><span>6 z 13</span></h2><div class="hrs"><span>02</span><span>03</span><span>04</span><span>05</span><span>06</span><span>07</span></div>
+<div class="t"><figure class="vid"><span class="c">Kamera 3</span></figure><div class="info"><span><b>ICU-B 03</b> M. H.</span><span><i class="s warn">!</i>Varování</span><span class="v">HR 124 bpm · SpO2 93 %</span></div><div class="strip"><div class="p hr" style="position:relative"><i style=--x:8;--y:60></i><i style=--x:25;--y:58></i><i style=--x:42;--y:55></i><i style=--x:58;--y:48></i><i style=--x:75;--y:38></i><i style=--x:92;--y:28></i><span class="wr" style="left:94.7%"></span></div><div class="p sp"><i style=--x:8;--y:30></i><i style=--x:25;--y:30></i><i style=--x:42;--y:34></i><i style=--x:58;--y:30></i><i style=--x:75;--y:40></i><i style=--x:92;--y:46></i></div></div></div>
+<div class="t"><figure class="vid"><span class="c">Kamera 5</span><span class="mid"><span class="s rec"></span><br>Připojování · 38 s</span></figure><div class="info"><span><b>ICU-B 05</b> V. S.</span><span><i class="s rec"></i>Připojování</span><span class="v">poslední: HR 88 · SpO2 96 %</span></div><div class="strip"><div class="p hr"><i style=--x:8;--y:50></i><i style=--x:25;--y:52></i><i style=--x:42;--y:50></i><i style=--x:58;--y:48></i><i style=--x:75;--y:50></i><span class="gap" style="left:96%"></span></div><div class="p sp"><i style=--x:8;--y:30></i><i style=--x:25;--y:28></i><i style=--x:42;--y:30></i><i style=--x:58;--y:30></i><i style=--x:75;--y:28></i></div></div></div>
+<div class="t"><figure class="vid off"><span class="c">Kamera 9</span><span class="mid">Offline od 07:12</span></figure><div class="info"><span><b>ICU-B 09</b> E. M.</span><span><i class="s off"></i>Offline</span><span class="v">bez dat od 07:12</span></div><div class="strip"><div class="p hr"><i style=--x:8;--y:46></i><i style=--x:25;--y:48></i><i style=--x:42;--y:46></i><i style=--x:58;--y:50></i><i style=--x:75;--y:48></i><span class="gap" style="left:86%"></span></div><div class="p sp"><i style=--x:8;--y:28></i><i style=--x:25;--y:30></i><i style=--x:42;--y:28></i><i style=--x:58;--y:30></i><i style=--x:75;--y:30></i><span class="gap" style="left:86%"></span></div></div></div>
+<div class="t"><figure class="vid"><span class="c">Kamera 2</span></figure><div class="info"><span><b>ICU-B 02</b> L. P.</span><span><i class="s live"></i>Živě</span><span class="v">HR 72 bpm · SpO2 96 %</span></div><div class="strip"><div class="p hr"><i style=--x:8;--y:60></i><i style=--x:25;--y:58></i><i style=--x:42;--y:62></i><i style=--x:58;--y:60></i><i style=--x:75;--y:58></i><i style=--x:92;--y:60></i></div><div class="p sp"><i style=--x:8;--y:30></i><i style=--x:25;--y:28></i><i style=--x:42;--y:30></i><i style=--x:58;--y:28></i><i style=--x:75;--y:30></i><i style=--x:92;--y:30></i></div></div></div>
+<div class="t"><figure class="vid"><span class="c">Kamera 4</span></figure><div class="info"><span><b>ICU-B 04</b> T. R.</span><span><i class="s live"></i>Živě</span><span class="v">HR 66 bpm · SpO2 95 %</span></div><div class="strip"><div class="p hr"><i style=--x:8;--y:68></i><i style=--x:25;--y:70></i><i style=--x:42;--y:68></i><i style=--x:58;--y:66></i><i style=--x:75;--y:68></i><i style=--x:92;--y:70></i></div><div class="p sp"><i style=--x:8;--y:34></i><i style=--x:25;--y:32></i><i style=--x:42;--y:34></i><i style=--x:58;--y:32></i><i style=--x:75;--y:34></i><i style=--x:92;--y:34></i></div></div></div>
+<div class="key"><span><i class="s crit">!</i>Kritické</span><span><i class="s warn">!</i>Varování</span><span><i class="s live"></i>Živě</span></div></aside>
+</div></body></html>

@@ -1,0 +1,133 @@
+<!doctype html>
+<!-- Contrast (WCAG 2.2 AA), light: text #12202B on surface #FFF 16:1; text-2 #44566A on #FFF 7.6:1, on ground #F4F7FA 7.1:1;
+critical #B4141B on #FFF 6.9:1, white on critical fill 6.9:1; warning text #7A4E00 on #FFF3D1 6.3:1; rail text-2 #A9B6C2 on rail #1F262D 7.3:1;
+video label #B7C3CE on #0E1419 10.5:1; cap swatches vs #FFF (non-text >=3:1): lavender 4.8, blue 3.9, gold 3.2, green 4.2, grey 4.5.
+Dark: text #E8EEF3 on #17202A 14:1; text-2 #A3B2BF 7.2:1; critical #FF7A7A on #17202A 6.5:1; warning #F2B33D on #34270A 7.5:1. -->
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=1440">
+<title>teleward – Stanice ICU-B Kardio (Rack)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+:root{--ground:#F4F7FA;--surface:#FFF;--line:#C9D4DE;--text:#12202B;--text-2:#44566A;--rail:#1F262D;--rail-text:#E6ECF1;--rail-text-2:#A9B6C2;--rail-line:#36424D;--accent:#0B5CAD;--on-accent:#FFF;
+--crit:#B4141B;--crit-bg:#FDECEC;--on-crit:#FFF;--warn:#E8A317;--warn-text:#7A4E00;--warn-bg:#FFF3D1;--reco:#44566A;--off:#6B7885;
+--cap-hr:#7B61C9;--cap-spo2:#2B87C9;--cap-bp:#B8860B;--cap-rr:#2E8B57;--cap-temp:#6B7885;--video:#0E1419;--video-text:#B7C3CE;--video-line:#2A3640;
+--font-label:"Barlow Condensed","Arial Narrow",sans-serif;--font-ui:Barlow,system-ui,sans-serif;--font-fig:"IBM Plex Mono",ui-monospace,monospace;
+--t-xs:11px;--t-sm:12.5px;--t-md:14px;--t-lg:18px;--t-h1:24px;--t-vital:18px;
+--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--r-1:4px;--r-2:8px;--rail-w:208px;--drawer-w:352px;--shadow:0 2px 6px rgb(18 32 43/.12);--focus:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
+@media(prefers-color-scheme:dark){:root{--ground:#0F161C;--surface:#17202A;--line:#2C3945;--text:#E8EEF3;--text-2:#A3B2BF;--rail:#0A0F14;--rail-line:#26323C;--accent:#6FB3F2;--on-accent:#0A0F14;
+--crit:#FF7A7A;--crit-bg:#3A1417;--on-crit:#2A0709;--warn:#F2B33D;--warn-text:#F2B33D;--warn-bg:#34270A;--reco:#A3B2BF;--off:#8896A3;
+--cap-hr:#B7A4F0;--cap-spo2:#7CC0F2;--cap-bp:#E3B93C;--cap-rr:#6FCB8A;--cap-temp:#A5AFB9;--shadow:0 2px 6px rgb(0 0 0/.5);--focus:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}}
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:var(--rail-w) 1fr var(--drawer-w);background:var(--ground);color:var(--text);font:var(--t-md)/1.35 var(--font-ui);accent-color:var(--accent)}
+::selection{background:var(--accent);color:var(--on-accent)}
+:focus-visible{outline:none;box-shadow:var(--focus)}
+button,select{font:inherit;color:inherit}
+.rail{background:var(--rail);color:var(--rail-text);display:flex;flex-direction:column;padding:var(--s-4) var(--s-3)}
+.brand{font:700 var(--t-lg)/1 var(--font-label);letter-spacing:.06em;text-transform:uppercase;padding:var(--s-2) var(--s-2) var(--s-5)}
+.rail nav{display:grid;gap:var(--s-1)}
+.rail a{display:flex;justify-content:space-between;align-items:center;padding:10px var(--s-3);border-radius:var(--r-1);color:var(--rail-text-2);text-decoration:none;font-weight:500}
+.rail a:hover{background:var(--rail-line);color:var(--rail-text)}
+.rail a[aria-current]{background:var(--rail-line);color:var(--rail-text);box-shadow:inset 0 0 0 1px var(--rail-text-2)}
+.rail a:focus-visible{box-shadow:0 0 0 2px var(--rail),0 0 0 4px var(--rail-text)}
+.rail .n{font:600 var(--t-sm)/1 var(--font-fig);background:var(--crit);color:var(--on-crit);padding:3px 7px;border-radius:99px}
+.me{margin-top:auto;border-top:1px solid var(--rail-line);padding:var(--s-4) var(--s-2) 0;display:grid;gap:var(--s-1)}
+.me b{font-weight:600}.me span{color:var(--rail-text-2);font-size:var(--t-sm)}
+.me button{margin-top:var(--s-2);background:none;border:1px solid var(--rail-text-2);color:var(--rail-text);border-radius:var(--r-1);padding:7px;cursor:pointer}
+.me button:hover{background:var(--rail-line)}
+main{display:flex;flex-direction:column;min-width:0;padding:var(--s-4) var(--s-4) 0;gap:var(--s-3)}
+header{display:flex;align-items:center;gap:var(--s-4)}
+h1{font:600 var(--t-h1)/1 var(--font-label);letter-spacing:.02em}
+header p{color:var(--text-2);font-size:var(--t-sm)}
+header .tools{margin-left:auto;display:flex;gap:var(--s-2);align-items:center}
+.btn,select{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-1);padding:6px 12px;cursor:pointer;min-height:32px}
+.btn:hover,select:hover{border-color:var(--text-2)}.btn:disabled{opacity:.5;cursor:not-allowed}
+.rack{display:flex;align-items:flex-end;gap:var(--s-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-2);padding:var(--s-3) var(--s-4) var(--s-2)}
+.rack h2{font:600 var(--t-xs)/1.2 var(--font-label);letter-spacing:.08em;text-transform:uppercase;color:var(--text-2);width:44px;padding-bottom:6px}
+.span{display:flex;gap:6px;border-bottom:3px solid var(--text-2);padding-bottom:var(--s-2);margin-right:var(--s-2)}
+.cap{all:unset;box-sizing:border-box;display:grid;justify-items:center;gap:3px;cursor:pointer;border-radius:var(--r-1);padding:2px}
+.cap:focus-visible{box-shadow:var(--focus)}
+.cap span{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:600 var(--t-md)/1 var(--font-fig);background:var(--surface);border:2px solid var(--text-2);color:var(--text)}
+.cap small{font:500 var(--t-xs)/1 var(--font-fig);color:var(--text-2)}
+.cap:hover span{box-shadow:var(--shadow)}
+.cap.warn span{border:5px solid var(--warn);font-size:var(--t-sm)}
+.cap.crit span{background:var(--crit);border-color:var(--crit);color:var(--on-crit);font-size:var(--t-lg);font-weight:700}
+.cap.reco span{border-style:dashed;color:var(--reco)}
+.cap.off span{border-color:var(--off);color:var(--off);background:repeating-linear-gradient(45deg,var(--surface) 0 3px,var(--line) 3px 5px)}
+.key{margin-left:auto;display:flex;gap:var(--s-2);font:500 var(--t-xs)/1 var(--font-fig);color:var(--text-2);padding-bottom:6px}
+.key i,dt::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:var(--c)}
+.grid{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr);gap:var(--s-3);padding-bottom:var(--s-4);min-height:0}
+.tile{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-2);overflow:hidden;min-height:0}
+.tile:hover{box-shadow:var(--shadow);border-color:var(--text-2)}
+.vid{flex:1;position:relative;background:var(--video);color:var(--video-text);min-height:0;display:grid;grid-template:"c s" auto "i i" 1fr "m m" auto/auto 1fr;padding:var(--s-2) 10px;font-size:var(--t-xs)}
+.vid b{grid-area:c;white-space:nowrap;font:600 var(--t-md)/1 var(--font-label);letter-spacing:.06em;color:#fff}
+.vid i{grid-area:m;font:normal 500 var(--t-xs)/1 var(--font-fig);align-self:end}
+.vid .cam{grid-area:m;justify-self:end;align-self:end;font-family:var(--font-fig);border:1px solid var(--video-line);padding:1px 5px;border-radius:2px}
+.st{grid-area:s;justify-self:end;white-space:nowrap;font:600 var(--t-xs)/1 var(--font-label);letter-spacing:.08em;text-transform:uppercase;font-style:normal;display:flex;align-items:center;gap:5px;padding:3px 7px;border-radius:2px;background:#000;color:#fff;border:1px solid var(--video-line)}
+.st::before{content:"";width:8px;height:8px;background:currentColor;border-radius:50%}
+.warn .st{background:var(--warn);color:#2A1B00}.warn .st::before{border-radius:0;transform:rotate(45deg) scale(.85)}
+.crit .st{background:var(--crit);color:var(--on-crit)}.crit .st::before{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.reco .st::before{background:none;border:2px dashed currentColor}
+.off .st{background:var(--video);color:var(--video-text)}.off .st::before{border-radius:0;background:repeating-linear-gradient(45deg,currentColor 0 2px,transparent 2px 4px)}
+.live .st::before{background:#5BD08A}
+.warn{border:2px solid var(--warn)}.crit{border:2px solid var(--crit)}.reco{border:2px dashed var(--reco)}
+.off .vid{background:repeating-linear-gradient(45deg,var(--video) 0 6px,#161E25 6px 12px)}.reco .vid{opacity:.85}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s-2) var(--s-2);padding:var(--s-2) 10px var(--s-3);row-gap:var(--s-3)}
+dl>div{min-width:0}.w{grid-column:span 2}
+dt{font:500 var(--t-xs)/1.2 var(--font-label);letter-spacing:.06em;text-transform:uppercase;color:var(--text-2)}
+dt::before{--c:var(--cap)}.h{--cap:var(--cap-hr)}.s{--cap:var(--cap-spo2)}.b{--cap:var(--cap-bp)}.r{--cap:var(--cap-rr)}.t{--cap:var(--cap-temp)}
+dt{--c:var(--cap)}
+dd{font:600 var(--t-vital)/1.1 var(--font-fig);font-variant-numeric:tabular-nums;white-space:nowrap}
+dd u{text-decoration:none;font:500 10px/1 var(--font-ui);color:var(--text-2);margin-left:2px}
+.x dd{color:var(--crit);outline:2px solid var(--crit);outline-offset:1px;margin-top:3px;border-radius:2px;width:max-content;padding:0 3px}
+.warn .x dd{color:var(--warn-text);outline-color:var(--warn)}
+.reco dl,.off dl{color:var(--text-2)}.off dd{font-weight:500}
+aside{background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;padding:var(--s-4);gap:var(--s-3)}
+aside h2{font:600 var(--t-h1)/1 var(--font-label)}aside .top{display:flex;align-items:center;justify-content:space-between}
+.seg{display:flex;gap:var(--s-1)}.seg .btn{flex:1;padding:4px 8px;min-height:30px}.seg .btn[aria-pressed=true]{background:var(--text);color:var(--surface);border-color:var(--text)}
+.al{border:1px solid var(--line);border-radius:var(--r-2);padding:var(--s-3);display:grid;gap:var(--s-2)}
+.al.crit{border:2px solid var(--crit);background:var(--crit-bg)}.al.warn{border:2px solid var(--warn);background:var(--warn-bg)}
+.al .hd{display:flex;align-items:center;gap:var(--s-2)}
+.sev{font:700 var(--t-xs)/1 var(--font-label);letter-spacing:.08em;text-transform:uppercase;padding:4px 8px;border-radius:2px;display:flex;align-items:center;gap:5px}
+.crit .sev{background:var(--crit);color:var(--on-crit)}.warn .sev{background:var(--warn);color:#2A1B00}
+.sev::before{content:"";width:9px;height:9px;background:currentColor}.crit .sev::before{clip-path:polygon(50% 0,100% 100%,0 100%)}.warn .sev::before{transform:rotate(45deg) scale(.8)}
+.al time{margin-left:auto;font:500 var(--t-sm)/1 var(--font-fig);color:var(--text-2)}
+.al h3{font:600 var(--t-lg)/1.2 var(--font-label)}.al p{font-size:var(--t-sm);color:var(--text-2)}.al .msg{font:600 var(--t-lg)/1.2 var(--font-ui);color:var(--text)}.al p b{color:var(--text);font-family:var(--font-fig)}
+svg{width:100%;height:auto;display:block;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-1)}
+svg text{font:500 9px var(--font-fig);fill:var(--text-2)}.tr{fill:none;stroke:var(--text);stroke-width:1.6}.th{stroke:var(--text-2);stroke-dasharray:3 3}.on{stroke:var(--crit);stroke-width:1.5}.dot{fill:var(--crit)}
+.warn svg .on{stroke:var(--warn-text)}
+.acts{display:flex;gap:var(--s-2)}.btn.pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.note{margin-top:auto;font-size:var(--t-sm);color:var(--text-2);border:1px dashed var(--line);border-radius:var(--r-1);padding:var(--s-3)}
+</style></head><body>
+<div class="rail"><div class="brand">teleward</div>
+<nav aria-label="Hlavní navigace"><a href="#" aria-current="page">Stanice</a><a href="#">Upozornění <span class="n">2</span></a><a href="#">Pacienti</a><a href="#">Rozvrh</a></nav>
+<div class="me"><b>Sestra J. Nováková</b><span>Role: sestra · ICU-B Kardio</span><button>Odhlásit</button></div></div>
+<main><header><div><h1>Stanice ICU-B Kardio</h1><p>Lůžka 1–12 z 14 · živý přenos 11 z 14 · aktualizováno 02:16:08</p></div>
+<div class="tools"><button class="btn" disabled>‹ Lůžka 1–12</button><button class="btn">Lůžka 13–14 ›</button><select aria-label="Jazyk"><option>CS</option><option>EN</option></select></div></header>
+<section class="rack" aria-label="Stojan lůžek"><h2>Stojan</h2>
+<div class="span"><button class="cap live" aria-label="ICU-B 01: Živě"><span>1</span><small>01</small></button><button class="cap live" aria-label="ICU-B 02: Živě"><span>2</span><small>02</small></button><button class="cap warn" aria-label="ICU-B 03: Varování"><span>3</span><small>03</small></button><button class="cap live" aria-label="ICU-B 04: Živě"><span>4</span><small>04</small></button><button class="cap reco" aria-label="ICU-B 05: Obnovuji"><span>5</span><small>05</small></button><button class="cap live" aria-label="ICU-B 06: Živě"><span>6</span><small>06</small></button><button class="cap crit" aria-label="ICU-B 07: Kritické"><span>!</span><small>07</small></button><button class="cap live" aria-label="ICU-B 08: Živě"><span>8</span><small>08</small></button><button class="cap off" aria-label="ICU-B 09: Offline"><span>9</span><small>09</small></button><button class="cap live" aria-label="ICU-B 10: Živě"><span>10</span><small>10</small></button><button class="cap live" aria-label="ICU-B 11: Živě"><span>11</span><small>11</small></button><button class="cap live" aria-label="ICU-B 12: Živě"><span>12</span><small>12</small></button></div><button class="cap live" aria-label="ICU-B 13: Živě"><span>13</span><small>13</small></button><button class="cap live" aria-label="ICU-B 14: Živě"><span>14</span><small>14</small></button>
+<div class="key" aria-label="Legenda vitálních funkcí"><span><i style="--c:var(--cap-hr)"></i>HR</span><span><i style="--c:var(--cap-spo2)"></i>SpO2</span><span><i style="--c:var(--cap-bp)"></i>NIBP</span><span><i style="--c:var(--cap-rr)"></i>RR</span><span><i style="--c:var(--cap-temp)"></i>Temp</span></div></section>
+<section class="grid" aria-label="Lůžka 1–12">
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 01</b><i>J.N.</i><span class="cam">CAM 01</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>72<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>97<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>14<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>128/76<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>36.6<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 02</b><i>M.K.</i><span class="cam">CAM 02</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>64<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>98<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>12<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>118/70<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>36.4<u>°C</u></dd></div></dl></article>
+<article class="tile warn" tabindex="0"><div class="vid"><b>ICU-B 03</b><i>P.S.</i><span class="cam">CAM 03</span><em class="st">Varování</em></div><dl><div class="h x"><dt>HR</dt><dd>124<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>94<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>22<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>158/96<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>38.4<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 04</b><i>A.V.</i><span class="cam">CAM 04</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>58<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>99<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>13<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>112/64<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>36.1<u>°C</u></dd></div></dl></article>
+<article class="tile reco" tabindex="0"><div class="vid"><b>ICU-B 05</b><i>L.H.</i><span class="cam">CAM 05</span><em class="st">Obnovuji spojení</em></div><dl><div class="h"><dt>HR</dt><dd>88<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>95<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>18<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>132/80<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>37.0<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 06</b><i>T.B.</i><span class="cam">CAM 06</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>76<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>96<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>16<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>142/84<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>36.8<u>°C</u></dd></div></dl></article>
+<article class="tile crit" tabindex="0"><div class="vid"><b>ICU-B 07</b><i>J.K.</i><span class="cam">CAM 07</span><em class="st">Kritické</em></div><dl><div class="h"><dt>HR</dt><dd>118<u>bpm</u></dd></div><div class="s x"><dt>SpO2</dt><dd>84<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>28<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>102/58<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>38.9<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 08</b><i>E.D.</i><span class="cam">CAM 08</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>69<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>97<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>15<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>124/72<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>36.5<u>°C</u></dd></div></dl></article>
+<article class="tile off" tabindex="0"><div class="vid"><b>ICU-B 09</b><i>R.M.</i><span class="cam">CAM 09</span><em class="st">Offline</em></div><dl><div class="h"><dt>HR</dt><dd>–<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>–<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>–<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>–/–<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>–<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 10</b><i>V.P.</i><span class="cam">CAM 10</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>82<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>95<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>19<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>136/82<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>37.4<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 11</b><i>O.Z.</i><span class="cam">CAM 11</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>61<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>98<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>12<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>92/54<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>36.3<u>°C</u></dd></div></dl></article>
+<article class="tile live" tabindex="0"><div class="vid"><b>ICU-B 12</b><i>F.C.</i><span class="cam">CAM 12</span><em class="st">Živě</em></div><dl><div class="h"><dt>HR</dt><dd>95<u>bpm</u></dd></div><div class="s"><dt>SpO2</dt><dd>93<u>%</u></dd></div><div class="r"><dt>RR</dt><dd>20<u>/min</u></dd></div><div class="b w"><dt>NIBP</dt><dd>146/88<u>mmHg</u></dd></div><div class="t"><dt>Temp</dt><dd>37.8<u>°C</u></dd></div></dl></article>
+</section></main>
+<aside aria-label="Upozornění"><div class="top"><h2>Upozornění <span style="font:500 var(--t-md) var(--font-fig)">2</span></h2><select aria-label="Řazení"><option>Závažnost</option><option>Čas</option></select></div>
+<div class="seg"><button class="btn" aria-pressed="true">Aktivní 2</button><button class="btn" aria-pressed="false">Potvrzená 5</button></div>
+<article class="al crit"><div class="hd"><span class="sev">Kritické</span><time>od 02:14</time></div><h3>ICU-B 07 · J.K.</h3><p class="msg">SpO2 84 % po dobu 2 min</p>
+<svg viewBox="0 0 304 84" role="img" aria-label="SpO2 za posledních 10 minut: 96 % klesá na 84 % od 02:14"><line class="th" x1="26" x2="300" y1="40" y2="40"/><text x="2" y="43">90</text><text x="2" y="14">100</text><text x="6" y="72">80</text>
+<polyline class="tr" points="26,14 50,13 74,15 98,14 122,13 150,15 172,14 190,16 200,34 212,52 224,62 240,63 256,66 272,64 288,66 300,66"/><line class="on" x1="190" x2="190" y1="4" y2="66"/><circle class="dot" cx="190" cy="16" r="3.5"/><text x="194" y="10" style="fill:var(--crit);font-weight:600">Začátek 02:14</text><text x="26" y="80">02:06</text><text x="262" y="80">02:16</text></svg>
+<p>Práh &lt; 90 % · nyní <b>84 %</b> · HR <b>118</b> bpm · RR <b>28</b> /min</p>
+<div class="acts"><button class="btn pri">Potvrdit</button><button class="btn">Zaostřit ICU-B 07</button></div></article>
+<article class="al warn"><div class="hd"><span class="sev">Varování</span><time>od 02:10</time></div><h3>ICU-B 03 · P.S.</h3><p class="msg">HR 124 bpm po dobu 6 min</p>
+<svg viewBox="0 0 304 52" role="img" aria-label="HR za posledních 10 minut: 96 stoupá na 124 bpm od 02:10"><line class="th" x1="26" x2="300" y1="22" y2="22"/><text x="2" y="25">120</text><polyline class="tr" points="26,40 60,39 90,38 114,36 130,28 150,20 180,17 220,15 260,16 300,14"/><line class="on" x1="130" x2="130" y1="4" y2="44"/><text x="134" y="12" style="fill:var(--warn-text);font-weight:600">Začátek 02:10</text><text x="26" y="50">02:06</text><text x="262" y="50">02:16</text></svg>
+<div class="acts"><button class="btn pri">Potvrdit</button><button class="btn">Zaostřit ICU-B 03</button></div></article>
+<p class="note"><b>ICU-B 05 obnovuje spojení.</b> Zmeškané události se po obnovení přehrají; ICU-B 09 je offline od 01:48.</p></aside>
+</body></html>
