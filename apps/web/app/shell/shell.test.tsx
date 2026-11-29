@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Provider } from 'react-redux';
 import { createRoutesStub } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '~/i18n';
 import { getSession, signOut } from '~/auth';
+import { createAppStore } from '~/store';
 import { completeSignInWith, resetSession } from '~/test-support/sign-in';
 import { Shell, type ShellProps } from './shell';
 import { StationsPage } from './stations-page';
@@ -15,15 +17,19 @@ afterEach(() => {
 });
 
 function renderShell(props: Partial<ShellProps> & Pick<ShellProps, 'role'>) {
+	// No session, so the tile's saga stays idle: this file tests the shell, not the media path.
+	const { store } = createAppStore();
 	const Stub = createRoutesStub([
 		{
 			path: '/signed-in',
 			Component: () => (
-				<LocaleProvider>
-					<Shell email="user@teleward.local" alertCount={0} onSignOut={() => undefined} {...props}>
-						<StationsPage />
-					</Shell>
-				</LocaleProvider>
+				<Provider store={store}>
+					<LocaleProvider>
+						<Shell email="user@teleward.local" alertCount={0} onSignOut={() => undefined} {...props}>
+							<StationsPage />
+						</Shell>
+					</LocaleProvider>
+				</Provider>
 			),
 		},
 	]);
@@ -48,7 +54,7 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 		renderShell({ role });
 		const nav = within(await screen.findByRole('navigation', { name: 'Main' }));
 		expect(nav.getByRole('link', { name: 'Stations' }).getAttribute('aria-current')).toBe('page');
-		for (const name of [/Alerts/, /Patients/, /Schedule/]) {
+		for (const name of [/Alerts/, /Schedule/]) {
 			// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
 			const entry = nav.getByRole('button', { name });
 			expect(entry.getAttribute('aria-disabled')).toBe('true');
@@ -56,7 +62,7 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 			expect(entry.getAttribute('href')).toBeNull();
 			expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
 		}
-		expect(nav.getAllByRole('link')).toHaveLength(1);
+		expect(nav.getAllByRole('link')).toHaveLength(2);
 	});
 });
 

@@ -105,6 +105,12 @@ describe('directory HTTP guards (no database needed)', () => {
 	it.each([
 		['a search longer than 100 characters', `search=${'a'.repeat(101)}`],
 		['a repeated search parameter', 'search=a&search=b'],
+		['a C0 control in the search', 'search=%01'],
+		['a DEL in the municipality', 'municipality=a%7Fb'],
+		['a C1 control (NEL) in the specialty', 'specialty=a%C2%85b'],
+		['a trailing newline in the search', 'search=abc%0A'],
+		['a whitespace-only search', 'search=%20%20'],
+		['a whitespace-only specialty', 'specialty=%09'],
 		['a non-numeric limit', 'limit=abc'],
 		['a five digit limit', 'limit=10000'],
 		['a cursor that is not base64url', 'after=%00%01'],

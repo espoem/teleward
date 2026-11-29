@@ -1,0 +1,25 @@
+{
+	"resourceType": "Bundle",
+	"type": "searchset",
+	"total": 3,
+	"link": [
+		{ "relation": "self", "url": "http://localhost:3000/fhir/Patient?_count=1" },
+		{
+			"relation": "next",
+			"url": "http://localhost:3000/fhir/Patient?_count=1&_cursor=azE6MDE5ZDAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAx"
+		}
+	],
+	"entry": [
+		{
+			"fullUrl": "http://localhost:3000/fhir/Patient/019d0000-0000-7000-8000-000000000001",
+			"resource": {
+				"resourceType": "Patient",
+				"id": "019d0000-0000-7000-8000-000000000001",
+				"meta": { "versionId": "1", "lastUpdated": "2026-01-01T10:00:00.000Z" },
+				"name": [{ "text": "Alice Springs" }],
+				"birthDate": "1992-05-14"
+			},
+			"search": { "mode": "match" }
+		}
+	]
+}

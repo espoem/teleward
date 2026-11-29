@@ -5,7 +5,13 @@ import * as z from 'zod/mini';
 import { DirectoryRepository } from '../../infrastructure/persistence/directory-repository.js';
 import { sendProblem } from './problem.js';
 
-const text = z.string().check(z.maxLength(100));
+// Filter text: at most 100 characters, no C0, DEL or C1 control characters, and not blank. Empty means "no filter".
+const CONTROL_CHARACTER = /\p{Cc}/u; // Unicode control category: C0, DEL and C1
+const text = z.string().check(
+	z.maxLength(100),
+	z.refine((value) => !CONTROL_CHARACTER.test(value)),
+	z.refine((value) => value === '' || value.trim() !== ''),
+);
 const pageSize = (max: number) =>
 	z.pipe(
 		z.string().check(z.regex(/^[0-9]{1,4}$/)),

@@ -323,6 +323,7 @@ a.nav-item[aria-current='page'] {
 	background: var(--color-state-live);
 }
 
+.mark-buffering::before,
 .mark-reconnecting::before {
 	border: var(--border-width-strong) dashed var(--color-state-reconnecting);
 	border-radius: var(--radius-round);

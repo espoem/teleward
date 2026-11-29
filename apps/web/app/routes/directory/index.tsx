@@ -7,7 +7,15 @@ import { Attribution, DirectoryError, JsonLd, LanguageSwitch } from '~/directory
 import { directoryPath, listJsonLd, noIndexMeta, pageMeta, parseLocale } from '~/directory/seo';
 import { messages, useLocale } from '~/i18n';
 
-const text = z.optional(z.string().check(z.maxLength(100)));
+// Same rule as the api: at most 100 characters, no C0, DEL or C1 control characters, not blank (empty is "no filter").
+const CONTROL_CHARACTER = /\p{Cc}/u; // Unicode control category: C0, DEL and C1
+const text = z.optional(
+	z.string().check(
+		z.maxLength(100),
+		z.refine((value) => !CONTROL_CHARACTER.test(value)),
+		z.refine((value) => value === '' || value.trim() !== ''),
+	),
+);
 const cursor = z.optional(z.string().check(z.maxLength(1000)));
 const Query = z.object({ q: text, specialty: text, municipality: text, after: cursor });
 

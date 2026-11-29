@@ -17,11 +17,11 @@ The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`)
 
 ## Seeded users
 
-| Role    | Email                    | MFA              | Scopes in the access token                    |
-| ------- | ------------------------ | ---------------- | --------------------------------------------- |
-| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read launch fhirUser`    |
-| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read launch fhirUser`    |
-| patient | `patient@teleward.local` | none             | `openid email patient/*.read launch fhirUser` |
+| Role    | Email                    | MFA              | Scopes in the access token                              |
+| ------- | ------------------------ | ---------------- | ------------------------------------------------------- |
+| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read user/*.write launch fhirUser` |
+| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read user/*.write launch fhirUser` |
+| patient | `patient@teleward.local` | none             | `openid email patient/*.read launch fhirUser`           |
 
 The password is `TelewardLocal1!` unless `TELEWARD_LOCAL_PASSWORD` is set. floci's hosted login does not prompt for the TOTP code; the e2e suite proves MFA on the Cognito API sign-in instead.
 
@@ -46,7 +46,7 @@ mise exec -- pnpm nx run web-e2e:e2e
 podman compose down -v
 ```
 
-If 5432 is taken, also set `DATABASE_URL` for port 55432 in `mise.local.toml` (see `docs/runbooks/local.md`). The target builds the api, and Playwright starts the api (port 3000) and the web dev server (port 5173) itself, or reuses servers already running there. It signs in as doctor, nurse and patient through the hosted login and asserts the role shown, empty `localStorage` and `sessionStorage`, sign-out, the api answers (200 with `user/*.read`, 403 for the patient, 401 without a token), the TOTP challenge for clinicians, and that crafted authorize requests cannot widen the SMART scopes. Chromium only. Traces are off in CI because they would record tokens.
+If 5432 is taken, also set `DATABASE_URL` for port 55432 in `mise.local.toml` (see `docs/runbooks/local.md`). The target builds the api, and Playwright starts the api (port 3000) and the web dev server (port 5173) itself, or reuses servers already running there. It signs in as doctor, nurse and patient through the hosted login and asserts the role shown, empty `localStorage` and `sessionStorage`, sign-out, the api answers (200 with `user/*.read`, 403 for the patient, 401 without a token, OperationOutcome under `/fhir`), that a Patient recorded through FHIR appears on the Patients page read over GraphQL, the TOTP challenge for clinicians, and that crafted authorize requests cannot widen the SMART scopes. Chromium only. Traces are off in CI because they would record tokens.
 
 ## CI
 

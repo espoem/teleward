@@ -9,7 +9,8 @@
 		"affected": "nx affected -t lint typecheck test build",
 		"format": "hk fix --all",
 		"format:check": "hk check --all",
-		"identity:bootstrap": "node scripts/cognito-bootstrap.ts"
+		"identity:bootstrap": "node scripts/cognito-bootstrap.ts",
+		"graphql:persist": "node scripts/persisted-operations.ts"
 	},
 	"dependencies": {},
 	"devDependencies": {

@@ -14,11 +14,16 @@
 		"@fontsource/barlow": "5.3.0",
 		"@fontsource/barlow-condensed": "5.3.0",
 		"@fontsource/ibm-plex-mono": "5.3.0",
+		"@reduxjs/toolkit": "2.15.0",
+		"@teleward/media-protocol": "workspace:*",
+		"cockatiel": "4.0.0",
 		"isbot": "5.2.4",
 		"oauth4webapi": "3.8.9",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
+		"react-redux": "9.3.1",
 		"react-router": "8.5.3",
+		"redux-saga": "1.6.0",
 		"schema-dts": "2.1.0",
 		"sitemap": "10.0.0",
 		"zod": "4.6.7"
@@ -30,9 +35,11 @@
 		"@types/culori": "4.0.1",
 		"@types/react": "19.3.3",
 		"@types/react-dom": "19.3.0",
+		"@types/ws": "8.18.2",
 		"culori": "4.0.2",
 		"jsdom": "31.0.1",
-		"postcss": "8.5.34"
+		"postcss": "8.5.34",
+		"ws": "8.23.1"
 	},
 	"nx": {
 		"name": "web",
@@ -52,7 +59,10 @@
 				"options": {
 					"command": "react-router typegen && tsc --noEmit",
 					"cwd": "apps/web"
-				}
+				},
+				"dependsOn": [
+					"^build"
+				]
 			},
 			"lint": {
 				"executor": "nx:run-commands",

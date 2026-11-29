@@ -183,6 +183,31 @@ describe('list page, server-rendered', () => {
 		expect(seen).toHaveLength(1);
 	});
 
+	it.each([
+		['a C0 control', 'q=%01'],
+		['a DEL', 'municipality=a%7Fb'],
+		['a C1 control (NEL)', 'specialty=a%C2%85b'],
+		['a trailing newline', 'q=abc%0A'],
+		['a whitespace-only query', 'q=%20%20'],
+		['a whitespace-only municipality', 'municipality=%09'],
+	])('rejects %s with 400 before it calls the api', async (_label, query) => {
+		const fetchSpy = vi.fn<typeof fetch>(async () => json(page));
+		vi.stubGlobal('fetch', fetchSpy);
+		const { status } = await render(':lang/directory', `http://localhost:5173/en/directory?${query}`, indexRoute);
+		expect(status).toBe(400);
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	it('still accepts an empty filter, which is what a submitted empty form sends', async () => {
+		vi.stubGlobal('fetch', async () => json(page));
+		const { status } = await render(
+			':lang/directory',
+			'http://localhost:5173/en/directory?q=&specialty=&municipality=',
+			indexRoute,
+		);
+		expect(status).toBe(200);
+	});
+
 	it('sets canonical and hreflang for the list in both locales', () => {
 		const meta = indexMeta({ loaderData: { baseUrl: 'https://teleward.test' }, params: { lang: 'cs' } } as never);
 		expect(meta).toContainEqual({ tagName: 'link', rel: 'canonical', href: 'https://teleward.test/cs/directory' });

@@ -10,7 +10,7 @@
 		"test": "vitest run --config vitest.config.mts"
 	},
 	"dependencies": {
-		"@espoem/proxyloom-contracts": "workspace:*",
+		"@espoem/proxyloom-contracts": "0.1.0",
 		"@teleward/domain": "workspace:*",
 		"ajv": "8.20.0",
 		"pg": "8.23.1",

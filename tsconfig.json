@@ -13,7 +13,16 @@
 			"path": "./apps/functions"
 		},
 		{
-			"path": "./packages/proxyloom-contracts"
+			"path": "./packages/identity"
+		},
+		{
+			"path": "./packages/media-protocol"
+		},
+		{
+			"path": "./apps/stream-sim"
+		},
+		{
+			"path": "./apps/media-gateway"
 		}
 	]
 }

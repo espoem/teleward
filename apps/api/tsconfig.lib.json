@@ -6,12 +6,16 @@
 		"tsBuildInfoFile": "dist/tsconfig.lib.tsbuildinfo",
 		"emitDeclarationOnly": false,
 		"forceConsistentCasingInFileNames": true,
-		"types": ["node"]
+		"resolveJsonModule": true,
+		"types": ["node", "fhir"]
 	},
-	"include": ["src/**/*.ts"],
+	"include": ["src/**/*.ts", "src/**/persisted-operations.json"],
 	"references": [
 		{
 			"path": "../../packages/domain/tsconfig.lib.json"
+		},
+		{
+			"path": "../../packages/identity/tsconfig.lib.json"
 		}
 	],
 	"exclude": [

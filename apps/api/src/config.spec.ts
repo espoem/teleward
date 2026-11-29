@@ -7,6 +7,7 @@ describe('loadHttpConfig', () => {
 			rateLimitPerMinute: 300,
 			directoryRateLimitPerMinute: 600,
 			trustProxyHops: 0,
+			development: false,
 		});
 	});
 
@@ -23,7 +24,16 @@ describe('loadHttpConfig', () => {
 			rateLimitPerMinute: 60,
 			directoryRateLimitPerMinute: 90,
 			trustProxyHops: 1,
+			development: false,
 		});
+	});
+
+	it('opens GraphQL to arbitrary operations only for NODE_ENV=development', () => {
+		expect(loadHttpConfig({ NODE_ENV: 'development' }).development).toBe(true);
+		for (const mode of ['production', 'test', 'Development', 'development ', '']) {
+			expect(loadHttpConfig({ NODE_ENV: mode }).development).toBe(false);
+		}
+		expect(loadHttpConfig({}).development).toBe(false);
 	});
 
 	it('rejects a limit that is not a positive integer', () => {

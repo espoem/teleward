@@ -1,0 +1,11 @@
+{
+	"resourceType": "OperationOutcome",
+	"issue": [
+		{
+			"severity": "error",
+			"code": "invalid",
+			"diagnostics": "Invalid Patient resource.",
+			"expression": ["birthDate"]
+		}
+	]
+}

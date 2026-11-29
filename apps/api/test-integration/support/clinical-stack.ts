@@ -1,0 +1,65 @@
+import type { AddressInfo } from 'node:net';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
+import type pg from 'pg';
+import { createAccessTokenVerifier } from '@teleward/identity';
+import { createDatabasePool, runMigrations } from '../../src/infrastructure/persistence/database.js';
+import { createApiServer } from '../../src/server.js';
+
+const issuer = 'http://localhost:4566/eu-north-1_test';
+const clientId = 'spa-client';
+
+export interface ClinicalStack {
+	pool: pg.Pool;
+	connectionUri: string;
+	/** The api over HTTP, with real PostgreSQL behind it. */
+	base: string;
+	/** A signed access token carrying exactly these scopes and claims. */
+	token(scope: string, claims?: Record<string, unknown>): Promise<string>;
+	stop(): Promise<void>;
+}
+
+/** PostgreSQL 18.7 in a container, all migrations applied, and the api listening with a local signing key. */
+export async function startClinicalStack(options: { development?: boolean } = {}): Promise<ClinicalStack> {
+	const container: StartedPostgreSqlContainer = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine')
+		.withDatabase('teleward')
+		.withUsername('teleward')
+		.withPassword('teleward_test_password')
+		.start();
+	const connectionUri = container.getConnectionUri();
+	await runMigrations(connectionUri);
+	const pool = createDatabasePool(connectionUri);
+
+	const { publicKey, privateKey } = await generateKeyPair('RS256');
+	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
+	const accessTokens = createAccessTokenVerifier({ issuer, clientId, getKey: createLocalJWKSet({ keys: [jwk] }) });
+	const server = createApiServer({ pool, accessTokens, rateLimitPerMinute: 100_000, ...options });
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+	return {
+		pool,
+		connectionUri,
+		base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		token: (scope, claims = {}) => sign(privateKey, scope, claims),
+		async stop() {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await pool.end();
+			await container.stop();
+		},
+	};
+}
+
+function sign(key: CryptoKey, scope: string, claims: Record<string, unknown>): Promise<string> {
+	return new SignJWT({ token_use: 'access', client_id: clientId, scope, ...claims })
+		.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+		.setIssuer(issuer)
+		.setIssuedAt()
+		.setExpirationTime('1h')
+		.sign(key);
+}
+
+/** Scope sets of the three roles, as the pre-token trigger grants them. */
+export const CLINICIAN = 'openid user/*.read user/*.write launch fhirUser';
+export const READ_ONLY_CLINICIAN = 'openid user/*.read launch fhirUser';
+export const WRITE_ONLY = 'openid user/*.write';
+export const PATIENT = 'openid patient/*.read launch fhirUser';

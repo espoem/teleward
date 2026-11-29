@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import type pg from 'pg';
-import { createAccessTokenVerifier } from '../../infrastructure/identity/access-token.js';
+import { createAccessTokenVerifier } from '@teleward/identity';
 import { createApiServer } from '../../server.js';
 
 const issuer = 'http://localhost:4566/eu-north-1_test';
@@ -13,7 +13,7 @@ async function signingKey() {
 	return { privateKey, jwk: { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' } };
 }
 
-describe('GET /fhir/Patient scope enforcement', () => {
+describe('SMART scope enforcement on /fhir', () => {
 	let base: string;
 	let close: () => Promise<void>;
 	let privateKey: CryptoKey;
@@ -31,7 +31,7 @@ describe('GET /fhir/Patient scope enforcement', () => {
 	}
 
 	const get = (authorization?: string) =>
-		fetch(`${base}/fhir/Patient`, { headers: authorization ? { authorization } : {} });
+		fetch(`${base}/fhir/metadata`, { headers: authorization ? { authorization } : {} });
 
 	beforeAll(async () => {
 		const key = await signingKey();
@@ -49,31 +49,46 @@ describe('GET /fhir/Patient scope enforcement', () => {
 
 	afterAll(() => close());
 
-	it('returns an empty FHIR searchset Bundle for a token with the scope', async () => {
+	it('returns the CapabilityStatement for a token with a read scope', async () => {
 		const response = await get(`Bearer ${await token()}`);
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toContain('application/fhir+json');
-		expect(await response.json()).toEqual({ resourceType: 'Bundle', type: 'searchset', total: 0, entry: [] });
+		expect(await response.json()).toMatchObject({ resourceType: 'CapabilityStatement', fhirVersion: '4.0.1' });
 	});
 
-	it('answers 403 problem+json naming the scope when the token lacks it', async () => {
-		const response = await get(`Bearer ${await token({ scope: 'openid patient/*.read launch' })}`);
+	it('accepts the patient read scope too, because the compartment check comes after it', async () => {
+		expect((await get(`Bearer ${await token({ scope: 'openid patient/*.read' })}`)).status).toBe(200);
+	});
+
+	it('answers 403 OperationOutcome naming the scopes when the token lacks them', async () => {
+		const response = await get(`Bearer ${await token({ scope: 'openid user/*.write launch' })}`);
 		expect(response.status).toBe(403);
-		expect(response.headers.get('content-type')).toContain('application/problem+json');
+		expect(response.headers.get('content-type')).toContain('application/fhir+json');
+		expect(response.headers.get('www-authenticate')).toContain('insufficient_scope');
 		expect(await response.json()).toEqual({
-			type: 'about:blank',
-			title: 'Forbidden',
-			status: 403,
-			detail: 'The access token lacks the user/*.read scope.',
+			resourceType: 'OperationOutcome',
+			issue: [
+				{
+					severity: 'error',
+					code: 'forbidden',
+					diagnostics: 'The access token lacks the user/*.read or patient/*.read scope.',
+				},
+			],
 		});
 	});
 
-	it('answers 401 problem+json without a token', async () => {
+	it('answers 401 OperationOutcome without a token', async () => {
 		const response = await get();
 		expect(response.status).toBe(401);
-		expect(response.headers.get('content-type')).toContain('application/problem+json');
+		expect(response.headers.get('content-type')).toContain('application/fhir+json');
 		expect(response.headers.get('www-authenticate')).toBe('Bearer');
-		expect(await response.json()).toMatchObject({ title: 'Unauthorized', status: 401 });
+		expect(await response.json()).toMatchObject({ resourceType: 'OperationOutcome', issue: [{ code: 'login' }] });
+	});
+
+	it('answers an unknown /fhir path with an OperationOutcome, not a problem document', async () => {
+		const response = await fetch(`${base}/fhir/Nothing`, { headers: { authorization: `Bearer ${await token()}` } });
+		expect(response.status).toBe(404);
+		expect(response.headers.get('content-type')).toContain('application/fhir+json');
 	});
 
 	it('accepts the resource server prefix Cognito puts on custom scopes', async () => {
@@ -130,8 +145,8 @@ describe('GET /fhir/Patient scope enforcement', () => {
 	});
 });
 
-describe('rate limit on /fhir', () => {
-	it('answers 429 problem+json with a RateLimit header after the limit, and leaves /health alone', async () => {
+describe('rate limit on /fhir and /graphql', () => {
+	it('answers 429 with a RateLimit header after the limit, and leaves /health alone', async () => {
 		const server = createApiServer({
 			pool,
 			accessTokens: async () => ({ scopes: new Set(['user/*.read']) }),
@@ -140,14 +155,14 @@ describe('rate limit on /fhir', () => {
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		try {
-			const get = () => fetch(`${base}/fhir/Patient`, { headers: { authorization: 'Bearer t' } });
+			const get = () => fetch(`${base}/fhir/metadata`, { headers: { authorization: 'Bearer t' } });
 			expect((await get()).status).toBe(200);
 			expect((await get()).status).toBe(200);
 			const limited = await get();
 			expect(limited.status).toBe(429);
-			expect(limited.headers.get('content-type')).toContain('application/problem+json');
+			expect(limited.headers.get('content-type')).toContain('application/fhir+json');
 			expect(limited.headers.get('ratelimit')).toBeTruthy();
-			expect(await limited.json()).toMatchObject({ type: 'about:blank', title: 'Too Many Requests', status: 429 });
+			expect(await limited.json()).toMatchObject({ resourceType: 'OperationOutcome', issue: [{ code: 'throttled' }] });
 			for (let i = 0; i < 5; i++) expect((await fetch(`${base}/health`)).status).toBe(200);
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -165,14 +180,67 @@ describe('rate limit on /fhir', () => {
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		try {
-			const get = () => fetch(`${base}/fhir/Patient`, { headers: { authorization: 'Bearer bad' } });
+			const get = () => fetch(`${base}/fhir/metadata`, { headers: { authorization: 'Bearer bad' } });
 			expect((await get()).status).toBe(401);
 			expect((await get()).status).toBe(401);
 			const limited = await get();
 			expect(limited.status).toBe(429);
-			expect(limited.headers.get('content-type')).toContain('application/problem+json');
+			expect(limited.headers.get('content-type')).toContain('application/fhir+json');
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}
+	});
+});
+
+async function withServer(options: Parameters<typeof createApiServer>[0], run: (base: string) => Promise<void>) {
+	const server = createApiServer(options);
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	try {
+		await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+	} finally {
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
+}
+const graphqlQuery = (base: string, authorization?: string) =>
+	fetch(`${base}/graphql`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
+		body: JSON.stringify({ query: '{ patients(first: 1) { totalCount } }' }),
+	});
+
+const rejectEveryToken = async (): Promise<never> => {
+	throw new Error('invalid token');
+};
+
+describe('/graphql sits behind the same gates as /fhir', () => {
+	it('answers 401 problem+json without a token, instead of the patients of everyone', async () => {
+		await withServer({ pool, accessTokens: async () => ({ scopes: new Set(['user/*.read']) }) }, async (base) => {
+			const response = await graphqlQuery(base);
+			expect(response.status).toBe(401);
+			expect(response.headers.get('content-type')).toContain('application/problem+json');
+		});
+	});
+
+	it('answers 403 for a token with no read scope', async () => {
+		await withServer({ pool, accessTokens: async () => ({ scopes: new Set(['user/*.write']) }) }, async (base) => {
+			expect((await graphqlQuery(base, 'Bearer t')).status).toBe(403);
+		});
+	});
+
+	it('limits the rate before it checks the token', async () => {
+		await withServer({ pool, accessTokens: rejectEveryToken, rateLimitPerMinute: 2 }, async (base) => {
+			expect((await graphqlQuery(base, 'Bearer bad')).status).toBe(401);
+			expect((await graphqlQuery(base, 'Bearer bad')).status).toBe(401);
+			const limited = await graphqlQuery(base, 'Bearer bad');
+			expect(limited.status).toBe(429);
+			expect(limited.headers.get('content-type')).toContain('application/problem+json');
+		});
+	});
+
+	it('mounts neither /fhir nor /graphql without a token verifier (fail closed)', async () => {
+		await withServer({ pool }, async (base) => {
+			expect((await graphqlQuery(base)).status).toBe(404);
+			expect((await fetch(`${base}/fhir/Patient`)).status).toBe(404);
+		});
 	});
 });
