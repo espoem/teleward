@@ -52,55 +52,55 @@
 				"role": "neutral",
 				"darkValue": "#b7c3ce"
 			},
-			"primary": {
+			"action": {
 				"role": "primary",
 				"darkValue": "#e6ecf1"
 			},
-			"on-primary": {
+			"on-action": {
 				"role": "neutral",
 				"darkValue": "#0a0f14"
 			},
-			"primary-hover": {
+			"action-hover": {
 				"role": "neutral",
 				"darkValue": "#ffffff"
 			},
-			"critical": {
+			"severity-critical-fill": {
 				"role": "status",
 				"darkValue": "#ff7a7a"
 			},
-			"on-critical": {
+			"severity-critical-on-fill": {
 				"role": "status",
 				"darkValue": "#2a0709"
 			},
-			"critical-tint": {
+			"severity-critical-tint": {
 				"role": "status",
 				"darkValue": "#3a1417"
 			},
-			"warning": {
+			"severity-warning-fill": {
 				"role": "status",
 				"darkValue": "#f2b33d"
 			},
-			"on-warning": {
+			"severity-warning-on-fill": {
 				"role": "status",
 				"darkValue": "#2a1b00"
 			},
-			"warning-ink": {
+			"severity-warning-ink": {
 				"role": "status",
 				"darkValue": "#f2b33d"
 			},
-			"warning-tint": {
+			"severity-warning-tint": {
 				"role": "status",
 				"darkValue": "#34270a"
 			},
-			"advisory": {
+			"severity-advisory-fill": {
 				"role": "status",
 				"darkValue": "#a3b2bf"
 			},
-			"on-advisory": {
+			"severity-advisory-on-fill": {
 				"role": "status",
 				"darkValue": "#0f161c"
 			},
-			"advisory-tint": {
+			"severity-advisory-tint": {
 				"role": "status",
 				"darkValue": "#1e2a35"
 			},
@@ -135,6 +135,14 @@
 			"state-offline": {
 				"role": "status",
 				"darkValue": "#8896a3"
+			},
+			"severity-critical-ink": {
+				"role": "status",
+				"darkValue": "#ff7a7a"
+			},
+			"severity-advisory-ink": {
+				"role": "status",
+				"darkValue": "#a3b2bf"
 			}
 		},
 		"typographyMeta": {

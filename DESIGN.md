@@ -14,19 +14,21 @@ colors:
   rail-line: '#36424d'
   video: '#0e1419'
   video-ink: '#b7c3ce'
-  primary: '#1f262d'
-  on-primary: '#ffffff'
-  primary-hover: '#36424d'
-  critical: '#b4141b'
-  on-critical: '#ffffff'
-  critical-tint: '#fdecec'
-  warning: '#e8a317'
-  on-warning: '#2a1b00'
-  warning-ink: '#7a4e00'
-  warning-tint: '#fff3d1'
-  advisory: '#44566a'
-  on-advisory: '#ffffff'
-  advisory-tint: '#e8eef3'
+  action: '#1f262d'
+  on-action: '#ffffff'
+  action-hover: '#36424d'
+  severity-critical-fill: '#b4141b'
+  severity-critical-on-fill: '#ffffff'
+  severity-critical-ink: '#b4141b'
+  severity-critical-tint: '#fdecec'
+  severity-warning-fill: '#e8a317'
+  severity-warning-on-fill: '#2a1b00'
+  severity-warning-ink: '#7a4e00'
+  severity-warning-tint: '#fff3d1'
+  severity-advisory-fill: '#44566a'
+  severity-advisory-on-fill: '#ffffff'
+  severity-advisory-ink: '#44566a'
+  severity-advisory-tint: '#e8eef3'
   vital-hr: '#7b61c9'
   vital-spo2: '#2b87c9'
   vital-bp: '#b8860b'
@@ -60,7 +62,7 @@ typography:
     fontFamily: 'IBM Plex Mono, ui-monospace, SF Mono, Menlo, Consolas, monospace'
     fontSize: '1.5rem'
     fontWeight: 600
-    fontFeature: 'tnum'
+    fontVariantNumeric: 'tabular-nums'
 rounded:
   sm: '4px'
   md: '8px'
@@ -75,13 +77,13 @@ spacing:
   7: '48px'
 components:
   button-primary:
-    backgroundColor: '{colors.primary}'
-    textColor: '{colors.on-primary}'
+    backgroundColor: '{colors.action}'
+    textColor: '{colors.on-action}'
     rounded: '{rounded.sm}'
     padding: '8px 16px'
     height: '40px'
   button-primary-hover:
-    backgroundColor: '{colors.primary-hover}'
+    backgroundColor: '{colors.action-hover}'
   button-secondary:
     backgroundColor: '{colors.surface}'
     textColor: '{colors.ink}'
@@ -98,18 +100,18 @@ components:
     backgroundColor: '{colors.rail-line}'
     textColor: '{colors.rail-ink}'
   severity-critical:
-    backgroundColor: '{colors.critical}'
-    textColor: '{colors.on-critical}'
+    backgroundColor: '{colors.severity-critical-fill}'
+    textColor: '{colors.severity-critical-on-fill}'
     rounded: '{rounded.sm}'
     padding: '4px 8px'
   severity-warning:
-    backgroundColor: '{colors.warning}'
-    textColor: '{colors.on-warning}'
+    backgroundColor: '{colors.severity-warning-fill}'
+    textColor: '{colors.severity-warning-on-fill}'
     rounded: '{rounded.sm}'
     padding: '4px 8px'
   severity-advisory:
-    backgroundColor: '{colors.advisory}'
-    textColor: '{colors.on-advisory}'
+    backgroundColor: '{colors.severity-advisory-fill}'
+    textColor: '{colors.severity-advisory-on-fill}'
     rounded: '{rounded.sm}'
     padding: '4px 8px'
   panel:
@@ -144,7 +146,7 @@ Cool laboratory neutrals, a graphite rail, and three status scales. Light values
 
 ### Primary
 
-- **Graphite** (`primary`, #1f262d): the primary action fill and the rail. In dark mode the action inverts to chalk (#e6ecf1) so the button stays the brightest control. Accent for selection and `accent-color` too.
+- **Graphite** (`action`, #1f262d): the primary action fill and the rail. In dark mode the action inverts to chalk (#e6ecf1) so the button stays the brightest control. Accent for selection and `accent-color` too.
 
 ### Neutral
 
@@ -155,9 +157,9 @@ Cool laboratory neutrals, a graphite rail, and three status scales. Light values
 
 ### Alert severity
 
-- **Critical** (`critical`, #b4141b; tint `critical-tint`): a triangle and the word. Solid fill.
-- **Warning** (`warning`, #e8a317; text and border `warning-ink`, #7a4e00): a diamond and the word. The amber fill never carries text on white and is never a border.
-- **Advisory** (`advisory`, #44566a): a square and the word.
+- **Critical** (`severity-critical-fill`, #b4141b; tint `severity-critical-tint`): a triangle and the word. Solid fill.
+- **Warning** (`severity-warning-fill`, #e8a317; text and border `severity-warning-ink`, #7a4e00): a diamond and the word. The amber fill never carries text on white and is never a border.
+- **Advisory** (`severity-advisory-fill`, #44566a): a square and the word.
 
 ### Tile state
 
@@ -191,7 +193,7 @@ Cool laboratory neutrals, a graphite rail, and three status scales. Light values
 - **Subhead** (600, 1.125rem, 1.15): panel and section titles (`h2`), the rail brand (700).
 - **Body** (400, 0.9375rem, 1.4): sentences. Measure capped at 70ch.
 - **Label** (600, 0.8125rem, 0.06em, uppercase): status marks and group captions.
-- **Figure** (mono 600, 1.5rem, tabular): vital values, so they read from across a ward.
+- **Figure** (mono 600, tabular numerals via `font-variant-numeric`): the Alerts count today, vital values in the monitoring slices, so digits do not shift.
 
 ### Type rules
 
