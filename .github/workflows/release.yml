@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Keyed by the artifact version: a manual rebuild of one tag never races another tag's publish.
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +40,7 @@ jobs:
         with:
           # Releases and tags made with GITHUB_TOKEN trigger no workflows, so the release PR gets no CI.
           # RELEASE_PLEASE_TOKEN (a PAT or app token, optional) lifts that; see docs/runbooks/release.md.
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] release-please requires this token input on a push-to-main job; an environment with protection rules would block the automated release PR
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] release-please requires this token input on a push-to-main job; scoping it to a branch-restricted environment without reviewers needs a repo setting and is tracked in pending-owner
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
@@ -60,30 +61,42 @@ jobs:
       matrix:
         image: [api]
     steps:
-      - name: Resolve release tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve release tag to a commit on the default branch
         id: tag
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             tag="$INPUT_TAG"
           else
             tag="$RELEASE_TAG"
           fi
-          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+          # A bash regex anchors the whole value; grep would accept a valid first line followed by more text.
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Release tag must look like v1.2.3, got a different value."
             exit 1
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.tag.outputs.tag }}
-          persist-credentials: false
-      - name: Resolve commit
-        id: commit
-        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          # Resolve the tag once (annotated tags dereference to their commit) and build only that SHA.
+          if ! sha=$(git rev-parse --verify --quiet "refs/tags/${tag}^{commit}"); then
+            echo "::error::Tag $tag does not exist."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" "origin/$DEFAULT_BRANCH"; then
+            echo "::error::Tag $tag is not reachable from $DEFAULT_BRANCH."
+            exit 1
+          fi
+          git checkout --quiet --detach "$sha"
+          {
+            echo "tag=$tag"
+            echo "sha=${sha:0:12}"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -97,7 +110,7 @@ jobs:
           images: ghcr.io/espoem/teleward-${{ matrix.image }}
           tags: |
             type=raw,value=${{ steps.tag.outputs.tag }}
-            type=raw,value=sha-${{ steps.commit.outputs.sha }}
+            type=raw,value=sha-${{ steps.tag.outputs.sha }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
