@@ -1,10 +1,11 @@
 import { createDatabasePool, runMigrations } from './infrastructure/persistence/database.js';
+import { loadHttpConfig } from './config.js';
 import { createAccessTokenVerifierFromEnv } from './infrastructure/identity/access-token.js';
 import { createApiServer } from './server.js';
 
 const port = Number(process.env['PORT'] ?? 3000);
 const pool = createDatabasePool();
-const server = createApiServer({ pool, accessTokens: createAccessTokenVerifierFromEnv() });
+const server = createApiServer({ pool, accessTokens: createAccessTokenVerifierFromEnv(), ...loadHttpConfig() });
 
 // Stop accepting requests, finish in-flight ones, close the pool, then emit 'teleward:drained'
 // so telemetry.ts flushes spans last. Registered before any startup work, so a signal during

@@ -113,3 +113,28 @@ describe('GET /fhir/Patient scope enforcement', () => {
 		expect((await get(`Bearer ${await token({ token_use: 'id' })}`)).status).toBe(401);
 	});
 });
+
+describe('rate limit on /fhir', () => {
+	it('answers 429 problem+json with a RateLimit header after the limit, and leaves /health alone', async () => {
+		const server = createApiServer({
+			pool,
+			accessTokens: async () => ({ scopes: new Set(['user/*.read']) }),
+			rateLimitPerMinute: 2,
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		try {
+			const get = () => fetch(`${base}/fhir/Patient`, { headers: { authorization: 'Bearer t' } });
+			expect((await get()).status).toBe(200);
+			expect((await get()).status).toBe(200);
+			const limited = await get();
+			expect(limited.status).toBe(429);
+			expect(limited.headers.get('content-type')).toContain('application/problem+json');
+			expect(limited.headers.get('ratelimit')).toBeTruthy();
+			expect(await limited.json()).toMatchObject({ type: 'about:blank', title: 'Too Many Requests', status: 429 });
+			for (let i = 0; i < 5; i++) expect((await fetch(`${base}/health`)).status).toBe(200);
+		} finally {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
+});

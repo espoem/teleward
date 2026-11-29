@@ -77,6 +77,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --i
 
 The command loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
 
+### Rate limit
+
+The `/fhir` routes allow 300 requests per client per minute (`/health` is not limited). Over the limit the api answers 429 `application/problem+json` with `RateLimit` headers. Set `API_RATE_LIMIT_PER_MINUTE` to change the limit. `API_TRUST_PROXY` is the number of proxy hops whose `X-Forwarded-For` is trusted; leave it unset locally so a client cannot spoof its address, and set it to `1` behind the ALB. The counters are in memory and per api task; the WAF and ALB add the edge limit at deploy (ticket 17).
+
 ### Integration tests on Docker
 
 CI runs `nx affected -t integration` on Docker with no extra settings, so the Ryuk reaper stays on. Only the local Podman machine needs `DOCKER_HOST` and `TESTCONTAINERS_RYUK_DISABLED=true` as above.

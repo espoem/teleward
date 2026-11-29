@@ -1,0 +1,13 @@
+import * as z from 'zod/mini';
+
+const HttpEnv = z.object({
+	/** Requests per client per minute on the FHIR routes. */
+	API_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 300),
+	/** Proxy hops in front of the api (for example 1 behind the ALB); 0 trusts no X-Forwarded-For header. */
+	API_TRUST_PROXY: z.prefault(z.coerce.number().check(z.int(), z.minimum(0)), 0),
+});
+
+export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env) {
+	const parsed = z.parse(HttpEnv, env);
+	return { rateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE, trustProxyHops: parsed.API_TRUST_PROXY };
+}
