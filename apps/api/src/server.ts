@@ -5,6 +5,8 @@ import type pg from 'pg';
 import type { AccessTokenVerifier } from './infrastructure/identity/access-token.js';
 import { errorHandler, sendProblem } from './interface/http/problem.js';
 import { requireScope } from './interface/http/require-scope.js';
+import { registerFhirRoutes } from './interface/http/fhir.js';
+import { registerGraphqlRoutes } from './interface/http/graphql.js';
 
 export interface ApiServerOptions {
 	pool: pg.Pool;
@@ -40,9 +42,9 @@ export function createExpressApp(options: ApiServerOptions): Express {
 	});
 
 	if (accessTokens) {
-		const fhir = express.Router();
 		// In memory and per task: the WAF and ALB add the edge limit at deploy (ticket 17).
-		fhir.use(
+		app.use(
+			'/fhir',
 			rateLimit({
 				windowMs: 60_000,
 				limit: rateLimitPerMinute,
@@ -52,11 +54,41 @@ export function createExpressApp(options: ApiServerOptions): Express {
 			}),
 		);
 		// Clinicians search patients with the SMART scope user/*.read; patients hold patient/*.read instead.
-		fhir.get('/Patient', requireScope(accessTokens, 'user/*.read'), (_req: Request, res: Response) => {
-			res.type('application/fhir+json').json({ resourceType: 'Bundle', type: 'searchset', total: 0, entry: [] });
-		});
-		app.use('/fhir', fhir);
+		registerFhirRoutes(app, pool, accessTokens, requireScope);
 	}
+
+	registerGraphqlRoutes(app, pool);
+
+	// OpenAPI 3.1 description for the non-FHIR REST surface (RFC 9457 errors).
+	app.get('/openapi.json', (_req: Request, res: Response) => {
+		res.json({
+			openapi: '3.1.0',
+			info: { title: 'teleward api', version: '0.1.0' },
+			paths: {
+				'/health': {
+					get: {
+						responses: {
+							'200': { description: 'Service is healthy' },
+							'503': { description: 'Service is degraded' },
+						},
+					},
+				},
+			},
+			components: {
+				schemas: {
+					ProblemDetails: {
+						type: 'object',
+						properties: {
+							type: { type: 'string' },
+							title: { type: 'string' },
+							status: { type: 'integer' },
+							detail: { type: 'string' },
+						},
+					},
+				},
+			},
+		});
+	});
 
 	app.use((_req: Request, res: Response) => sendProblem(res, 404));
 

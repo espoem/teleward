@@ -1,0 +1,10 @@
+{
+	"resourceType": "Observation",
+	"id": "example-observation",
+	"status": "final",
+	"code": { "text": "Heart rate" },
+	"subject": { "reference": "Patient/example-patient" },
+	"encounter": { "reference": "Encounter/example-encounter" },
+	"effectiveDateTime": "2026-01-01T10:05:00Z",
+	"valueString": "72"
+}

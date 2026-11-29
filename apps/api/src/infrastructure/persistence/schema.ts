@@ -25,7 +25,38 @@ export const clinicalPatients = pgTable('clinical_patients', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	name: text('name').notNull(),
 	birthDate: date('birth_date', { mode: 'string' }).notNull(),
+	version: integer('version').notNull().default(1),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Clinical bounded context: encounters (consultations/visits)
+export const clinicalEncounters = pgTable('clinical_encounters', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	patientId: uuid('patient_id').notNull(),
+	status: text('status').notNull().default('planned'),
+	classCode: text('class_code').notNull().default('AMB'),
+	startedAt: timestamp('started_at', { withTimezone: true }),
+	endedAt: timestamp('ended_at', { withTimezone: true }),
+	reason: text('reason'),
+	version: integer('version').notNull().default(1),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Clinical bounded context: observations (vital signs and manual measurements)
+export const clinicalObservations = pgTable('clinical_observations', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	patientId: uuid('patient_id').notNull(),
+	encounterId: uuid('encounter_id'),
+	code: text('code').notNull(),
+	value: text('value').notNull(),
+	unit: text('unit'),
+	status: text('status').notNull().default('final'),
+	effectiveAt: timestamp('effective_at', { withTimezone: true }).defaultNow().notNull(),
+	version: integer('version').notNull().default(1),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // 4. Monitoring bounded context: minimal table to prove migrations
