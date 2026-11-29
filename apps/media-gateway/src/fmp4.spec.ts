@@ -96,6 +96,29 @@ const trunBox = (flags: number, count: number, tail = Buffer.alloc(0)) => {
 	return box('trun', Buffer.concat([head, tail]));
 };
 
+/** A `tfhd` for `trackId`; `tail` carries the optional fields the flags announce. */
+const tfhdBox = (trackId: number, flags = 0, tail = Buffer.alloc(0)) => {
+	const head = Buffer.alloc(8);
+	head.writeUInt32BE(flags, 0);
+	head.writeUInt32BE(trackId, 4);
+	return box('tfhd', Buffer.concat([head, tail]));
+};
+const VIDEO_TRACK = 1;
+const AUDIO_TRACK = 2;
+const SYNC = 0x0200_0000;
+const NON_SYNC = 0x0101_0000;
+/** A `traf` whose single `trun` gives the first sample's flags directly (first-sample-flags-present). */
+const trafWithFirstFlags = (trackId: number, firstSampleFlags: number) => {
+	const first = Buffer.alloc(4);
+	first.writeUInt32BE(firstSampleFlags, 0);
+	return box('traf', Buffer.concat([tfhdBox(trackId), trunBox(0x4, 1, first)]));
+};
+
+/** A `moof` whose only `traf` is the video track's, holding `children` after its `tfhd`. */
+const videoMoof = (...children: Buffer[]) =>
+	box('moof', box('traf', Buffer.concat([tfhdBox(VIDEO_TRACK), ...children])));
+const fragment = (...trafs: Buffer[]) => feed([ftyp, moov, box('moof', Buffer.concat(trafs)), mdat1]);
+
 describe('Fmp4Splitter hostile input', () => {
 	it.each([
 		['size 0 (box runs to the end)', sizeField(0)],
@@ -149,21 +172,73 @@ describe('Fmp4Splitter hostile input', () => {
 	});
 
 	it('rejects a moof with no traf, no trun, no samples, and no flags to decide from', () => {
-		expect(() => feed([ftyp, moov, box('moof')])).toThrow('without traf');
-		expect(() => feed([ftyp, moov, box('moof', box('traf'))])).toThrow('without trun');
-		expect(() => feed([ftyp, moov, box('moof', box('traf', trunBox(0, 0)))])).toThrow('without samples');
-		expect(() => feed([ftyp, moov, box('moof', box('traf', trunBox(0, 1)))])).toThrow('no flags');
-		expect(() => feed([ftyp, moov, box('moof', box('traf', trunBox(0x4, 1)))])).toThrow('truncated trun');
+		expect(() => feed([ftyp, moov, box('moof')])).toThrow('without a video traf');
+		expect(() => feed([ftyp, moov, box('moof', box('traf'))])).toThrow('without tfhd');
+		expect(() => feed([ftyp, moov, videoMoof()])).toThrow('without trun');
+		expect(() => feed([ftyp, moov, videoMoof(trunBox(0, 0))])).toThrow('without samples');
+		expect(() => feed([ftyp, moov, videoMoof(trunBox(0, 1))])).toThrow('no flags');
+		expect(() => feed([ftyp, moov, videoMoof(trunBox(0x4, 1))])).toThrow('truncated trun');
 	});
 
 	it('takes the first sample flags from the tfhd default when trun has none', () => {
-		const tfhd = Buffer.alloc(12);
-		tfhd.writeUInt32BE(0x20, 0); // default-sample-flags-present
-		tfhd.writeUInt32BE(0x0200_0000, 8); // depends on nothing, sync
+		const tfhd = Buffer.alloc(12); // only the default sample flags (offset 8 here) are used below
+		tfhd.writeUInt32BE(SYNC, 8); // depends on nothing, sync
 		const trun = Buffer.alloc(8);
 		trun.writeUInt32BE(1, 4);
-		const moof = box('moof', box('traf', Buffer.concat([box('tfhd', tfhd), box('trun', trun)])));
+		const moof = box(
+			'moof',
+			box('traf', Buffer.concat([tfhdBox(VIDEO_TRACK, 0x20, tfhd.subarray(8)), box('trun', trun)])),
+		);
 		expect(feed([ftyp, moov, moof, mdat1]).map((segment) => segment.kind)).toEqual(['init', 'fragment']);
+	});
+
+	it('checks the keyframe in every video traf, whatever tracks and order the fragment has', () => {
+		// An audio traf with sync flags first must not vouch for a video traf that starts mid-GOP.
+		expect(() => fragment(trafWithFirstFlags(AUDIO_TRACK, SYNC), trafWithFirstFlags(VIDEO_TRACK, NON_SYNC))).toThrow(
+			'must start at a keyframe',
+		);
+		expect(() => fragment(trafWithFirstFlags(VIDEO_TRACK, NON_SYNC), trafWithFirstFlags(AUDIO_TRACK, SYNC))).toThrow(
+			'must start at a keyframe',
+		);
+		expect(() => fragment(trafWithFirstFlags(VIDEO_TRACK, SYNC), trafWithFirstFlags(VIDEO_TRACK, NON_SYNC))).toThrow(
+			'must start at a keyframe',
+		);
+		expect(() => fragment(trafWithFirstFlags(AUDIO_TRACK, SYNC))).toThrow('without a video traf');
+		expect(fragment(trafWithFirstFlags(AUDIO_TRACK, NON_SYNC), trafWithFirstFlags(VIDEO_TRACK, SYNC))).toHaveLength(2);
+	});
+
+	it('refuses avc3, whose parameter sets travel in the stream, instead of reporting it as avc1', () => {
+		const avc3 = Buffer.from(moov);
+		const at = avc3.indexOf('avc1');
+		expect(at).toBeGreaterThan(0);
+		avc3.write('avc3', at, 'latin1');
+		expect(() => feed([ftyp, avc3])).toThrow('avc3');
+	});
+
+	it('reads the video track id from tkhd', () => {
+		const damaged = Buffer.from(moov);
+		const at = damaged.indexOf('tkhd');
+		damaged.writeUInt32BE(7, at + 4 + 12); // version 0: track_ID follows the flags and two 32-bit times
+		// The fixture's moofs name track 1; with the video track renamed to 7 they no longer have a video traf.
+		expect(() => feed([ftyp, damaged, moof1, mdat1])).toThrow('without a video traf');
+	});
+
+	it('keeps a million one-byte messages small, and fails them only by the box size cap', () => {
+		const splitter = new Fmp4Splitter();
+		const before = process.memoryUsage().heapUsed;
+		splitter.push(sizeField(DEFAULT_MAX_BOX_BYTES)); // a legal ftyp header that promises 4 MiB and never delivers
+		const one = Buffer.from([0]);
+		const started = performance.now();
+		let completed = 0;
+		for (let sent = 0; sent < 1_000_000; sent += 1) completed += splitter.push(one).length;
+		expect(completed).toBe(0);
+		expect(performance.now() - started).toBeLessThan(5000);
+		expect(process.memoryUsage().heapUsed - before).toBeLessThan(32 * 1024 * 1024);
+	});
+
+	it('accepts a long run of small messages as long as the boxes they complete are consumed', () => {
+		const stream = Buffer.concat([ftyp, moov, ...Array.from({ length: 3000 }, () => box('free'))]);
+		expect(feed(chunked(stream, 3))).toHaveLength(1);
 	});
 
 	it('does not buffer more than one box beyond the limit before failing', () => {
