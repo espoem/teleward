@@ -1,0 +1,163 @@
+/*
+ * teleward design tokens: the Rack world (docs/adr/0005-visual-world-and-design-tokens.md).
+ *
+ * The only file that holds literal colours, lengths, durations and layers. Every other stylesheet reads
+ * these custom properties through var(). `tokens.test.ts` parses this file and checks WCAG 2.2 AA contrast
+ * for every text/background and UI pair in both themes, so edit values here and run `pnpm nx test web`.
+ *
+ * Themes: `color-scheme: light dark` follows the operating system (`prefers-color-scheme`); a
+ * `data-theme="light"` or `data-theme="dark"` attribute on <html> overrides it. Each colour is one
+ * `light-dark(<light>, <dark>)` declaration, so the two themes cannot drift apart.
+ */
+
+:root {
+	color-scheme: light dark;
+
+	/* Surfaces */
+	--color-ground: light-dark(#f4f7fa, #0f161c);
+	--color-surface: light-dark(#ffffff, #17202a);
+	--color-line: light-dark(#c9d4de, #2c3945); /* decorative dividers only */
+	--color-line-strong: light-dark(#6b7885, #8896a3); /* control and tile boundaries: >= 3:1 */
+
+	/* Ink */
+	--color-ink: light-dark(#12202b, #e8eef3);
+	--color-ink-2: light-dark(#44566a, #a3b2bf);
+
+	/* Rail: graphite in both themes */
+	--color-rail: light-dark(#1f262d, #0a0f14);
+	--color-rail-ink: light-dark(#e6ecf1, #e6ecf1);
+	--color-rail-ink-2: light-dark(#a9b6c2, #a9b6c2);
+	--color-rail-line: light-dark(#36424d, #26323c);
+
+	/* Video well: stays dark in both themes, so overlay text keeps one contrast */
+	--color-video: #0e1419;
+	--color-video-ink: #b7c3ce;
+	--color-video-line: #2a3640;
+
+	/* Primary action: graphite, not blue (jury fix, log/prototypes.md "08 visual world") */
+	--color-action: light-dark(#1f262d, #e6ecf1);
+	--color-on-action: light-dark(#ffffff, #0a0f14);
+	--color-action-hover: light-dark(#36424d, #ffffff);
+
+	/* Focus ring: ink on the page, rail ink on the rail (`--color-focus` is re-pointed inside the rail) */
+	--color-focus: var(--color-ink);
+
+	/* Selection */
+	--color-selection: light-dark(#1f262d, #e6ecf1);
+	--color-on-selection: light-dark(#ffffff, #0a0f14);
+
+	/*
+	 * Vital series: the cap colour of each vital, everywhere the vital is drawn. Markers, rings and
+	 * swatches only, never text colour (the light-mode gold failed as text). Each is >= 3:1 on surface and ground.
+	 */
+	--color-vital-hr: light-dark(#7b61c9, #b7a4f0);
+	--color-vital-spo2: light-dark(#2b87c9, #7cc0f2);
+	--color-vital-bp: light-dark(#b8860b, #e3b93c);
+	--color-vital-rr: light-dark(#2e8b57, #6fcb8a);
+	--color-vital-temp: light-dark(#6b7885, #a5afb9);
+
+	/*
+	 * Alert severity. fill: badge background, on-fill: its text. ink: text and borders on surface or tint.
+	 * tint: panel background. Shape and label always accompany the colour (see StatusMark).
+	 */
+	--color-severity-critical-fill: light-dark(#b4141b, #ff7a7a);
+	--color-severity-critical-on-fill: light-dark(#ffffff, #2a0709);
+	--color-severity-critical-ink: light-dark(#b4141b, #ff7a7a);
+	--color-severity-critical-tint: light-dark(#fdecec, #3a1417);
+	--color-severity-warning-fill: light-dark(#e8a317, #f2b33d);
+	--color-severity-warning-on-fill: light-dark(#2a1b00, #2a1b00);
+	--color-severity-warning-ink: light-dark(#7a4e00, #f2b33d);
+	--color-severity-warning-tint: light-dark(#fff3d1, #34270a);
+	--color-severity-advisory-fill: light-dark(#44566a, #a3b2bf);
+	--color-severity-advisory-on-fill: light-dark(#ffffff, #0f161c);
+	--color-severity-advisory-ink: light-dark(#44566a, #a3b2bf);
+	--color-severity-advisory-tint: light-dark(#e8eef3, #1e2a35);
+
+	/*
+	 * Tile state marks. Mid-luminance values so one colour is >= 3:1 on the video well and on the surface.
+	 * Stale tiles (reconnecting, offline) are never dimmed with opacity: a label and a hatch carry the state.
+	 */
+	--color-state-live: light-dark(#2e8b57, #6fcb8a);
+	--color-state-reconnecting: light-dark(#1f7a8c, #5cc8d6);
+	--color-state-offline: light-dark(#6b7885, #8896a3);
+	--color-hatch: light-dark(#c9d4de, #2c3945);
+
+	/* Spacing */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.5rem;
+	--space-6: 2rem;
+	--space-7: 3rem;
+
+	/* Radii: three at most */
+	--radius-sm: 0.25rem;
+	--radius-md: 0.5rem;
+	--radius-round: 999px;
+
+	/* Borders and focus */
+	--border-width: 1px;
+	--border-width-strong: 2px;
+	--focus-width: 3px;
+	--focus-offset: 2px;
+
+	/* Sizes */
+	--size-target: 2.5rem; /* minimum pointer target */
+	--size-mark: 0.75rem; /* status shape */
+	--size-cap: 2rem; /* rack cap */
+	--size-rail: 13rem;
+	--size-column: 14rem; /* narrowest legend and tile column */
+	--measure: 70ch;
+	--shadow-raised: 0 2px 6px rgb(18 32 43 / 0.12);
+
+	/* Type */
+	--font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
+	--font-ui: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-figure: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+	--text-xs: 0.75rem;
+	--text-sm: 0.8125rem;
+	--text-md: 0.9375rem;
+	--text-lg: 1.125rem;
+	--text-xl: 1.5rem;
+	--text-vital: 1.5rem;
+	--leading-none: 1;
+	--leading-tight: 1.15;
+	--leading-body: 1.4;
+	--tracking-label: 0.06em;
+	--weight-regular: 400;
+	--weight-medium: 500;
+	--weight-strong: 600;
+	--weight-heavy: 700;
+
+	/* Motion: colour changes keep their duration under reduced motion; movement does not (see the media query below) */
+	--duration-color: 120ms;
+	--duration-move: 200ms;
+	--duration-emphasis: 320ms;
+	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+	--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+	/* Layers: later slices add Alert toasts and the Focus overlay on these */
+	--z-base: 0;
+	--z-raised: 10;
+	--z-rail: 20;
+	--z-drawer: 30;
+	--z-overlay: 40;
+	--z-toast: 50;
+}
+
+/* Explicit theme override: wins over the operating system's preference */
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--duration-move: 0s;
+		--duration-emphasis: 0s;
+	}
+}

@@ -1,0 +1,161 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createRoutesStub } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '~/i18n';
+import { getSession, signOut } from '~/auth';
+import { completeSignInWith, resetSession } from '~/test-support/sign-in';
+import { Shell, type ShellProps } from './shell';
+import { StationsPage } from './stations-page';
+
+afterEach(() => {
+	cleanup();
+	resetSession();
+	vi.unstubAllGlobals();
+	document.documentElement.lang = '';
+});
+
+function renderShell(props: Partial<ShellProps> & Pick<ShellProps, 'role'>) {
+	const Stub = createRoutesStub([
+		{
+			path: '/signed-in',
+			Component: () => (
+				<LocaleProvider>
+					<Shell email="user@teleward.local" alertCount={0} onSignOut={() => undefined} {...props}>
+						<StationsPage />
+					</Shell>
+				</LocaleProvider>
+			),
+		},
+	]);
+	return render(<Stub initialEntries={['/signed-in']} />);
+}
+
+const menuLabels = () =>
+	within(screen.getByRole('navigation', { name: 'Main' }))
+		.getAllByRole('listitem')
+		.map((item) => (item.textContent ?? '').replace('not available yet', '').trim());
+
+describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
+	it('shows Stations, Alerts, Patients and Schedule in order, the user and the role', async () => {
+		renderShell({ role });
+		expect(await screen.findByRole('heading', { level: 1, name: 'Stations' })).toBeTruthy();
+		expect(menuLabels()).toEqual(['Stations', 'Alerts', 'Patients', 'Schedule']);
+		expect(screen.getByText('user@teleward.local')).toBeTruthy();
+		expect(screen.getByText(`Role: ${role}`)).toBeTruthy();
+	});
+
+	it('marks the open page as current and the pages that do not exist yet as unavailable', async () => {
+		renderShell({ role });
+		const nav = within(await screen.findByRole('navigation', { name: 'Main' }));
+		expect(nav.getByRole('link', { name: 'Stations' }).getAttribute('aria-current')).toBe('page');
+		for (const name of [/Alerts/, /Patients/, /Schedule/]) {
+			// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
+			const entry = nav.getByRole('button', { name });
+			expect(entry.getAttribute('aria-disabled')).toBe('true');
+			expect(entry.tabIndex).toBe(0);
+			expect(entry.getAttribute('href')).toBeNull();
+			expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
+		}
+		expect(nav.getAllByRole('link')).toHaveLength(1);
+	});
+});
+
+describe('the Alerts count', () => {
+	it('shows the number to everyone, with a text equivalent', async () => {
+		renderShell({ role: 'nurse', alertCount: 2 });
+		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
+			name: /Alerts/,
+		});
+		expect(alerts.textContent).toContain('2');
+		// The badge carries a triangle drawn by CSS plus the number and a text equivalent: not colour alone.
+		expect(alerts.querySelector('.count')?.getAttribute('aria-hidden')).toBe('true');
+		expect(within(alerts).getByText('2 active alerts')).toBeTruthy();
+	});
+
+	it('shows nothing at zero', async () => {
+		renderShell({ role: 'nurse', alertCount: 0 });
+		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
+			name: /Alerts/,
+		});
+		expect(alerts.querySelector('.count')).toBeNull();
+	});
+});
+
+describe.each(['patient', 'owner', '', 'Doctor', 'doctor '])('the shell for the role %j', (role) => {
+	it('fails closed: no menu, no Station page, only a notice and Sign out', async () => {
+		renderShell({ role: role as ShellProps['role'] });
+		expect(await screen.findByRole('heading', { level: 1, name: 'No access to the monitoring area' })).toBeTruthy();
+		expect(screen.queryByRole('navigation')).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Stations' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+	});
+});
+
+describe('the role line for roles the app does not know', () => {
+	it.each(['owner', '', 'Doctor', 'doctor ', 'constructor', '__proto__'])(
+		'says "unknown role" for %j, never "undefined"',
+		async (role) => {
+			renderShell({ role: role as ShellProps['role'] });
+			expect(await screen.findByText('Role: unknown role')).toBeTruthy();
+			expect(document.body.textContent).not.toContain('undefined');
+		},
+	);
+});
+
+describe('the patient notice', () => {
+	it('keeps the role line, because sign-in e2e reads it', async () => {
+		renderShell({ role: 'patient' });
+		expect(await screen.findByText('Role: patient')).toBeTruthy();
+	});
+});
+
+describe('sign-out', () => {
+	it('clears the in-memory session and leaves for the Cognito logout endpoint with the client and return address', async () => {
+		await completeSignInWith({ 'cognito:groups': ['doctor'], email: 'doctor@teleward.local' });
+		expect(getSession()?.role).toBe('doctor');
+		const assign = vi.fn<(url: URL) => void>();
+		vi.stubGlobal('location', { origin: 'http://localhost:5173', assign });
+		renderShell({ role: 'doctor', onSignOut: signOut });
+		fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+		expect(getSession()).toBeUndefined();
+		expect(assign).toHaveBeenCalledOnce();
+		const target = new URL(String(assign.mock.calls[0]![0]));
+		expect(target.origin + target.pathname).toBe('http://localhost:4566/logout');
+		expect(target.searchParams.get('client_id')).toBe('test-client');
+		expect(target.searchParams.get('logout_uri')).toBe('http://localhost:5173/');
+	});
+});
+
+describe('language', () => {
+	it('switches the labels to Czech and sets the document language, in memory', async () => {
+		renderShell({ role: 'nurse' });
+		fireEvent.change(await screen.findByRole('combobox', { name: 'Language' }), { target: { value: 'cs' } });
+		expect(await screen.findByRole('navigation', { name: 'Hlavní' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Odhlásit se' })).toBeTruthy();
+		expect(screen.getByText('Role: sestra')).toBeTruthy();
+		expect(document.documentElement.lang).toBe('cs');
+		expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+	});
+});
+
+describe('the status key', () => {
+	it('names every Alert severity, tile state and vital in text, so colour is never the only signal', async () => {
+		renderShell({ role: 'doctor' });
+		const key = within(await screen.findByRole('region', { name: 'Status key', hidden: true }));
+		for (const label of [
+			'Critical',
+			'Warning',
+			'Advisory',
+			'Live',
+			'Reconnecting',
+			'Offline',
+			'HR',
+			'SpO2',
+			'BP',
+			'RR',
+			'Temp',
+		]) {
+			expect(key.getByText(label)).toBeTruthy();
+		}
+	});
+});

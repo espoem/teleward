@@ -28,7 +28,7 @@ const SCOPE = [
 	...['patient/*.read', 'user/*.read', 'launch', 'fhirUser'].map((scope) => `teleward/${scope}`),
 ].join(' ');
 
-type Role = 'doctor' | 'nurse' | 'patient';
+export type Role = 'doctor' | 'nurse' | 'patient';
 
 interface Session {
 	role: Role;

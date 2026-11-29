@@ -1,22 +1,20 @@
 import { redirect, useLoaderData } from 'react-router';
 import { getSession, signOut } from '~/auth';
+import { Shell } from '~/shell/shell';
+import { StationsPage } from '~/shell/stations-page';
 
 export function clientLoader() {
 	const session = getSession();
 	if (!session) throw redirect('/');
-	return { role: session.role, email: session.email };
+	// The active Alert count has no source before the Alerts slice (ticket 11): 0 until then.
+	return { role: session.role, email: session.email, alertCount: 0 };
 }
 
 export default function SignedIn() {
-	const { role, email } = useLoaderData<typeof clientLoader>();
+	const { role, email, alertCount } = useLoaderData<typeof clientLoader>();
 	return (
-		<main>
-			<h1>Signed in</h1>
-			<p>Role: {role}</p>
-			{email ? <p>User: {email}</p> : null}
-			<button type="button" onClick={signOut}>
-				Sign out
-			</button>
-		</main>
+		<Shell role={role} email={email} alertCount={alertCount} onSignOut={signOut}>
+			<StationsPage />
+		</Shell>
 	);
 }
