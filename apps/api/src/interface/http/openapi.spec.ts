@@ -35,6 +35,15 @@ describe('openApiDocument', () => {
 		expect(document.paths['/graphql']!['post']!.responses['401']!.content).toHaveProperty('application/problem+json');
 		expect(document.paths['/fhir/Patient']!['get']!.responses['401']!.content).toHaveProperty('application/fhir+json');
 		expect(document.paths['/fhir/Patient/{id}']!['put']!.responses['428']).toBeDefined();
+		for (const operation of [
+			document.paths['/fhir/metadata']!['get']!,
+			document.paths['/fhir/Patient']!['get']!,
+			document.paths['/fhir/Patient']!['post']!,
+			document.paths['/fhir/Encounter/{id}']!['get']!,
+			document.paths['/fhir/Observation/{id}']!['put']!,
+		]) {
+			expect(Object.keys(operation.responses)).toEqual(expect.arrayContaining(['401', '403', '429']));
+		}
 		expect(document.paths['/fhir/Patient/{id}']!['put']!.responses['412']).toBeDefined();
 	});
 

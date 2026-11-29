@@ -126,13 +126,16 @@ describe('persisted operations, introspection and limits (F11)', () => {
 		).join(' ');
 		const wide = await graphql(development, devDoctor, { query: `{ ${aliases} }` });
 		expect(wide.body.errors[0].message).toContain('more than 60 fields');
-		const nested = await graphql(development, devDoctor, {
-			query: '{ patients { edges { node { id } } } ... on Query { patients { edges { node { id } } } } }'.replace(
-				'node { id }',
-				'node { id }',
-			),
+		// An inline fragment adds no depth: the same fields through `... on Query` stay within the limits.
+		const fragment = await graphql(development, devDoctor, {
+			query: '{ patients { edges { node { id } } } ... on Query { encounters { edges { node { id } } } } }',
 		});
-		expect(nested.body.errors).toBeUndefined();
+		expect(fragment.body.errors).toBeUndefined();
+		// Seven levels of introspection fields are deeper than the limit of six.
+		const deepIntrospection = await graphql(development, devDoctor, {
+			query: '{ __schema { types { fields { type { ofType { ofType { name } } } } } } }',
+		});
+		expect(deepIntrospection.body.errors[0].message).toContain('deeper than 6 levels');
 	});
 });
 

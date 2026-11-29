@@ -52,6 +52,11 @@ describe('parseIfMatch (RFC 9110 section 13.1.1)', () => {
 		expect(parseIfMatch(header)).toEqual({ kind: 'invalid' });
 	});
 
+	it('rejects a header over 1 KiB without scanning it', () => {
+		expect(parseIfMatch(`"1"${' '.repeat(1022)}`)).toEqual({ kind: 'invalid' });
+		expect(parseIfMatch(`"1"${' '.repeat(1021)}`)).toEqual({ kind: 'versions', versions: [1] });
+	});
+
 	it('scans 50,000 hostile characters in linear time', () => {
 		for (const hostile of [' '.repeat(50_000), `"${'a,'.repeat(25_000)}`, '"3",'.repeat(12_500), 'W/'.repeat(25_000)]) {
 			const started = performance.now();

@@ -226,7 +226,8 @@ function registerResource<
 			sendOutcome(res, 400, `Invalid ${resource.type} resource.`, issuePaths(body.error));
 			return;
 		}
-		const failed = await resource.check?.(body.data, { kind: 'all' });
+		// The server assigns the id of a new resource; one in the body is a client mistake, not a request to honour.
+		const failed = body.data.id === undefined ? await resource.check?.(body.data, { kind: 'all' }) : ['id'];
 		if (failed?.length) {
 			sendOutcome(res, 400, `Invalid ${resource.type} resource.`, failed);
 			return;

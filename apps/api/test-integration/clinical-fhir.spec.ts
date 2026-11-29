@@ -86,6 +86,15 @@ describe('content type (F3)', () => {
 		expect(text.status).toBe(400);
 	});
 
+	it('answers an If-Match over 1 KiB with a 400 OperationOutcome', async () => {
+		const { id } = await createPatient();
+		const response = await call('PUT', `/fhir/Patient/${id}`, doctor, patientBody(), {
+			'if-match': Array.from({ length: 400 }, () => '"1"').join(','),
+		});
+		expect(response.status).toBe(400);
+		expect(response.body.resourceType).toBe('OperationOutcome');
+	});
+
 	it('answers a body over the size limit with an OperationOutcome', async () => {
 		const huge = patientBody('x'.repeat(200_000));
 		const response = await call('POST', '/fhir/Patient', doctor, huge);
@@ -266,6 +275,23 @@ describe('If-Match and optimistic concurrency (F4, F5)', () => {
 			{ 'if-match': '*' },
 		);
 		expect(response.status).toBe(400);
+	});
+});
+
+describe('ids', () => {
+	it('rejects an id in a create body: the server assigns it', async () => {
+		const { id } = await createPatient();
+		const withId = '019d0000-0000-7000-8000-00000000beef';
+		for (const [path, body] of [
+			['/fhir/Patient', { ...patientBody(), id: withId }],
+			['/fhir/Encounter', encounterBody(id, { id: withId })],
+			['/fhir/Observation', observationBody(id, { id: withId })],
+		] as const) {
+			const response = await call('POST', path, doctor, body);
+			expect([path, response.status]).toEqual([path, 400]);
+			expect(response.body.issue[0].expression).toEqual(['id']);
+		}
+		expect((await call('GET', `/fhir/Patient/${withId}`, doctor)).status).toBe(404);
 	});
 });
 

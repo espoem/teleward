@@ -21,6 +21,13 @@ const outcomeResponse = (description: string) => ({
 
 const bearer = [{ bearerAuth: [] }];
 
+/** Every /fhir operation can answer these before it reaches its own logic. */
+const gateResponses = {
+	'401': outcomeResponse('No valid access token'),
+	'403': outcomeResponse('Missing scope, or no Patient linked to the token'),
+	'429': outcomeResponse('Rate limit exceeded'),
+};
+
 /** The three FHIR resources; every one has the same interactions. */
 const FHIR_RESOURCES = ['Patient', 'Encounter', 'Observation'] as const;
 
@@ -30,7 +37,7 @@ function fhirPaths(): Record<string, unknown> {
 			get: {
 				summary: 'FHIR CapabilityStatement',
 				security: bearer,
-				responses: { '200': { description: 'CapabilityStatement' }, '401': outcomeResponse('No valid access token') },
+				responses: { '200': { description: 'CapabilityStatement' }, ...gateResponses },
 			},
 		},
 	};
@@ -52,9 +59,7 @@ function fhirPaths(): Record<string, unknown> {
 				responses: {
 					'200': { description: 'A searchset Bundle, newest first' },
 					'400': outcomeResponse('Invalid search parameters'),
-					'401': outcomeResponse('No valid access token'),
-					'403': outcomeResponse('Missing scope, or no Patient linked to the token'),
-					'429': outcomeResponse('Rate limit exceeded'),
+					...gateResponses,
 				},
 			},
 			post: {
@@ -63,8 +68,8 @@ function fhirPaths(): Record<string, unknown> {
 				requestBody: { required: true, content: { 'application/fhir+json': { schema: { type: 'object' } } } },
 				responses: {
 					'201': { description: 'Created; Location and ETag headers' },
-					'400': outcomeResponse('Invalid resource or unknown reference'),
-					'403': outcomeResponse('Missing user/*.write'),
+					'400': outcomeResponse('Invalid resource, an id in the body, or an unknown reference'),
+					...gateResponses,
 				},
 			},
 		};
@@ -73,7 +78,11 @@ function fhirPaths(): Record<string, unknown> {
 				summary: `Read a ${type}`,
 				security: bearer,
 				parameters: [idParameter],
-				responses: { '200': { description: 'The resource; ETag header' }, '404': outcomeResponse('Not found') },
+				responses: {
+					'200': { description: 'The resource; ETag header' },
+					'404': outcomeResponse('Not found'),
+					...gateResponses,
+				},
 			},
 			put: {
 				summary: `Update a ${type} (user/*.write)`,
@@ -95,6 +104,7 @@ function fhirPaths(): Record<string, unknown> {
 					'404': outcomeResponse('Not found'),
 					'412': outcomeResponse('If-Match does not match the current version'),
 					'428': outcomeResponse('If-Match is required'),
+					...gateResponses,
 				},
 			},
 		};

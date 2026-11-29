@@ -11,27 +11,43 @@ export type IfMatch =
 	/** The versions named by strong tags. Empty when the list held only weak or foreign tags: it matches nothing. */
 	| { readonly kind: 'versions'; readonly versions: readonly number[] };
 
-// One entity-tag, with the optional whitespace (SP and HTAB only) around it: optional weak prefix, then a quoted
-// run of etagc (%x21, %x23-7E, obs-text). It may hold a comma.
-const ENTITY_TAG = /[ \t]*(\*|(W\/)?"([\x21\x23-\x7e\x80-\xff]*)")[ \t]*(,|$)/y;
 const VERSION_TAG = /^[1-9][0-9]{0,8}$/;
+/** A header longer than this is not a list of version tags this api issued (one tag is a few bytes). */
+export const MAX_IF_MATCH_LENGTH = 1024;
+
+const isWhitespace = (char: string | undefined) => char === ' ' || char === '\t';
+/** etagc: %x21, %x23-7E and obs-text (%x80-FF). The closing quote (%x22) and controls are not. */
+const isEtagChar = (code: number) => code === 0x21 || (code >= 0x23 && code <= 0x7e) || (code >= 0x80 && code <= 0xff);
 
 export function parseIfMatch(header: string | undefined): IfMatch {
 	if (header === undefined) return { kind: 'missing' };
+	if (header.length > MAX_IF_MATCH_LENGTH) return { kind: 'invalid' };
 	const versions: number[] = [];
 	let any = false;
 	let tags = 0;
 	let position = 0;
-	// Sticky regex: every pass consumes at least one tag, so the scan is linear in the header length.
-	while (position < header.length || tags === 0) {
-		ENTITY_TAG.lastIndex = position;
-		const match = ENTITY_TAG.exec(header);
-		if (!match) return { kind: 'invalid' };
-		tags += 1;
-		if (match[1] === '*') any = true;
-		else if (match[2] === undefined && VERSION_TAG.test(match[3]!)) versions.push(Number(match[3]));
-		position = ENTITY_TAG.lastIndex;
-		if (match[4] === '') break;
+	// A single left-to-right scan: every step consumes at least one character and never backtracks.
+	for (;;) {
+		while (isWhitespace(header[position])) position++;
+		if (header[position] === '*') {
+			any = true;
+			position++;
+		} else {
+			const weak = header.startsWith('W/', position);
+			if (weak) position += 2;
+			if (header[position] !== '"') return { kind: 'invalid' };
+			const start = ++position;
+			while (position < header.length && isEtagChar(header.charCodeAt(position))) position++;
+			if (header[position] !== '"') return { kind: 'invalid' };
+			const tag = header.slice(start, position++);
+			if (!weak && VERSION_TAG.test(tag)) versions.push(Number(tag));
+		}
+		tags++;
+		while (isWhitespace(header[position])) position++;
+		if (position >= header.length) break;
+		if (header[position] !== ',') return { kind: 'invalid' };
+		// A trailing comma after the last tag ends the list (empty list elements are allowed, RFC 9110 section 5.6.1.2).
+		if (++position >= header.length) break;
 	}
 	// `*` is only valid alone.
 	if (any) return tags === 1 ? { kind: 'any' } : { kind: 'invalid' };
