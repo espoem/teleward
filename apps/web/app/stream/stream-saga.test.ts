@@ -197,6 +197,18 @@ describe('the stream saga', () => {
 		expect(app.store.getState().streams['bed-1']).toBeUndefined();
 	});
 
+	it('watches again after a stop in the same tick, as React does when it remounts an effect', async () => {
+		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));
+		app.store.dispatch(watchStopped({ streamId: 'bed-1' }));
+		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));
+		await until(() => sockets.length >= 1, 'a connection');
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(status().status).toBe('buffering');
+		expect(players.at(-1)!.destroyed).toBe(false);
+		sockets.at(-1)!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players.at(-1)!.resets.length === 1, 'the stream on the live connection');
+	});
+
 	it('shows offline and opens no connection when nobody is signed in', async () => {
 		token = undefined;
 		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));

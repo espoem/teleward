@@ -42,6 +42,21 @@
 					"command": "oxlint --deny-warnings .",
 					"cwd": "apps/web-e2e"
 				}
+			},
+			"e2e-media": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "pnpm exec playwright test",
+					"cwd": "apps/web-e2e",
+					"env": {
+						"E2E_MEDIA": "1"
+					}
+				},
+				"dependsOn": [
+					"media-gateway:build",
+					"stream-sim:build"
+				],
+				"cache": false
 			}
 		}
 	}

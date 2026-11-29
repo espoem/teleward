@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Provider } from 'react-redux';
 import { Links, Meta, Outlet, Scripts } from 'react-router';
 import type { Route } from './+types/root';
@@ -29,8 +29,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export default function App() {
 	const [app] = useState(() => createAppStore());
-	// Cancels the root saga, and with it every open Stream, when the app unmounts.
-	useEffect(() => app.stop, [app]);
+	// The store and its root saga live as long as the page. Cancelling the saga in an effect cleanup would also run
+	// when React StrictMode remounts the app in development, and leave the new mount without a saga.
 	return (
 		<Provider store={app.store}>
 			<LocaleProvider>
