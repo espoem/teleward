@@ -61,3 +61,16 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Viewer**: a clinician's browser that reads a Stream, authenticated by an access token with the `user/*.read` scope.
 - **MSE**: Media Source Extensions, the browser API (`MediaSource`, or `ManagedMediaSource` on WebKit) that plays media the page appends itself.
 - **Buffering**: a Tile state shown while the first image has not arrived or playback stalled. It draws the reconnecting ring with its own label.
+
+## Clinical records and FHIR (ticket 12)
+
+- **Encounter**: a clinical visit or consultation between a Patient and a clinician, with a status, a class, a period, and an optional reason.
+- **Observation**: a measurement or assertion about a Patient, such as a vital sign, recorded during or outside an Encounter.
+- **FHIR resource**: a standards-based JSON object (Patient, Encounter, Observation, ...) exchanged through the FHIR R4 REST API.
+- **Bundle**: a FHIR container holding a collection of resources; search results are returned as a `searchset` Bundle.
+- **OperationOutcome**: the FHIR resource used to report errors from the FHIR API.
+- **CapabilityStatement**: the FHIR resource published at `/fhir/metadata` that describes what the server supports.
+- **ETag / If-Match**: HTTP headers carrying a resource version so concurrent updates are detected (428 without `If-Match`, 412 on mismatch).
+- **Compartment**: the records a token may see: all of them (`user/*.read`) or only those of its own Patient (`patient/*.read`).
+- **Persisted operation**: a GraphQL document the api knows by its sha256 hash; production runs nothing else.
+- **Relay connection**: a GraphQL pagination shape (edges, nodes, pageInfo, cursors) used by the dashboard lists.

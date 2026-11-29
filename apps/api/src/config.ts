@@ -6,6 +6,8 @@ const HttpEnv = z.object({
 	API_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 300),
 	/** Proxy hops in front of the api (for example 1 behind the ALB); 0 trusts no X-Forwarded-For header. */
 	API_TRUST_PROXY: z.prefault(z.coerce.number().check(z.int(), z.minimum(0)), 0),
+	/** `development` opens GraphQL to arbitrary operations and introspection. Anything else runs persisted operations only. */
+	NODE_ENV: z.optional(z.string()),
 });
 
 export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -14,5 +16,6 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env) {
 		port: parsed.PORT,
 		rateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
 		trustProxyHops: parsed.API_TRUST_PROXY,
+		development: parsed.NODE_ENV === 'development',
 	};
 }

@@ -14,12 +14,14 @@ import { scopesOf, signInRequesting } from '../support/hosted-login.ts';
 const { env, accounts } = loadEnv();
 const patient = accounts.find((account) => account.role === 'patient')!;
 const doctor = accounts.find((account) => account.role === 'doctor')!;
-const ALL = 'openid email teleward/patient/*.read teleward/user/*.read teleward/launch teleward/fhirUser';
+const ALL =
+	'openid email teleward/patient/*.read teleward/user/*.read teleward/user/*.write teleward/launch teleward/fhirUser';
 
 test('a patient who asks for user/*.read gets no user/*.read', async () => {
 	const scopes = scopesOf(await signInRequesting(patient, ALL));
 	expect(scopes).toContain('patient/*.read');
 	expect(scopes).not.toContain('user/*.read');
+	expect(scopes).not.toContain('user/*.write');
 });
 
 test('a patient who asks only for user/*.read gets no SMART scope at all', async () => {
@@ -31,6 +33,7 @@ test('a patient who asks only for user/*.read gets no SMART scope at all', async
 test('a doctor who asks for patient/*.read gets no patient/*.read', async () => {
 	const scopes = scopesOf(await signInRequesting(doctor, ALL));
 	expect(scopes).toContain('user/*.read');
+	expect(scopes).toContain('user/*.write');
 	expect(scopes).not.toContain('patient/*.read');
 });
 

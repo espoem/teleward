@@ -4,15 +4,16 @@
 export const ROLES = ['doctor', 'nurse', 'patient'] as const;
 export type Role = (typeof ROLES)[number];
 
-export const SMART_SCOPES = ['patient/*.read', 'user/*.read', 'launch', 'fhirUser'] as const;
+export const SMART_SCOPES = ['patient/*.read', 'user/*.read', 'user/*.write', 'launch', 'fhirUser'] as const;
 
 /** OpenID Connect scopes that may pass through unchanged. Every other non-SMART scope is dropped. */
 export const OIDC_SCOPES = ['openid', 'email', 'profile'] as const;
 
-// Clinicians read across patients (user/*); a patient reads only their own record (patient/*).
+// Clinicians read and write across patients (user/*); a patient only reads their own record (patient/*), so no
+// role but a clinician holds a write scope.
 export const ROLE_SCOPES: Record<Role, readonly string[]> = {
-	doctor: ['user/*.read', 'launch', 'fhirUser'],
-	nurse: ['user/*.read', 'launch', 'fhirUser'],
+	doctor: ['user/*.read', 'user/*.write', 'launch', 'fhirUser'],
+	nurse: ['user/*.read', 'user/*.write', 'launch', 'fhirUser'],
 	patient: ['patient/*.read', 'launch', 'fhirUser'],
 };
 
