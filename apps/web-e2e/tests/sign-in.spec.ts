@@ -41,6 +41,16 @@ for (const account of accounts) {
 			await expect(page.getByText(`Role: ${account.role}`)).toBeVisible();
 			expect(await storageLengths(page)).toEqual({ local: 0, session: 0 });
 
+			// The shell is role-aware and fails closed: clinicians get the four entries, a patient only a notice.
+			const menu = page.getByRole('navigation', { name: 'Main' });
+			if (account.role === 'patient') {
+				await expect(menu).toHaveCount(0);
+				await expect(page.getByRole('heading', { level: 1, name: 'No access to the monitoring area' })).toBeVisible();
+			} else {
+				await expect(menu.getByRole('link')).toHaveText([/^Stations/, /^Alerts/, /^Patients/, /^Schedule/]);
+				await expect(page.getByRole('heading', { level: 1, name: 'Stations' })).toBeVisible();
+			}
+
 			// Memory does not survive a reload. The hosted session cookie makes the next sign-in silent.
 			await page.reload();
 			await expect(page).toHaveURL('/');

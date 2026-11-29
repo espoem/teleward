@@ -1,0 +1,333 @@
+/* The signed-in shell: graphite rail, page region, status marks. Tokens only (shell.test.ts enforces it). */
+
+.shell {
+	display: grid;
+	grid-template-columns: var(--size-rail) minmax(0, 1fr);
+	min-height: 100dvh;
+}
+
+.rail {
+	--color-focus: var(--color-rail-ink);
+	position: sticky;
+	top: 0;
+	z-index: var(--z-rail);
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-5);
+	height: 100dvh;
+	padding: var(--space-4) var(--space-3);
+	background: var(--color-rail);
+	color: var(--color-rail-ink);
+}
+
+.rail-brand {
+	padding: var(--space-2) var(--space-3);
+	font: var(--weight-heavy) var(--text-lg) / 1 var(--font-label);
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
+}
+
+.rail-list {
+	display: grid;
+	gap: var(--space-1);
+	padding: 0;
+	list-style: none;
+}
+
+.nav-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+	min-height: var(--size-target);
+	padding: var(--space-2) var(--space-3);
+	border-radius: var(--radius-sm);
+	color: var(--color-rail-ink-2);
+	font-weight: var(--weight-medium);
+	text-decoration: none;
+	transition: background-color var(--duration-color) var(--ease-out);
+}
+
+a.nav-item:hover,
+a.nav-item[aria-current='page'] {
+	background: var(--color-rail-line);
+	color: var(--color-rail-ink);
+}
+
+a.nav-item[aria-current='page'] {
+	box-shadow: inset 0 0 0 var(--border-width) var(--color-rail-ink-2);
+}
+
+.nav-item[aria-disabled='true'] {
+	cursor: not-allowed;
+}
+
+.count {
+	padding: var(--space-1) var(--space-2);
+	border-radius: var(--radius-round);
+	background: var(--color-severity-critical-fill);
+	color: var(--color-severity-critical-on-fill);
+	font: var(--weight-strong) var(--text-sm) / 1 var(--font-figure);
+}
+
+.rail-me {
+	display: grid;
+	gap: var(--space-2);
+	margin-top: auto;
+	padding-top: var(--space-4);
+	border-top: var(--border-width) solid var(--color-rail-line);
+}
+
+.rail-user {
+	overflow-wrap: anywhere;
+	font-weight: var(--weight-strong);
+}
+
+.rail-role {
+	color: var(--color-rail-ink-2);
+	font-size: var(--text-sm);
+}
+
+.field {
+	display: grid;
+	gap: var(--space-1);
+	color: var(--color-ink-2);
+	font-size: var(--text-sm);
+}
+
+.field select {
+	min-height: var(--size-target);
+	padding: var(--space-1) var(--space-3);
+	border: var(--border-width) solid var(--color-line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	color: var(--color-ink);
+}
+
+.rail .field {
+	color: var(--color-rail-ink-2);
+}
+
+.rail .field select {
+	border-color: var(--color-rail-ink-2);
+	background: var(--color-rail);
+	color: var(--color-rail-ink);
+}
+
+.btn {
+	min-height: var(--size-target);
+	padding: var(--space-2) var(--space-4);
+	border: var(--border-width) solid var(--color-line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	color: var(--color-ink);
+	cursor: pointer;
+	font-weight: var(--weight-medium);
+	transition:
+		background-color var(--duration-color) var(--ease-out),
+		border-color var(--duration-color) var(--ease-out);
+}
+
+.btn:hover {
+	border-color: var(--color-ink-2);
+}
+
+.btn-primary {
+	border-color: var(--color-action);
+	background: var(--color-action);
+	color: var(--color-on-action);
+	font-weight: var(--weight-strong);
+}
+
+.btn-primary:hover {
+	border-color: var(--color-action-hover);
+	background: var(--color-action-hover);
+}
+
+.rail .btn {
+	border-color: var(--color-rail-ink-2);
+	background: transparent;
+	color: var(--color-rail-ink);
+}
+
+.rail .btn:hover {
+	background: var(--color-rail-line);
+}
+
+.page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-5);
+	min-width: 0;
+	padding: var(--space-5);
+}
+
+/* The rack: the Station strip of Bed caps. Empty until the monitoring slices add the caps. */
+.rack {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--space-2) var(--space-4);
+	padding: var(--space-3) var(--space-4) var(--space-2);
+	border: var(--border-width) solid var(--color-line);
+	border-bottom: var(--border-width-strong) solid var(--color-ink-2);
+	border-radius: var(--radius-md);
+	background: var(--color-surface);
+}
+
+.rack h2 {
+	color: var(--color-ink-2);
+	font-size: var(--text-xs);
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
+}
+
+.rack p {
+	color: var(--color-ink-2);
+	font-size: var(--text-sm);
+}
+
+.panel {
+	display: grid;
+	gap: var(--space-4);
+	max-width: var(--measure);
+	padding: var(--space-4);
+	border: var(--border-width) solid var(--color-line);
+	border-radius: var(--radius-md);
+	background: var(--color-surface);
+}
+
+.legend {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(var(--size-column), 1fr));
+	gap: var(--space-4);
+	max-width: none;
+}
+
+.legend h3 {
+	margin-bottom: var(--space-2);
+	color: var(--color-ink-2);
+	font: var(--weight-strong) var(--text-xs) / var(--leading-tight) var(--font-label);
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
+}
+
+.legend ul {
+	display: grid;
+	gap: var(--space-2);
+	padding: 0;
+	list-style: none;
+}
+
+.notice {
+	display: grid;
+	gap: var(--space-3);
+	justify-items: start;
+	max-width: var(--measure);
+	margin: var(--space-7) auto;
+	padding: var(--space-5);
+	border: var(--border-width-strong) solid var(--color-severity-warning-ink);
+	border-radius: var(--radius-md);
+	background: var(--color-severity-warning-tint);
+}
+
+.notice-meta {
+	color: var(--color-ink-2);
+	font-size: var(--text-sm);
+}
+
+/* Status marks: a shape and a label, so state never relies on colour alone */
+
+.mark {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font: var(--weight-strong) var(--text-sm) / 1 var(--font-label);
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
+}
+
+.mark::before {
+	content: '';
+	flex: none;
+	width: var(--size-mark);
+	height: var(--size-mark);
+	background: currentColor;
+}
+
+.mark-severity {
+	padding: var(--space-1) var(--space-2);
+	border-radius: var(--radius-sm);
+}
+
+.mark-critical {
+	background: var(--color-severity-critical-fill);
+	color: var(--color-severity-critical-on-fill);
+}
+
+.mark-critical::before {
+	clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mark-warning {
+	background: var(--color-severity-warning-fill);
+	color: var(--color-severity-warning-on-fill);
+}
+
+.mark-warning::before {
+	clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.mark-advisory {
+	background: var(--color-severity-advisory-fill);
+	color: var(--color-severity-advisory-on-fill);
+}
+
+.mark-live::before {
+	border-radius: var(--radius-round);
+	background: var(--color-state-live);
+}
+
+.mark-reconnecting::before {
+	border: var(--border-width-strong) dashed var(--color-state-reconnecting);
+	border-radius: var(--radius-round);
+	background: transparent;
+}
+
+.mark-offline::before {
+	border: var(--border-width) solid var(--color-state-offline);
+	background: repeating-linear-gradient(45deg, var(--color-state-offline) 0 25%, var(--color-hatch) 25% 50%);
+}
+
+.mark-vital::before {
+	border-radius: var(--radius-round);
+	background: var(--vital);
+}
+
+.mark-vital {
+	color: var(--color-ink-2);
+}
+
+@media (max-width: 48rem) {
+	.shell {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.rail {
+		position: static;
+		height: auto;
+		gap: var(--space-3);
+	}
+
+	.rail-list {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.rail-me {
+		margin-top: 0;
+	}
+
+	.page {
+		padding: var(--space-4);
+	}
+}

@@ -1,0 +1,76 @@
+/* Reset, page defaults and the browser surfaces no component draws (selection, scrollbar, focus, accent). */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+* {
+	margin: 0;
+}
+
+html {
+	background: var(--color-ground);
+	color: var(--color-ink);
+	font: var(--weight-regular) var(--text-md) / var(--leading-body) var(--font-ui);
+	accent-color: var(--color-action);
+	scrollbar-color: var(--color-line-strong) var(--color-ground);
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+body {
+	min-height: 100dvh;
+	background: var(--color-ground);
+}
+
+::selection {
+	background: var(--color-selection);
+	color: var(--color-on-selection);
+}
+
+:focus-visible {
+	outline: var(--focus-width) solid var(--color-focus);
+	outline-offset: var(--focus-offset);
+}
+
+button,
+select {
+	font: inherit;
+	color: inherit;
+}
+
+h1,
+h2 {
+	font-family: var(--font-label);
+	font-weight: var(--weight-strong);
+	line-height: var(--leading-tight);
+	text-wrap: balance;
+}
+
+h1 {
+	font-size: var(--text-xl);
+}
+
+h2 {
+	font-size: var(--text-lg);
+}
+
+.sr-only {
+	position: absolute;
+	width: var(--border-width);
+	height: var(--border-width);
+	margin: calc(var(--border-width) * -1);
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+@media (forced-colors: active) {
+	:focus-visible {
+		outline-color: Highlight;
+	}
+}

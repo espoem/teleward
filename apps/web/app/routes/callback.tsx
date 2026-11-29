@@ -15,7 +15,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
 export default function Callback() {
 	const { failure } = useLoaderData<typeof clientLoader>();
 	return (
-		<main>
+		<main className="notice">
 			<h1>Sign-in failed</h1>
 			<p role="alert">{failure}</p>
 			<a href="/">Back to the start</a>
