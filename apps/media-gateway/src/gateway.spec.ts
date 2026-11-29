@@ -175,7 +175,8 @@ describe('Stream lifecycle', () => {
 		await slow.waitFor(() => slow.closed !== undefined, 'the slow viewer to be closed');
 		expect(slow.closed?.code).toBe(1013);
 		expect(quick.socket.readyState).toBe(WebSocket.OPEN);
-	});
+		// It pushes about 25 MB through loopback, which takes longer while the other targets run in parallel.
+	}, 30_000);
 });
 
 describe('keepalive', () => {
