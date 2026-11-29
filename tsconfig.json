@@ -8,6 +8,18 @@
 		},
 		{
 			"path": "./apps/api"
+		},
+		{
+			"path": "./packages/identity"
+		},
+		{
+			"path": "./packages/media-protocol"
+		},
+		{
+			"path": "./apps/stream-sim"
+		},
+		{
+			"path": "./apps/media-gateway"
 		}
 	]
 }

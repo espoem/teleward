@@ -15,6 +15,7 @@
 		"@opentelemetry/instrumentation-pg": "0.78.0",
 		"@opentelemetry/sdk-node": "0.301.2",
 		"@teleward/domain": "workspace:*",
+		"@teleward/identity": "workspace:*",
 		"drizzle-orm": "1.0.0-rc.6",
 		"express": "5.3.0",
 		"express-rate-limit": "8.7.5",
