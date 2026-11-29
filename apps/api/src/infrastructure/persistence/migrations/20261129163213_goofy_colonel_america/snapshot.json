@@ -1,0 +1,63 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "2da72b6a-5981-4cb5-880c-c036005f0876",
+	"prevIds": ["dd974d18-f165-4200-bf8e-a192b69ac015"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "clinical_patients", "version"],
+			"writes": [
+				"s|col|public.clinical_patients.version",
+				"n|col|public.clinical_patients.version",
+				"e|col|public.clinical_patients.version"
+			],
+			"reads": ["n|tbl|public.clinical_patients", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "clinical_patients", "updated_at"],
+			"writes": [
+				"s|col|public.clinical_patients.updated_at",
+				"n|col|public.clinical_patients.updated_at",
+				"e|col|public.clinical_patients.updated_at"
+			],
+			"reads": ["n|tbl|public.clinical_patients", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_patients",
+				"name": "version",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "1",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_patients",
+				"name": "updated_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

@@ -25,7 +25,7 @@ const PENDING_KEY = 'teleward.sign-in';
 const SCOPE = [
 	'openid',
 	'email',
-	...['patient/*.read', 'user/*.read', 'launch', 'fhirUser'].map((scope) => `teleward/${scope}`),
+	...['patient/*.read', 'user/*.read', 'user/*.write', 'launch', 'fhirUser'].map((scope) => `teleward/${scope}`),
 ].join(' ');
 
 export type Role = 'doctor' | 'nurse' | 'patient';

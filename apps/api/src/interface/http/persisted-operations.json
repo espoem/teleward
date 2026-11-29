@@ -1,0 +1,3 @@
+{
+	"444690428d18c46b88c3cf465f86db86e511e76fa10cba1df11cc0b4449f484c": "query PatientsPage($first: Int!, $after: String) {\n\tpatients(first: $first, after: $after) {\n\t\ttotalCount\n\t\tedges {\n\t\t\tcursor\n\t\t\tnode {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbirthDate\n\t\t\t}\n\t\t}\n\t\tpageInfo {\n\t\t\thasNextPage\n\t\t\tendCursor\n\t\t}\n\t}\n}\n"
+}

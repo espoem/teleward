@@ -17,11 +17,15 @@ const AccessTokenClaims = z.object({
 	// Cognito access tokens normally carry no `aud`; when one is present it must name this client too.
 	aud: z.optional(z.union([z.string(), z.array(z.string())])),
 	scope: z.optional(z.string()),
+	// SMART launch context: the one Patient a patient/*.read token may read. The pre-token trigger sets it.
+	patient: z.optional(z.uuid()),
 });
 
 export interface VerifiedAccessToken {
 	/** SMART on FHIR scopes granted to the token, for example `user/*.read`. */
 	scopes: ReadonlySet<string>;
+	/** The Patient a `patient/*` token is limited to; absent when the identity provider linked none. */
+	patientId?: string;
 }
 
 export type AccessTokenVerifier = (token: string) => Promise<VerifiedAccessToken>;
@@ -49,7 +53,10 @@ export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): 
 		if (claims.aud !== undefined && ![claims.aud].flat().includes(options.clientId)) {
 			throw new Error('access token audience is another client');
 		}
-		return { scopes: scopesOfClaim(claims.scope ?? '', options.resourceServer ?? DEFAULT_RESOURCE_SERVER) };
+		return {
+			scopes: scopesOfClaim(claims.scope ?? '', options.resourceServer ?? DEFAULT_RESOURCE_SERVER),
+			...(claims.patient ? { patientId: claims.patient } : {}),
+		};
 	};
 }
 

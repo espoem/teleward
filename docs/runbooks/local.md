@@ -146,3 +146,26 @@ mise exec -- hk check --all
 ```
 
 CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
+
+## 9. FHIR validation
+
+Validate the committed sample resources with the pinned HL7 validator:
+
+```sh
+bash scripts/fhir-validate.sh
+```
+
+The script downloads `validator_cli.jar` (7.0.8) to the user cache on first run, verifies its SHA-256, and validates every file under `apps/api/test/fixtures/fhir/`. Exit 0 means conformance.
+
+After editing a GraphQL document under `apps/web/app/graphql/`, regenerate the manifest the api serves in production mode and check it is current:
+
+```sh
+pnpm graphql:persist
+node scripts/persisted-operations.ts --check
+```
+
+The api runs the SQL migrations on start when `AUTO_MIGRATE=true` (the e2e target sets it). Run the end-to-end suite, including the Patients page, with the stack up and `pnpm identity:bootstrap` done:
+
+```sh
+pnpm nx run web-e2e:e2e
+```

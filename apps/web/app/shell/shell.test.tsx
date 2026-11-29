@@ -48,7 +48,7 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 		renderShell({ role });
 		const nav = within(await screen.findByRole('navigation', { name: 'Main' }));
 		expect(nav.getByRole('link', { name: 'Stations' }).getAttribute('aria-current')).toBe('page');
-		for (const name of [/Alerts/, /Patients/, /Schedule/]) {
+		for (const name of [/Alerts/, /Schedule/]) {
 			// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
 			const entry = nav.getByRole('button', { name });
 			expect(entry.getAttribute('aria-disabled')).toBe('true');
@@ -56,7 +56,7 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 			expect(entry.getAttribute('href')).toBeNull();
 			expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
 		}
-		expect(nav.getAllByRole('link')).toHaveLength(1);
+		expect(nav.getAllByRole('link')).toHaveLength(2);
 	});
 });
 

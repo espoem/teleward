@@ -5,6 +5,7 @@ const ALL = [
 	'email',
 	'teleward/patient/*.read',
 	'teleward/user/*.read',
+	'teleward/user/*.write',
 	'teleward/launch',
 	'teleward/fhirUser',
 ];
@@ -21,11 +22,25 @@ async function scopeOf(input: PreTokenGenerationEvent): Promise<string[]> {
 
 describe('pre-token-generation handler (floci V1 event)', () => {
 	it('grants a doctor user/*.read but not patient/*.read', async () => {
-		expect(await scopeOf(event(['doctor']))).toEqual(['openid', 'email', 'user/*.read', 'launch', 'fhirUser']);
+		expect(await scopeOf(event(['doctor']))).toEqual([
+			'openid',
+			'email',
+			'user/*.read',
+			'user/*.write',
+			'launch',
+			'fhirUser',
+		]);
 	});
 
 	it('grants a nurse the clinician scopes', async () => {
-		expect(await scopeOf(event(['nurse']))).toEqual(['openid', 'email', 'user/*.read', 'launch', 'fhirUser']);
+		expect(await scopeOf(event(['nurse']))).toEqual([
+			'openid',
+			'email',
+			'user/*.read',
+			'user/*.write',
+			'launch',
+			'fhirUser',
+		]);
 	});
 
 	it('grants a patient patient/*.read even when the request asks for user/*.read', async () => {
@@ -76,7 +91,7 @@ async function suppressed(input: PreTokenGenerationEvent): Promise<string[]> {
 
 describe('pre-token-generation handler (real Cognito V2 event)', () => {
 	it('suppresses the clinician scopes for a patient', async () => {
-		expect(await suppressed(event(['patient'], ALL, '2'))).toEqual(['teleward/user/*.read']);
+		expect(await suppressed(event(['patient'], ALL, '2'))).toEqual(['teleward/user/*.read', 'teleward/user/*.write']);
 	});
 
 	it('suppresses unknown scopes and keeps allowed prefixed ones for a doctor', async () => {
@@ -89,6 +104,7 @@ describe('pre-token-generation handler (real Cognito V2 event)', () => {
 		expect(await suppressed(event(['doctor', 'patient'], ALL, '2'))).toEqual([
 			'teleward/patient/*.read',
 			'teleward/user/*.read',
+			'teleward/user/*.write',
 			'teleward/launch',
 			'teleward/fhirUser',
 		]);
