@@ -17,10 +17,22 @@ CREATE TABLE "clinical_patients" (
 --> statement-breakpoint
 CREATE TABLE "directory_providers" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-	"source_id" text NOT NULL UNIQUE,
+	"natural_key" text NOT NULL UNIQUE,
+	"version" integer NOT NULL,
+	"content_hash" text NOT NULL,
+	"ico" text NOT NULL,
+	"place_of_care_id" text NOT NULL,
 	"name" text NOT NULL,
-	"specialty" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"legal_name" text,
+	"provider_type" text NOT NULL,
+	"specialties" text[] NOT NULL,
+	"care_forms" text[] DEFAULT '{}'::text[] NOT NULL,
+	"address" jsonb NOT NULL,
+	"geo" jsonb,
+	"contacts" jsonb NOT NULL,
+	"attribution" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "monitoring_beds" (

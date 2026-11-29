@@ -37,13 +37,25 @@ export const monitoringBeds = pgTable('monitoring_beds', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-// 5. Directory bounded context: minimal table to prove migrations
+// 5. Directory bounded context: read model built by the directory consumer Lambda.
 export const directoryProviders = pgTable('directory_providers', {
 	id: uuid('id').primaryKey().defaultRandom(),
-	sourceId: text('source_id').notNull().unique(),
+	naturalKey: text('natural_key').notNull().unique(),
+	version: integer('version').notNull(),
+	contentHash: text('content_hash').notNull(),
+	ico: text('ico').notNull(),
+	placeOfCareId: text('place_of_care_id').notNull(),
 	name: text('name').notNull(),
-	specialty: text('specialty').notNull(),
+	legalName: text('legal_name'),
+	providerType: text('provider_type').notNull(),
+	specialties: text('specialties').array().notNull(),
+	careForms: text('care_forms').array().notNull().default([]),
+	address: jsonb('address').notNull(),
+	geo: jsonb('geo'),
+	contacts: jsonb('contacts').notNull(),
+	attribution: jsonb('attribution').notNull(),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // 6. Outbox table
