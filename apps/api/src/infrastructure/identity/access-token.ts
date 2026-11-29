@@ -11,6 +11,8 @@ const AuthEnv = z.object({
 const AccessTokenClaims = z.object({
 	token_use: z.literal('access'),
 	client_id: z.string(),
+	// Cognito access tokens normally carry no `aud`; when one is present it must name this client too.
+	aud: z.optional(z.union([z.string(), z.array(z.string())])),
 	scope: z.optional(z.string()),
 });
 
@@ -35,9 +37,13 @@ export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): 
 		const { payload } = await jwtVerify(token, options.getKey, {
 			issuer: options.issuer,
 			algorithms: ['RS256'],
+			clockTolerance: '5s',
 		});
 		const claims = z.parse(AccessTokenClaims, payload);
 		if (claims.client_id !== options.clientId) throw new Error('access token was issued to another client');
+		if (claims.aud !== undefined && ![claims.aud].flat().includes(options.clientId)) {
+			throw new Error('access token audience is another client');
+		}
 		return { scopes: new Set(claims.scope?.split(' ').filter(Boolean)) };
 	};
 }

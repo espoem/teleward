@@ -13,14 +13,20 @@ const Env = z.object({
 });
 
 const IdTokenClaims = z.object({
-	'cognito:groups': z.array(z.enum(['doctor', 'nurse', 'patient'])).check(z.minLength(1)),
+	// Exactly one role group: a user in several groups has no single role to show, so sign-in fails.
+	'cognito:groups': z.array(z.enum(['doctor', 'nurse', 'patient'])).check(z.length(1)),
 	email: z.optional(z.string()),
 });
 
 const PendingSignIn = z.object({ verifier: z.string(), state: z.string(), nonce: z.string() });
 
 const PENDING_KEY = 'teleward.sign-in';
-const SCOPE = 'openid email';
+// The SMART scopes are requested explicitly; the pre-token-generation trigger drops those the user's role lacks.
+const SCOPE = [
+	'openid',
+	'email',
+	...['patient/*.read', 'user/*.read', 'launch', 'fhirUser'].map((scope) => `teleward/${scope}`),
+].join(' ');
 
 type Role = 'doctor' | 'nurse' | 'patient';
 
@@ -74,30 +80,39 @@ export async function signIn(): Promise<void> {
 	window.location.assign(url);
 }
 
-/** Validates the authorization response at `callbackUrl`, exchanges the code and stores the session in memory. */
+/**
+ * Validates the authorization response at `callbackUrl`, exchanges the code and stores the session in memory.
+ * The pending sign-in is deleted on every outcome, so it never outlives the callback.
+ *
+ * The ID token is not signature-checked: OpenID Connect Core 3.1.3.7 lets a client rely on TLS to the token
+ * endpoint for a token received straight from it. The token only picks the role the shell displays; the api
+ * authorizes with the access token, whose signature it verifies against the JWKS.
+ */
 export async function completeSignIn(callbackUrl: URL): Promise<void> {
 	const raw = sessionStorage.getItem(PENDING_KEY);
-	sessionStorage.removeItem(PENDING_KEY);
-	if (!raw) throw new Error('No sign-in is in progress.');
-	const pending = z.parse(PendingSignIn, JSON.parse(raw));
-
-	const as = authorizationServer();
-	const params = oauth.validateAuthResponse(as, client(), callbackUrl, pending.state);
-	const response = await oauth.authorizationCodeGrantRequest(
-		as,
-		client(),
-		oauth.None(),
-		params,
-		redirectUri(),
-		pending.verifier,
-		insecure(),
-	);
-	const tokens = await oauth.processAuthorizationCodeResponse(as, client(), response, {
-		expectedNonce: pending.nonce,
-		requireIdToken: true,
-	});
-	const claims = z.parse(IdTokenClaims, oauth.getValidatedIdTokenClaims(tokens));
-	session = { role: claims['cognito:groups'][0]!, email: claims.email, accessToken: tokens.access_token };
+	try {
+		if (!raw) throw new Error('No sign-in is in progress.');
+		const pending = z.parse(PendingSignIn, JSON.parse(raw));
+		const as = authorizationServer();
+		const params = oauth.validateAuthResponse(as, client(), callbackUrl, pending.state);
+		const response = await oauth.authorizationCodeGrantRequest(
+			as,
+			client(),
+			oauth.None(),
+			params,
+			redirectUri(),
+			pending.verifier,
+			insecure(),
+		);
+		const tokens = await oauth.processAuthorizationCodeResponse(as, client(), response, {
+			expectedNonce: pending.nonce,
+			requireIdToken: true,
+		});
+		const claims = z.parse(IdTokenClaims, oauth.getValidatedIdTokenClaims(tokens));
+		session = { role: claims['cognito:groups'][0]!, email: claims.email, accessToken: tokens.access_token };
+	} finally {
+		sessionStorage.removeItem(PENDING_KEY);
+	}
 }
 
 export function signOut(): void {

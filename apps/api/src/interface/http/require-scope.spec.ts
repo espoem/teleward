@@ -97,6 +97,18 @@ describe('GET /fhir/Patient scope enforcement', () => {
 		expect((await get(`Bearer ${await token({ client_id: 'other-client' })}`)).status).toBe(401);
 	});
 
+	it('answers 401 for a token whose audience names another client', async () => {
+		expect((await get(`Bearer ${await token({ aud: 'other-client' })}`)).status).toBe(401);
+	});
+
+	it('accepts a token whose audience is this client', async () => {
+		expect((await get(`Bearer ${await token({ aud: clientId })}`)).status).toBe(200);
+	});
+
+	it('tolerates a few seconds of clock skew on expiry', async () => {
+		expect((await get(`Bearer ${await token({}, { expires: '-2s' })}`)).status).toBe(200);
+	});
+
 	it('answers 401 for an ID token used as an access token', async () => {
 		expect((await get(`Bearer ${await token({ token_use: 'id' })}`)).status).toBe(401);
 	});

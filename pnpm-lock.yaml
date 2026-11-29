@@ -185,12 +185,6 @@ importers:
 
   .:
     devDependencies:
-      '@aws-sdk/client-cognito-identity-provider':
-        specifier: 3.1179.0
-        version: 3.1179.0
-      '@aws-sdk/client-lambda':
-        specifier: 3.1179.0
-        version: 3.1179.0
       '@commitlint/cli':
         specifier: 21.3.0
         version: 21.3.0(@typescript/typescript6@6.0.2)(conventional-commits-parser@7.1.4)
@@ -212,18 +206,12 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.1.2
         version: 5.1.2(vitest@5.1.2)
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
       markdownlint-cli2:
         specifier: 0.24.2
         version: 0.24.2(supports-color@7.2.0)
       nx:
         specifier: 24.1.0
         version: 24.1.0(@typescript/typescript6@6.0.2)
-      otpauth:
-        specifier: 9.6.0
-        version: 9.6.0
       oxfmt:
         specifier: 0.80.0
         version: 0.80.0
@@ -242,9 +230,6 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.0))
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
 
   apps/api:
     dependencies:
@@ -340,6 +325,9 @@ importers:
       '@playwright/test':
         specifier: 1.65.1
         version: 1.65.1
+      oauth4webapi:
+        specifier: 3.8.9
+        version: 3.8.9
       otpauth:
         specifier: 9.6.0
         version: 9.6.0
@@ -352,6 +340,24 @@ importers:
       tslib:
         specifier: 2.9.1
         version: 2.9.1
+
+  scripts:
+    devDependencies:
+      '@aws-sdk/client-cognito-identity-provider':
+        specifier: 3.1179.0
+        version: 3.1179.0
+      '@aws-sdk/client-lambda':
+        specifier: 3.1179.0
+        version: 3.1179.0
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      otpauth:
+        specifier: 9.6.0
+        version: 9.6.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 

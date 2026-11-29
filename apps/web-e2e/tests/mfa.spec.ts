@@ -20,7 +20,7 @@ const signIn = (account: Account) =>
 	idp.send(
 		new AdminInitiateAuthCommand({
 			UserPoolId: env.COGNITO_USER_POOL_ID,
-			ClientId: env.COGNITO_CLIENT_ID,
+			ClientId: env.COGNITO_TEST_CLIENT_ID,
 			AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
 			AuthParameters: { USERNAME: account.email, PASSWORD: account.password },
 		}),
@@ -38,13 +38,13 @@ for (const account of accounts) {
 				idp.send(
 					new AdminRespondToAuthChallengeCommand({
 						UserPoolId: env.COGNITO_USER_POOL_ID,
-						ClientId: env.COGNITO_CLIENT_ID,
+						ClientId: env.COGNITO_TEST_CLIENT_ID,
 						ChallengeName: 'SOFTWARE_TOKEN_MFA',
 						Session: challenge.Session,
 						ChallengeResponses: { USERNAME: account.email, SOFTWARE_TOKEN_MFA_CODE: code },
 					}),
 				);
-			await expect(respond('000000')).rejects.toThrow();
+			await expect(respond('000000')).rejects.toMatchObject({ name: 'CodeMismatchException' });
 			const code = new TOTP({ secret: Secret.fromBase32(secret) }).generate();
 			expect((await respond(code)).AuthenticationResult?.AccessToken).toBeTruthy();
 		});

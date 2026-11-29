@@ -10,7 +10,8 @@ export default defineConfig({
 	forbidOnly: Boolean(process.env.CI),
 	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
 	outputDir: 'test-results',
-	use: { baseURL: 'http://localhost:5173', trace: 'retain-on-failure' },
+	// Traces record token endpoint responses, so CI keeps none; the artifact is the HTML report only.
+	use: { baseURL: 'http://localhost:5173', trace: process.env.CI ? 'off' : 'retain-on-failure' },
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 	webServer: [
 		{

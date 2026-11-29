@@ -2,13 +2,16 @@
 // Creates the user pool, groups, SMART on FHIR resource server, SPA app client, a pre-token-generation Lambda
 // that maps groups to SMART scopes, and one seeded user per role (clinicians enrolled with TOTP). It writes the
 // git-excluded `.env.local` at the repository root. See docs/adr/0003-identity-and-token-handling.md.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { parseEnv } from 'node:util';
 import * as cognito from '@aws-sdk/client-cognito-identity-provider';
 import * as lambda from '@aws-sdk/client-lambda';
 import { strToU8, zipSync } from 'fflate';
 import * as otpauth from 'otpauth';
 import * as z from 'zod/mini';
+import { writePrivateFile } from './private-file.ts';
+import { RESOURCE_SERVER, ROLES, SMART_SCOPES, type Role } from './pre-token-generation.ts';
 
 const Env = z.object({
 	AWS_ENDPOINT_URL: z.prefault(z.url(), 'http://localhost:4566'),
@@ -20,22 +23,13 @@ const Env = z.object({
 const env = z.parse(Env, process.env);
 
 const POOL_NAME = 'teleward-local';
-const CLIENT_NAME = 'teleward-spa';
-const RESOURCE_SERVER = 'teleward';
+const SPA_CLIENT_NAME = 'teleward-spa';
+// Test-only client for admin password auth (bootstrap TOTP enrollment, e2e MFA checks). It has no OAuth flows.
+const TEST_CLIENT_NAME = 'teleward-test';
 const LAMBDA_NAME = 'teleward-pre-token';
 const ENV_FILE = new URL('../.env.local', import.meta.url);
 
-const SMART_SCOPES = ['patient/*.read', 'user/*.read', 'launch', 'openid', 'fhirUser'] as const;
-const ROLES = ['doctor', 'nurse', 'patient'] as const;
-type Role = (typeof ROLES)[number];
 const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
-// Scopes in the access token per group. Clinicians read across patients (user/*), a patient reads only
-// their own record (patient/*). Cognito cannot grant scopes per group, so a Lambda trigger does it.
-const SCOPES_BY_ROLE: Record<Role, string> = {
-	doctor: 'openid email user/*.read launch fhirUser',
-	nurse: 'openid email user/*.read launch fhirUser',
-	patient: 'openid email patient/*.read launch fhirUser',
-};
 
 const credentials = { accessKeyId: 'test', secretAccessKey: 'test' };
 const clientConfig = { region: env.AWS_DEFAULT_REGION, endpoint: env.AWS_ENDPOINT_URL, credentials };
@@ -82,17 +76,10 @@ async function ensurePool(): Promise<string> {
 	return required(created.UserPool?.Id, 'user pool id');
 }
 
-/** The Lambda that writes the SMART scopes into the token, as a zipped CommonJS handler. */
+/** The Lambda is scripts/pre-token-generation.ts with its types stripped, deployed as an ES module. */
 function preTokenGenerationZip(): Uint8Array {
-	const source = `const scopes = ${JSON.stringify(SCOPES_BY_ROLE)};
-exports.handler = async (event) => {
-	const groups = event.request?.groupConfiguration?.groupsToOverride ?? [];
-	const role = ['doctor', 'nurse', 'patient'].find((name) => groups.includes(name));
-	if (role) event.response = { claimsOverrideDetails: { claimsToAddOrOverride: { scope: scopes[role] } } };
-	return event;
-};
-`;
-	return zipSync({ 'index.js': strToU8(source) });
+	const source = stripTypeScriptTypes(readFileSync(new URL('./pre-token-generation.ts', import.meta.url), 'utf8'));
+	return zipSync({ 'index.mjs': strToU8(source) });
 }
 
 async function ensurePreTokenLambda(poolId: string): Promise<string> {
@@ -158,7 +145,10 @@ async function configurePool(poolId: string): Promise<void> {
 		);
 	}
 	const resourceServer = { UserPoolId: poolId, Identifier: RESOURCE_SERVER, Name: 'teleward SMART on FHIR' };
-	const scopes = SMART_SCOPES.map((ScopeName) => ({ ScopeName, ScopeDescription: `SMART on FHIR scope ${ScopeName}` }));
+	const scopes = [...SMART_SCOPES, 'openid'].map((ScopeName) => ({
+		ScopeName,
+		ScopeDescription: `SMART on FHIR scope ${ScopeName}`,
+	}));
 	const existing = await ignoring('ResourceNotFoundException', () =>
 		idp.send(new cognito.DescribeResourceServerCommand({ UserPoolId: poolId, Identifier: RESOURCE_SERVER })),
 	);
@@ -169,28 +159,39 @@ async function configurePool(poolId: string): Promise<void> {
 	);
 }
 
-async function ensureAppClient(poolId: string): Promise<string> {
-	const settings = {
-		UserPoolId: poolId,
-		ClientName: CLIENT_NAME,
-		// Public client: no secret. Admin password auth is for bootstrap and tests only; it needs IAM credentials.
-		ExplicitAuthFlows: ['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+async function ensureAppClient(
+	poolId: string,
+	ClientName: string,
+	settings: Omit<cognito.CreateUserPoolClientCommandInput, 'UserPoolId' | 'ClientName'>,
+): Promise<string> {
+	const input = { UserPoolId: poolId, ClientName, ...settings };
+	const clients = await idp.send(new cognito.ListUserPoolClientsCommand({ UserPoolId: poolId, MaxResults: 60 }));
+	const existing = clients.UserPoolClients?.find((client) => client.ClientName === ClientName)?.ClientId;
+	if (existing) {
+		await idp.send(new cognito.UpdateUserPoolClientCommand({ ...input, ClientId: existing }));
+		return existing;
+	}
+	const created = await idp.send(new cognito.CreateUserPoolClientCommand({ ...input, GenerateSecret: false }));
+	return required(created.UserPoolClient?.ClientId, 'app client id');
+}
+
+/** The public SPA client: authorization-code flow with PKCE only, no password flow. */
+const ensureSpaClient = (poolId: string) =>
+	ensureAppClient(poolId, SPA_CLIENT_NAME, {
+		ExplicitAuthFlows: ['ALLOW_REFRESH_TOKEN_AUTH'],
 		AllowedOAuthFlows: ['code'],
 		AllowedOAuthFlowsUserPoolClient: true,
 		AllowedOAuthScopes: ['openid', 'email', ...SMART_SCOPES.map((scope) => `${RESOURCE_SERVER}/${scope}`)],
 		CallbackURLs: [`${env.WEB_ORIGIN}/auth/callback`],
 		LogoutURLs: [`${env.WEB_ORIGIN}/`],
 		SupportedIdentityProviders: ['COGNITO'],
-	} satisfies cognito.CreateUserPoolClientCommandInput;
-	const clients = await idp.send(new cognito.ListUserPoolClientsCommand({ UserPoolId: poolId, MaxResults: 60 }));
-	const existing = clients.UserPoolClients?.find((client) => client.ClientName === CLIENT_NAME)?.ClientId;
-	if (existing) {
-		await idp.send(new cognito.UpdateUserPoolClientCommand({ ...settings, ClientId: existing }));
-		return existing;
-	}
-	const created = await idp.send(new cognito.CreateUserPoolClientCommand({ ...settings, GenerateSecret: false }));
-	return required(created.UserPoolClient?.ClientId, 'app client id');
-}
+	});
+
+/** Admin password auth needs AWS credentials, so only a client that is not the browser's may allow it. */
+const ensureTestClient = (poolId: string) =>
+	ensureAppClient(poolId, TEST_CLIENT_NAME, {
+		ExplicitAuthFlows: ['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+	});
 
 interface SeededUser {
 	email: string;
@@ -281,7 +282,7 @@ async function seedUser(
 	return { email, totpSecret: await enrollTotp(poolId, clientId, email) };
 }
 
-function renderEnv(poolId: string, clientId: string, users: Record<Role, SeededUser>): string {
+function renderEnv(poolId: string, clientId: string, testClientId: string, users: Record<Role, SeededUser>): string {
 	const base = env.AWS_ENDPOINT_URL.replace(/\/$/, '');
 	const issuer = `${base}/${poolId}`;
 	const oauthBase = `${base}/cognito-idp`;
@@ -292,6 +293,7 @@ function renderEnv(poolId: string, clientId: string, users: Record<Role, SeededU
 		`COGNITO_USER_POOL_ID=${poolId}`,
 		`COGNITO_ISSUER=${issuer}`,
 		`COGNITO_CLIENT_ID=${clientId}`,
+		`COGNITO_TEST_CLIENT_ID=${testClientId}`,
 		`VITE_COGNITO_ISSUER=${issuer}`,
 		`VITE_COGNITO_CLIENT_ID=${clientId}`,
 		`VITE_COGNITO_AUTHORIZATION_ENDPOINT=${oauthBase}/oauth2/authorize`,
@@ -309,13 +311,18 @@ function renderEnv(poolId: string, clientId: string, users: Record<Role, SeededU
 const previous = previousTotpSecrets();
 const poolId = await ensurePool();
 const preTokenArn = await ensurePreTokenLambda(poolId);
-// The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
-// enrollment needs. Detach it while users are seeded, then attach it.
-await setPreTokenTrigger(poolId, undefined);
 await configurePool(poolId);
-const clientId = await ensureAppClient(poolId);
+const clientId = await ensureSpaClient(poolId);
+const testClientId = await ensureTestClient(poolId);
 const users = {} as Record<Role, SeededUser>;
-for (const role of ROLES) users[role] = await seedUser(poolId, clientId, role, previous);
-await setPreTokenTrigger(poolId, preTokenArn);
-writeFileSync(ENV_FILE, renderEnv(poolId, clientId, users), { mode: 0o600 });
+// The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
+// enrollment needs. Detach it while users are seeded and always attach it again, so a failed run cannot leave
+// the pool issuing tokens without the scope decisions.
+await setPreTokenTrigger(poolId, undefined);
+try {
+	for (const role of ROLES) users[role] = await seedUser(poolId, testClientId, role, previous);
+} finally {
+	await setPreTokenTrigger(poolId, preTokenArn);
+}
+writePrivateFile(ENV_FILE, renderEnv(poolId, clientId, testClientId, users));
 console.log(`Cognito bootstrap complete: pool ${poolId}, client ${clientId}. Wrote .env.local.`);

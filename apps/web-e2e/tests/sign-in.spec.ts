@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { loadEnv, type Account } from '../support/env.ts';
+import { scopesOf } from '../support/hosted-login.ts';
 
 const { accounts } = loadEnv();
 const apiUrl = 'http://localhost:3000';
@@ -12,9 +13,10 @@ async function signInThroughHostedLogin(page: Page, account: Account): Promise<s
 	await page.getByLabel('Password').fill(account.password);
 	const tokenResponse = page.waitForResponse((response) => response.url().endsWith('/oauth2/token'));
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	const { access_token } = (await (await tokenResponse).json()) as { access_token: string };
+	const { access_token } = (await (await tokenResponse).json()) as { access_token?: string };
+	expect(access_token).toBeTruthy();
 	await expect(page).toHaveURL('/signed-in');
-	return access_token;
+	return access_token!;
 }
 
 const storageLengths = (page: Page) =>
@@ -47,6 +49,10 @@ for (const account of accounts) {
 
 		test('api enforces the SMART scope user/*.read on GET /fhir/Patient', async ({ page, request }) => {
 			const accessToken = await signInThroughHostedLogin(page, account);
+			const scopes = scopesOf(accessToken);
+			// The trigger grants each role exactly its own SMART scopes.
+			expect(scopes.includes('patient/*.read')).toBe(account.role === 'patient');
+			expect(scopes.includes('user/*.read')).toBe(account.role !== 'patient');
 			const response = await request.get(`${apiUrl}/fhir/Patient`, {
 				headers: { authorization: `Bearer ${accessToken}` },
 			});

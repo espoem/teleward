@@ -1,7 +1,8 @@
-import { createServer, STATUS_CODES, type Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type pg from 'pg';
 import type { AccessTokenVerifier } from './infrastructure/identity/access-token.js';
+import { sendProblem } from './interface/http/problem.js';
 import { requireScope } from './interface/http/require-scope.js';
 
 export interface ApiServerOptions {
@@ -38,29 +39,13 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		});
 	}
 
-	// RFC 9457 404 handler
-	app.use((_req: Request, res: Response) => {
-		res.setHeader('content-type', 'application/problem+json');
-		res.status(404).json({
-			type: 'about:blank',
-			title: 'Not Found',
-			status: 404,
-		});
-	});
+	app.use((_req: Request, res: Response) => sendProblem(res, 404));
 
-	// RFC 9457 error handler
+	// Never pass err.message on: for a 500 it carries internals such as SQL errors.
 	app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 		const status =
 			typeof err === 'object' && err !== null && 'status' in err && typeof err.status === 'number' ? err.status : 500;
-		// Never echo err.message: for a 500 it carries internals such as SQL errors.
-		const title = status >= 500 ? 'Internal Server Error' : (STATUS_CODES[status] ?? 'Error');
-
-		res.setHeader('content-type', 'application/problem+json');
-		res.status(status).json({
-			type: 'about:blank',
-			title,
-			status,
-		});
+		sendProblem(res, status >= 400 && status <= 599 ? status : 500);
 	});
 
 	return app;

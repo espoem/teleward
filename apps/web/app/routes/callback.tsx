@@ -5,8 +5,9 @@ import { completeSignIn } from '~/auth';
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
 	try {
 		await completeSignIn(new URL(request.url));
-	} catch (error) {
-		return { failure: error instanceof Error ? error.message : 'Sign-in failed.' };
+	} catch {
+		// Library and validation errors can echo response parameters such as the code, so show a fixed message.
+		return { failure: 'Sign-in could not be completed. Start again.' };
 	}
 	return redirect('/signed-in');
 }
