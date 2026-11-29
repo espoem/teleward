@@ -146,3 +146,69 @@ mise exec -- hk check --all
 ```
 
 CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
+
+## 9. Media path (one live Bed tile)
+
+The media path is stream-sim (ffmpeg in a pinned container), media-gateway and the web tile ([ADR 0006](../adr/0006-media-path.md)). ffmpeg always runs from `docker.io/mwader/static-ffmpeg` pinned by digest, never from the host binary, which has no libx264. Pick your container engine once per shell (`podman` on macOS, `docker` is the default):
+
+```sh
+export CONTAINER_ENGINE=podman
+```
+
+### Run it by hand
+
+The gateway verifies the clinician's Cognito token like the api does, so the identity stack must be up (section 5). Floci is enough; PostgreSQL is not needed.
+
+```sh
+podman compose up -d --wait floci
+pnpm identity:bootstrap
+pnpm nx run-many -t build -p media-gateway stream-sim
+export MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)"   # the producer secret, at least 32 characters
+node --env-file=.env.local --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js &
+curl -fsS http://127.0.0.1:8090/health
+node apps/stream-sim/dist/main.js &
+pnpm --filter @teleward/web dev
+```
+
+Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows Bed 1 with the label Live. The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
+
+- `MEDIA_INGEST_TOKEN` (gateway, stream-sim): the producer secret, 32 to 256 characters. No default.
+- `PORT` and `HOST` (gateway): the listen address, default `8090` on `127.0.0.1`. ECS sets `HOST=0.0.0.0`.
+- `MEDIA_PING_INTERVAL_MS` (gateway): ping every socket, default `25000`, at most `59999` because the ALB idles out at 60 s.
+- `MEDIA_MAX_VIEWERS` (gateway): default `200`; viewers beyond it get 503.
+- `MEDIA_MAX_VIEWER_BUFFERED_BYTES` (gateway): default `8388608`; a slower viewer is closed and reconnects at the live edge.
+- `GATEWAY_URL` (stream-sim): default `ws://127.0.0.1:8090`; `wss:` anywhere, `ws:` to loopback only.
+- `STREAM_IDS` (stream-sim): comma-separated Stream ids, one synthetic Bed each, default `bed-1`.
+- `CONTAINER_ENGINE` (stream-sim, tests): `podman` or `docker`, default `docker`.
+- `VITE_MEDIA_GATEWAY_URL` (web): where the browser opens the viewer socket, default `ws://127.0.0.1:8090`.
+
+### The stream-sim image
+
+`deploy/stream-sim.Dockerfile` puts the same pinned ffmpeg next to Node for deployment (`FFMPEG_MODE=binary`). Build it the way CI builds images, with an empty package token:
+
+```sh
+NODE_AUTH_TOKEN= podman build -f deploy/stream-sim.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN -t teleward-stream-sim:local .
+podman run --rm --entrypoint /usr/local/bin/ffmpeg teleward-stream-sim:local -hide_banner -encoders | grep libx264
+```
+
+### Tests
+
+```sh
+pnpm nx run media-gateway:integration     # real ffmpeg container -> stream-sim -> gateway -> viewers
+pnpm -C apps/web-e2e exec playwright install chromium firefox webkit   # once
+pnpm nx run web-e2e:e2e-media             # a doctor sees Bed 1 live; decoded frames counted in three engines
+```
+
+`web-e2e:e2e-media` starts the gateway, stream-sim and the web dev server itself, with a new producer secret on each run, and needs the floci stack and `pnpm identity:bootstrap` from above (no api, no PostgreSQL). The integration target needs only the container engine. The plain `web-e2e:e2e` target still runs Chromium against the api and skips the live tile.
+
+### The ffmpeg fixture
+
+`apps/media-gateway/test/fixtures/bed-3s.fmp4` is three seconds of real stream-sim output (three GOPs). Regenerate it with the same arguments as `ffmpegArgs()`, without `-re`:
+
+```sh
+podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 \
+ -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -an -c:v libx264 -profile:v baseline -level 3.0 \
+ -pix_fmt yuv420p -preset veryfast -tune zerolatency -b:v 150k -maxrate 200k -bufsize 400k -g 25 -keyint_min 25 \
+ -sc_threshold 0 -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof -flush_packets 1 pipe:1 > /tmp/bed-3s.fmp4
+cmp /tmp/bed-3s.fmp4 apps/media-gateway/test/fixtures/bed-3s.fmp4 && echo identical
+```
