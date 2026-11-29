@@ -21,6 +21,7 @@
 		"@typescript/native": "npm:typescript@7.0.2",
 		"@vitest/coverage-v8": "5.1.2",
 		"markdownlint-cli2": "0.24.2",
+		"modern-web-guidance": "1.0.2",
 		"nx": "24.1.0",
 		"oxfmt": "0.80.0",
 		"oxlint": "1.95.0",

@@ -1,0 +1,292 @@
+{
+	"schemaVersion": 2,
+	"generatedAt": "2026-11-29T00:00:00Z",
+	"title": "Design System: teleward",
+	"extensions": {
+		"colorMeta": {
+			"ground": {
+				"role": "neutral",
+				"darkValue": "#0f161c"
+			},
+			"surface": {
+				"role": "neutral",
+				"darkValue": "#17202a"
+			},
+			"line": {
+				"role": "neutral",
+				"darkValue": "#2c3945"
+			},
+			"line-strong": {
+				"role": "neutral",
+				"darkValue": "#8896a3"
+			},
+			"ink": {
+				"role": "neutral",
+				"darkValue": "#e8eef3"
+			},
+			"ink-2": {
+				"role": "neutral",
+				"darkValue": "#a3b2bf"
+			},
+			"rail": {
+				"role": "neutral",
+				"darkValue": "#0a0f14"
+			},
+			"rail-ink": {
+				"role": "neutral",
+				"darkValue": "#e6ecf1"
+			},
+			"rail-ink-2": {
+				"role": "neutral",
+				"darkValue": "#a9b6c2"
+			},
+			"rail-line": {
+				"role": "neutral",
+				"darkValue": "#26323c"
+			},
+			"video": {
+				"role": "neutral",
+				"darkValue": "#0e1419"
+			},
+			"video-ink": {
+				"role": "neutral",
+				"darkValue": "#b7c3ce"
+			},
+			"action": {
+				"role": "primary",
+				"darkValue": "#e6ecf1"
+			},
+			"on-action": {
+				"role": "neutral",
+				"darkValue": "#0a0f14"
+			},
+			"action-hover": {
+				"role": "neutral",
+				"darkValue": "#ffffff"
+			},
+			"severity-critical-fill": {
+				"role": "status",
+				"darkValue": "#ff7a7a"
+			},
+			"severity-critical-on-fill": {
+				"role": "status",
+				"darkValue": "#2a0709"
+			},
+			"severity-critical-tint": {
+				"role": "status",
+				"darkValue": "#3a1417"
+			},
+			"severity-warning-fill": {
+				"role": "status",
+				"darkValue": "#f2b33d"
+			},
+			"severity-warning-on-fill": {
+				"role": "status",
+				"darkValue": "#2a1b00"
+			},
+			"severity-warning-ink": {
+				"role": "status",
+				"darkValue": "#f2b33d"
+			},
+			"severity-warning-tint": {
+				"role": "status",
+				"darkValue": "#34270a"
+			},
+			"severity-advisory-fill": {
+				"role": "status",
+				"darkValue": "#a3b2bf"
+			},
+			"severity-advisory-on-fill": {
+				"role": "status",
+				"darkValue": "#0f161c"
+			},
+			"severity-advisory-tint": {
+				"role": "status",
+				"darkValue": "#1e2a35"
+			},
+			"vital-hr": {
+				"role": "status",
+				"darkValue": "#b7a4f0"
+			},
+			"vital-spo2": {
+				"role": "status",
+				"darkValue": "#7cc0f2"
+			},
+			"vital-bp": {
+				"role": "status",
+				"darkValue": "#e3b93c"
+			},
+			"vital-rr": {
+				"role": "status",
+				"darkValue": "#6fcb8a"
+			},
+			"vital-temp": {
+				"role": "status",
+				"darkValue": "#a5afb9"
+			},
+			"state-live": {
+				"role": "status",
+				"darkValue": "#6fcb8a"
+			},
+			"state-reconnecting": {
+				"role": "status",
+				"darkValue": "#5cc8d6"
+			},
+			"state-offline": {
+				"role": "status",
+				"darkValue": "#8896a3"
+			},
+			"severity-critical-ink": {
+				"role": "status",
+				"darkValue": "#ff7a7a"
+			},
+			"severity-advisory-ink": {
+				"role": "status",
+				"darkValue": "#a3b2bf"
+			}
+		},
+		"typographyMeta": {
+			"headline": {
+				"displayName": "Headline",
+				"purpose": "Page title."
+			},
+			"body": {
+				"displayName": "Body",
+				"purpose": "Sentences, capped at 70ch."
+			},
+			"label": {
+				"displayName": "Label",
+				"purpose": "Status marks and group captions."
+			},
+			"figure": {
+				"displayName": "Figure",
+				"purpose": "Vital values in tabular numerals."
+			},
+			"subhead": {
+				"displayName": "Subhead",
+				"purpose": "Panel and section titles."
+			}
+		},
+		"shadows": [
+			{
+				"name": "raised",
+				"value": "0 2px 6px rgb(18 32 43 / 0.12)",
+				"purpose": "A hovered tile and overlays only."
+			}
+		],
+		"motion": [
+			{
+				"name": "ease-out",
+				"value": "cubic-bezier(0.16, 1, 0.3, 1)",
+				"purpose": "Default easing, exponential ease-out."
+			},
+			{
+				"name": "duration-color",
+				"value": "120ms",
+				"purpose": "Colour changes; kept under reduced motion."
+			},
+			{
+				"name": "duration-move",
+				"value": "200ms (0s under reduced motion)",
+				"purpose": "Spatial movement."
+			},
+			{
+				"name": "duration-emphasis",
+				"value": "320ms (0s under reduced motion)",
+				"purpose": "A state change that needs attention."
+			}
+		],
+		"breakpoints": [
+			{
+				"name": "rail-collapse",
+				"value": "48rem"
+			}
+		]
+	},
+	"components": [
+		{
+			"name": "Primary Button",
+			"kind": "button",
+			"refersTo": "button-primary",
+			"description": "The one primary action in a view.",
+			"html": "<button class=\"ds-btn-primary\">Sign out</button>",
+			"css": ".ds-btn-primary{min-height:2.5rem;padding:.5rem 1rem;border:1px solid var(--color-action);border-radius:.25rem;background:var(--color-action);color:var(--color-on-action);font:600 .9375rem Barlow,system-ui,sans-serif;cursor:pointer}.ds-btn-primary:hover{background:var(--color-action-hover)}.ds-btn-primary:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}"
+		},
+		{
+			"name": "Rail Item",
+			"kind": "nav",
+			"refersTo": "rail-item",
+			"description": "A menu entry on the graphite rail; the open page is lifted.",
+			"html": "<nav class=\"ds-rail\"><a class=\"ds-rail-item\" aria-current=\"page\" href=\"#\">Stations</a><a class=\"ds-rail-item\" href=\"#\">Patients</a></nav>",
+			"css": ".ds-rail{display:grid;gap:.25rem;padding:.75rem;background:var(--color-rail);width:13rem}.ds-rail-item{display:flex;min-height:2.5rem;align-items:center;padding:.5rem .75rem;border-radius:.25rem;color:var(--color-rail-ink-2);text-decoration:none;font:500 .9375rem Barlow,system-ui,sans-serif}.ds-rail-item:hover,.ds-rail-item[aria-current]{background:var(--color-rail-line);color:var(--color-rail-ink)}"
+		},
+		{
+			"name": "Severity Badge",
+			"kind": "chip",
+			"refersTo": "severity-critical",
+			"description": "Alert severity: fill, shape and word.",
+			"html": "<span class=\"ds-sev\">Critical</span>",
+			"css": ".ds-sev{display:inline-flex;align-items:center;gap:.5rem;padding:.25rem .5rem;border-radius:.25rem;background:var(--color-severity-critical-fill);color:var(--color-severity-critical-on-fill);font:600 .8125rem 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase}.ds-sev::before{content:'';width:.75rem;height:.75rem;background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%)}"
+		},
+		{
+			"name": "Tile State Mark",
+			"kind": "chip",
+			"refersTo": "state-reconnecting",
+			"description": "Tile state: a dashed ring for reconnecting, with the word.",
+			"html": "<span class=\"ds-state\">Reconnecting</span>",
+			"css": ".ds-state{display:inline-flex;align-items:center;gap:.5rem;font:600 .8125rem 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--color-ink)}.ds-state::before{content:'';width:.75rem;height:.75rem;border:2px dashed var(--color-state-reconnecting);border-radius:999px}"
+		}
+	],
+	"narrative": {
+		"northStar": "The Specimen Rack",
+		"overview": "A laboratory rack seen from above: a cool white ground, a graphite shell down the left edge, and a row of round caps that each carry one fixed colour. The chrome stays quiet so the one loud thing on screen is a state.",
+		"keyCharacteristics": [
+			"One graphite shell (the rail) in both themes",
+			"Primary actions are graphite, never blue",
+			"Condensed lab-label type for names and codes, tabular monospace for figures",
+			"Shape plus label for every status"
+		],
+		"rules": [
+			{
+				"name": "The Signal Rule",
+				"body": "Saturated colour is reserved for state: Alert severity, tile state, and vital series markers.",
+				"section": "colors"
+			},
+			{
+				"name": "The Not-Colour-Alone Rule",
+				"body": "Every status has a shape and a text label.",
+				"section": "colors"
+			},
+			{
+				"name": "The Graphite Rule",
+				"body": "The primary action is graphite (chalk in dark mode). A blue accent is refused.",
+				"section": "colors"
+			},
+			{
+				"name": "The Marker Rule",
+				"body": "Series colours mark, they do not speak. Text is always ink.",
+				"section": "colors"
+			},
+			{
+				"name": "The Tabular Rule",
+				"body": "Numbers that update in place are set in the figure face with tabular numerals.",
+				"section": "typography"
+			},
+			{
+				"name": "The Flat-By-Default Rule",
+				"body": "Surfaces are flat at rest. Depth appears only as a response to state.",
+				"section": "elevation"
+			}
+		],
+		"dos": [
+			"Do take every value from tokens.css.",
+			"Do pair every status colour with a shape and a label.",
+			"Do respect prefers-reduced-motion."
+		],
+		"donts": [
+			"Don't use a blue accent or a blue primary action.",
+			"Don't colour text with a vital series colour.",
+			"Don't dim stale tiles with opacity."
+		]
+	}
+}
