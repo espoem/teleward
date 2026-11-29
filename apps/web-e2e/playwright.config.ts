@@ -37,7 +37,7 @@ const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	{
 		// The gateway verifies the clinician's access token against the same pool as the api.
-		command: 'node --env-file=../../.env.local --import ./dist/telemetry.js dist/main.js',
+		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
 		cwd: '../media-gateway',
 		url: 'http://127.0.0.1:8090/health',
 		reuseExistingServer: false,
