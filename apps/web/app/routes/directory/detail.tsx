@@ -1,99 +1,77 @@
 import { Link, useLoaderData } from 'react-router';
 import type { Route } from './+types/detail';
-import { LocaleProvider, useLocale } from '~/i18n';
-import { fetchDirectoryDetail } from '~/directory/api';
-import type { WithContext, MedicalClinic } from 'schema-dts';
+import { fetchProvider } from '~/directory/api.server';
+import { directoryEnv } from '~/directory/env.server';
+import { Attribution, DirectoryError, JsonLd, LanguageSwitch } from '~/directory/components';
+import { directoryPath, noIndexMeta, pageMeta, parseLocale, providerJsonLd } from '~/directory/seo';
+import { messages, useLocale } from '~/i18n';
 
 export async function loader({ params }: Route.LoaderArgs) {
-	const locale = params.lang === 'cs' ? 'cs' : 'en';
-	const provider = await fetchDirectoryDetail(params.id ?? '');
-	return { locale, provider };
+	const locale = parseLocale(params.lang);
+	if (!locale) throw new Response(null, { status: 404 });
+	// A missing provider throws a 404 Response, so the page is a real 404 with no canonical (see meta and ErrorBoundary).
+	const provider = await fetchProvider(params.id);
+	return { baseUrl: directoryEnv.baseUrl, locale, provider };
 }
 
-export function meta({ loaderData }: Route.MetaArgs) {
-	const data = loaderData as { locale?: string; provider?: { id?: string; name?: string } | null } | undefined;
-	const locale = data?.locale ?? 'en';
-	const other = locale === 'cs' ? 'en' : 'cs';
-	const base = process.env.PUBLIC_BASE_URL ?? 'https://teleward.example';
-	const id = data?.provider?.id ?? '';
-	const self = `${base}/${locale}/directory/${id}`;
-	const alt = `${base}/${other}/directory/${id}`;
-	return [
-		{ title: data?.provider?.name ?? (locale === 'cs' ? 'Detail poskytovatele' : 'Provider detail') },
-		{ tagName: 'link', rel: 'canonical', href: self },
-		{ tagName: 'link', rel: 'alternate', hrefLang: locale, href: self },
-		{ tagName: 'link', rel: 'alternate', hrefLang: other, href: alt },
-		{ tagName: 'link', rel: 'alternate', hrefLang: 'x-default', href: `${base}/en/directory/${id}` },
-	];
+export function meta({ loaderData, params }: Route.MetaArgs) {
+	const locale = parseLocale(params.lang) ?? 'en';
+	const t = messages[locale];
+	if (!loaderData) return noIndexMeta(locale, t.directoryNotFoundTitle);
+	const { baseUrl, provider } = loaderData;
+	return pageMeta({
+		baseUrl,
+		locale,
+		id: provider.id,
+		title: provider.name,
+		description: t.directoryDetailMetaDescription(provider.name),
+	});
 }
 
 export default function DirectoryDetail() {
-	const data = useLoaderData<typeof loader>();
-	const locale = data.locale as 'en' | 'cs';
-	return (
-		<LocaleProvider initialLocale={locale}>
-			<DetailContent data={data} />
-		</LocaleProvider>
-	);
-}
-
-function DetailContent({ data }: { data: Awaited<ReturnType<typeof loader>> }) {
+	const { baseUrl, locale, provider } = useLoaderData<typeof loader>();
 	const { t } = useLocale();
-	const provider = data.provider;
-	if (!provider) {
-		return (
-			<main className="directory">
-				<p>{t.directoryNoResults}</p>
-				<Link to={`/${data.locale}/directory`}>{t.directoryBackToList}</Link>
-			</main>
-		);
-	}
-	const jsonLd: WithContext<MedicalClinic> = {
-		'@context': 'https://schema.org',
-		'@type': 'MedicalClinic',
-		name: provider.name,
-		address: {
-			'@type': 'PostalAddress',
-			addressLocality: provider.address.municipality,
-			postalCode: provider.address.postalCode,
-			streetAddress: [provider.address.street, provider.address.houseNumber].filter(Boolean).join(' ') || undefined,
-			addressCountry: provider.address.countryCode,
-		},
-		telephone: provider.contacts.phone ?? undefined,
-		url: provider.contacts.website ?? undefined,
-	};
+	const { address, contacts } = provider;
+	const street = [address.street, address.houseNumber].filter(Boolean).join(' ');
 	return (
 		<main className="directory">
 			<h1>{provider.name}</h1>
-			<p>{provider.providerType}</p>
+			<LanguageSwitch path={(target) => directoryPath(target, provider.id)} />
+			<p>
+				<strong>{t.directoryProviderType}:</strong> {provider.providerType}
+			</p>
 			<section>
 				<h2>{t.directorySpecialties}</h2>
 				<ul>
-					{provider.specialties.map((s) => (
-						<li key={s}>{s}</li>
+					{provider.specialties.map((specialty) => (
+						<li key={specialty}>{specialty}</li>
 					))}
 				</ul>
 			</section>
 			<section>
 				<h2>{t.directoryMunicipality}</h2>
 				<p>
-					{provider.address.street ? `${provider.address.street} ${provider.address.houseNumber ?? ''}, ` : ''}
-					{provider.address.municipality}, {provider.address.postalCode}
+					{street ? `${street}, ` : ''}
+					{address.municipality}, {address.postalCode}
 				</p>
 			</section>
 			<section>
 				<h2>{t.directoryContacts}</h2>
-				{provider.contacts.phone ? <p>{provider.contacts.phone}</p> : null}
-				{provider.contacts.email ? <p>{provider.contacts.email}</p> : null}
-				{provider.contacts.website ? (
+				{contacts.phone ? <p>{contacts.phone}</p> : null}
+				{contacts.email ? <p>{contacts.email}</p> : null}
+				{contacts.website ? (
 					<p>
-						<a href={provider.contacts.website}>{provider.contacts.website}</a>
+						<a href={contacts.website} rel="noopener noreferrer nofollow">
+							{contacts.website}
+						</a>
 					</p>
 				) : null}
 			</section>
-			<p className="directory-attribution">{t.directoryAttribution}</p>
-			<Link to={`/${data.locale}/directory`}>{t.directoryBackToList}</Link>
-			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+			<Attribution />
+			<Link to={directoryPath(locale)}>{t.directoryBackToList}</Link>
+			<JsonLd data={providerJsonLd(provider, `${baseUrl}${directoryPath(locale, provider.id)}`)} />
 		</main>
 	);
 }
+
+export const ErrorBoundary = DirectoryError;

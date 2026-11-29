@@ -7,5 +7,6 @@ export default [
 	route(':lang/directory', 'routes/directory/index.tsx'),
 	route(':lang/directory/:id', 'routes/directory/detail.tsx'),
 	route('sitemap.xml', 'routes/sitemap.tsx'),
+	route('sitemap/:page', 'routes/sitemap-file.tsx'),
 	route('robots.txt', 'routes/robots.tsx'),
 ] satisfies RouteConfig;

@@ -1,78 +1,122 @@
 import { Form, Link, useLoaderData } from 'react-router';
+import * as z from 'zod/mini';
 import type { Route } from './+types/index';
-import { LocaleProvider, useLocale } from '~/i18n';
-import { fetchDirectoryList, type DirectoryProvider } from '~/directory/api';
-import type { WithContext, MedicalClinic } from 'schema-dts';
+import { fetchProviders } from '~/directory/api.server';
+import { directoryEnv } from '~/directory/env.server';
+import { Attribution, DirectoryError, JsonLd, LanguageSwitch } from '~/directory/components';
+import { directoryPath, listJsonLd, noIndexMeta, pageMeta, parseLocale } from '~/directory/seo';
+import { messages, useLocale } from '~/i18n';
+
+const text = z.optional(z.string().check(z.maxLength(100)));
+const cursor = z.optional(z.string().check(z.maxLength(1000)));
+const Query = z.object({ q: text, specialty: text, municipality: text, after: cursor });
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-	const locale = params.lang === 'cs' ? 'cs' : 'en';
-	const url = new URL(request.url);
-	const search = url.searchParams.get('q') ?? '';
-	const specialty = url.searchParams.get('specialty') ?? '';
-	const municipality = url.searchParams.get('municipality') ?? '';
-	const result = await fetchDirectoryList({ search, specialty, municipality });
-	return { locale, search, specialty, municipality, items: result.items, total: result.total };
+	const locale = parseLocale(params.lang);
+	if (!locale) throw new Response(null, { status: 404 });
+	const { searchParams } = new URL(request.url);
+	const parsed = z.safeParse(Query, {
+		q: searchParams.get('q') ?? undefined,
+		specialty: searchParams.get('specialty') ?? undefined,
+		municipality: searchParams.get('municipality') ?? undefined,
+		after: searchParams.get('after') ?? undefined,
+	});
+	if (!parsed.success) throw new Response(null, { status: 400 });
+	const { q, specialty, municipality, after } = parsed.data;
+	const page = await fetchProviders({
+		...(q ? { search: q } : {}),
+		...(specialty ? { specialty } : {}),
+		...(municipality ? { municipality } : {}),
+		...(after ? { after } : {}),
+	});
+	return {
+		baseUrl: directoryEnv.baseUrl,
+		locale,
+		q: q ?? '',
+		specialty: specialty ?? '',
+		municipality: municipality ?? '',
+		page,
+	};
 }
 
-export function meta({ loaderData }: Route.MetaArgs) {
-	const data = loaderData as { locale?: string } | undefined;
-	const locale = data?.locale ?? 'en';
-	const other = locale === 'cs' ? 'en' : 'cs';
-	const base = process.env.PUBLIC_BASE_URL ?? 'https://teleward.example';
-	const self = `${base}/${locale}/directory`;
-	const alt = `${base}/${other}/directory`;
-	return [
-		{ title: locale === 'cs' ? 'Adresář poskytovatelů' : 'Provider directory' },
-		{ tagName: 'link', rel: 'canonical', href: self },
-		{ tagName: 'link', rel: 'alternate', hrefLang: locale, href: self },
-		{ tagName: 'link', rel: 'alternate', hrefLang: other, href: alt },
-		{ tagName: 'link', rel: 'alternate', hrefLang: 'x-default', href: `${base}/en/directory` },
-	];
+export function meta({ loaderData, params }: Route.MetaArgs) {
+	const locale = parseLocale(params.lang) ?? 'en';
+	const t = messages[locale];
+	if (!loaderData) return noIndexMeta(locale, t.directoryUnavailableTitle);
+	return pageMeta({
+		baseUrl: loaderData.baseUrl,
+		locale,
+		title: t.directoryTitle,
+		description: t.directoryMetaDescription,
+	});
 }
 
 export default function DirectoryIndex() {
-	const data = useLoaderData<typeof loader>();
-	const locale = data.locale as 'en' | 'cs';
-	return (
-		<LocaleProvider initialLocale={locale}>
-			<DirectoryContent data={data} />
-		</LocaleProvider>
-	);
-}
-
-function DirectoryContent({ data }: { data: Awaited<ReturnType<typeof loader>> }) {
+	const { baseUrl, locale, q, specialty, municipality, page } = useLoaderData<typeof loader>();
 	const { t } = useLocale();
-	const jsonLd: WithContext<MedicalClinic> = {
-		'@context': 'https://schema.org',
-		'@type': 'MedicalClinic',
-		name: t.directoryTitle,
-	};
+	const itemUrl = (id: string) => `${baseUrl}${directoryPath(locale, id)}`;
 	return (
 		<main className="directory">
 			<h1>{t.directoryTitle}</h1>
+			<LanguageSwitch path={(target) => directoryPath(target)} />
 			<Form method="get" className="directory-search">
 				<input
 					type="search"
 					name="q"
-					defaultValue={data.search}
+					defaultValue={q}
 					placeholder={t.directorySearchPlaceholder}
 					aria-label={t.directorySearchPlaceholder}
+					maxLength={100}
+				/>
+				<input
+					type="search"
+					name="specialty"
+					defaultValue={specialty}
+					aria-label={t.directorySpecialties}
+					placeholder={t.directorySpecialties}
+					maxLength={100}
+				/>
+				<input
+					type="search"
+					name="municipality"
+					defaultValue={municipality}
+					aria-label={t.directoryMunicipality}
+					placeholder={t.directoryMunicipality}
+					maxLength={100}
 				/>
 				<button type="submit" className="btn btn-primary">
 					{t.directorySearchButton}
 				</button>
 			</Form>
-			{data.items.length === 0 ? <p>{t.directoryNoResults}</p> : null}
+			<p>{t.directoryTotal(page.total)}</p>
+			{page.items.length === 0 ? <p>{t.directoryNoResults}</p> : null}
 			<ul className="directory-list">
-				{data.items.map((item: DirectoryProvider) => (
+				{page.items.map((item) => (
 					<li key={item.id}>
-						<Link to={`/${data.locale}/directory/${item.id}`}>{item.name}</Link>
+						<Link to={directoryPath(locale, item.id)}>{item.name}</Link>
 						<span className="directory-meta">{item.providerType}</span>
 					</li>
 				))}
 			</ul>
-			<p className="directory-attribution">{t.directoryAttribution}</p>
-			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+			{page.nextCursor ? (
+				<Link
+					rel="next"
+					to={{
+						search: new URLSearchParams({
+							...(q ? { q } : {}),
+							...(specialty ? { specialty } : {}),
+							...(municipality ? { municipality } : {}),
+							after: page.nextCursor,
+						}).toString(),
+					}}
+				>
+					{t.directoryNextPage}
+				</Link>
+			) : null}
+			<Attribution />
+			<JsonLd data={listJsonLd(page.items.map((item) => ({ name: item.name, url: itemUrl(item.id) })))} />
 		</main>
 	);
 }
+
+export const ErrorBoundary = DirectoryError;
