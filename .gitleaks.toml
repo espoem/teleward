@@ -1,0 +1,11 @@
+title = "teleward gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow the example env file and one documentation example"
+paths = [
+	'''(^|/)mise\.local\.toml\.example$''',
+	'''^\.agents/skills/modern-web-guidance/guides/security/client-side-encryption\.md$''',
+]

@@ -1,0 +1,6 @@
+# Known-acceptable findings; keep this file empty unless a finding is reviewed and accepted.
+# Format: one CVE id per line, with a comment saying why and when to remove it.
+
+# libzstd1 in the pinned node:26-slim digest; Debian has a fix (1.5.7+dfsg-1+deb13u1) that the
+# base image does not carry yet. Remove when Renovate bumps the digest to an image that does.
+CVE-2026-124851

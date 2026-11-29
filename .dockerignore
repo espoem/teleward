@@ -1,0 +1,16 @@
+.git
+.github
+.wayfinder
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+*.log
+mise.local.toml
+.env
+.env.*
+docs
+tests
+**/*.spec.ts
+**/*.test.ts

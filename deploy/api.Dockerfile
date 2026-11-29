@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+# The node:26-slim reference is the multi-arch index digest (linux/amd64 and linux/arm64); the tag lets
+# Renovate track updates. Keep both FROM lines on the same digest.
+# The builder always runs on the build platform, so a cross-platform build never emulates Node.
+# That is safe because the production dependencies are pure JavaScript; a native production
+# dependency would need a per-target install stage instead.
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+WORKDIR /app
+# Manifest-first: the dependency layers below change only with the lockfile or the pnpm version.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# The pnpm version comes from package.json `packageManager`, the single source of truth.
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+# `pnpm fetch` needs only the lockfile, so this layer is cached until dependencies change. The GitHub
+# Packages token enters as a BuildKit secret, never as ARG or ENV, so it stays out of every layer.
+# An empty token is fine while no private dependency exists. pnpm 12 still reads registry metadata
+# for its supply-chain policy check, so the install also gets the secret instead of running offline.
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm fetch --ignore-scripts'
+COPY . .
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm install --frozen-lockfile && \
+      pnpm exec nx build api && \
+      pnpm deploy --filter @teleward/api --prod /app/deployed'
+# Keep only what runs: production dependencies, the build output, and the migrations that
+# getMigrationsFolder() resolves to <app root>/src/infrastructure/persistence/migrations.
+RUN mkdir -p /app/runtime/src/infrastructure/persistence && \
+    cp -r /app/deployed/node_modules /app/deployed/dist /app/deployed/package.json /app/runtime/ && \
+    cp -r /app/apps/api/src/infrastructure/persistence/migrations /app/runtime/src/infrastructure/persistence/
+
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+# The runtime needs neither npm nor npx, so drop them (smaller image, fewer scanner findings).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
+    groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
+COPY --from=builder --chown=1001:1001 /app/runtime ./
+USER 1001:1001
+EXPOSE 3000
+CMD ["node", "--import", "./dist/telemetry.js", "dist/main.js"]
