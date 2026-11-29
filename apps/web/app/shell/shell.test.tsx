@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Provider } from 'react-redux';
 import { createRoutesStub } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '~/i18n';
 import { getSession, signOut } from '~/auth';
+import { createAppStore } from '~/store';
 import { completeSignInWith, resetSession } from '~/test-support/sign-in';
 import { Shell, type ShellProps } from './shell';
 import { StationsPage } from './stations-page';
@@ -15,15 +17,19 @@ afterEach(() => {
 });
 
 function renderShell(props: Partial<ShellProps> & Pick<ShellProps, 'role'>) {
+	// No session, so the tile's saga stays idle: this file tests the shell, not the media path.
+	const { store } = createAppStore();
 	const Stub = createRoutesStub([
 		{
 			path: '/signed-in',
 			Component: () => (
-				<LocaleProvider>
-					<Shell email="user@teleward.local" alertCount={0} onSignOut={() => undefined} {...props}>
-						<StationsPage />
-					</Shell>
-				</LocaleProvider>
+				<Provider store={store}>
+					<LocaleProvider>
+						<Shell email="user@teleward.local" alertCount={0} onSignOut={() => undefined} {...props}>
+							<StationsPage />
+						</Shell>
+					</LocaleProvider>
+				</Provider>
 			),
 		},
 	]);

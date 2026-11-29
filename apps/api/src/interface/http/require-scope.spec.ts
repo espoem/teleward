@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import type pg from 'pg';
-import { createAccessTokenVerifier } from '../../infrastructure/identity/access-token.js';
+import { createAccessTokenVerifier } from '@teleward/identity';
 import { createApiServer } from '../../server.js';
 
 const issuer = 'http://localhost:4566/eu-north-1_test';

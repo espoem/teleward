@@ -13,6 +13,9 @@
 	"references": [
 		{
 			"path": "../../packages/domain/tsconfig.lib.json"
+		},
+		{
+			"path": "../../packages/identity/tsconfig.lib.json"
 		}
 	],
 	"exclude": [

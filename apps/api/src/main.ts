@@ -1,6 +1,6 @@
 import { createDatabasePool, runMigrations } from './infrastructure/persistence/database.js';
 import { loadHttpConfig } from './config.js';
-import { createAccessTokenVerifierFromEnv } from './infrastructure/identity/access-token.js';
+import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { createApiServer } from './server.js';
 import { createShutdown } from './shutdown.js';
 
