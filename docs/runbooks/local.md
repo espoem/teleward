@@ -121,3 +121,17 @@ podman rm -f floci $(podman ps -aq --filter name=floci-aws)
 Ports bind to loopback only, so nobody on your network can reach the emulator. floci starts sibling containers (Lambda, RDS) through the mounted socket. `/run/podman/podman.sock` is the rootful socket inside the Podman machine: run the machine rootful (`podman machine stop && podman machine set --rootful && podman machine start`). On a rootless machine, mount the user socket instead (`podman machine ssh 'echo $XDG_RUNTIME_DIR'`, then `<that>/podman/podman.sock`). With Docker use `/var/run/docker.sock`. The probe refuses to run unless `AWS_ENDPOINT_URL` is exactly `http://localhost:<port>` or `http://127.0.0.1:<port>`, and passes that endpoint explicitly to every call so service-specific overrides cannot redirect it to real AWS. It deletes the queue and instance it created on any exit. `--security-opt label=disable` is needed under SELinux (the Podman machine) and has no effect elsewhere. Unset `AWS_PROFILE` if your shell sets one, or the CLI looks for that profile.
 
 **floci trust boundary.** floci runs as root with the container engine socket mounted (needed to emulate Lambda and RDS). Ports bind to loopback only, so do not run untrusted code on the machine while it is up; stop it with `podman compose stop floci` when not needed.
+
+## 7. Web design checks
+
+The web app's tokens, shell and status marks are covered by unit tests, two design scans and the browser flow ([ADR 0005](../adr/0005-visual-world-and-design-tokens.md)).
+
+```sh
+pnpm nx run web:test                                         # contrast table for both themes, tokens-only check, shell and sign-out seams
+.claude/skills/impeccable/scripts/impeccable detect apps/web/app    # design anti-patterns; exit 2 means findings (add --sarif for the CI format)
+pnpm exec modern-web-guidance legacy-scan apps/web/app --json       # legacy web platform patterns; "totalFindings" must be 0
+```
+
+The first run of the `impeccable` launcher downloads its engine (version in `.claude/skills/impeccable/scripts/VERSION`) from GitHub Releases and verifies it against `engine-checksums.txt`; the same two scans run in `.github/workflows/design.yml`.
+
+Preview a theme without changing the operating system: in the browser console on the signed-in page run `document.documentElement.dataset.theme = 'dark'` (or `'light'`; `delete document.documentElement.dataset.theme` returns to the system setting). The sign-in flow needs the stack and `pnpm identity:bootstrap` (see `docs/runbooks/identity.md`); with floci's hosted login the seeded `doctor`, `nurse` and `patient` users show the clinician shell twice and the no-access notice once.

@@ -33,6 +33,14 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 - **ICU Station**: one intensive care unit at a hospital, the group of Beds a remote clinician watches together.
 - **Bed**: a physical or virtual patient care location within an ICU Station equipped with sensors and camera streams.
+- **Alert**: a notice pushed to clinicians when a vital sign crosses a threshold or a Stream fails. It has an Alert severity and the Bed it belongs to.
+- **Focus**: the one Bed a clinician enlarges while the rest of the Station grid stays live.
+- **Rack**: the strip at the top of the Station view, one round cap per Bed. Each cap shows the Bed's worst state, and a click moves Focus to that Bed. The name comes from the specimen tube rack that gives the visual world its shape.
+- **Cap**: one Bed in the Rack. Its shape carries the worst state (a ring for a warning, a solid fill with "!" for critical, a hatch for offline).
+- **Tile**: the card of one Bed in the Station grid, with its video and its vital signs.
+- **Tile state**: the connection state of a Bed's video and vitals: live, reconnecting or offline. Always shown as a shape and a text label.
+- **Alert severity**: how urgent an Alert is: critical, warning or advisory. Always shown as a shape and a text label, never colour alone (the Not-Colour-Alone Rule).
+- **Vital series**: one measured signal (HR, SpO2, BP, RR, Temp) with a fixed marker colour wherever it is drawn. The colour marks the series; it never colours text.
 
 ## Directory
 
