@@ -21,10 +21,8 @@ describe('complexityLimit', () => {
 	});
 
 	it('counts depth through inline fragments and named fragments', () => {
-		const deep = '{ node { child { child { child { id } } } } }';
 		expect(errorsFor(`{ ... on Query { node { child { child { child { id } } } } } }`)).toHaveLength(1);
 		expect(errorsFor('{ ...F } fragment F on Query { node { child { child { child { id } } } } }')).toHaveLength(1);
-		expect(deep).toBeTruthy();
 	});
 
 	it('rejects an operation that selects too many fields, aliases included', () => {

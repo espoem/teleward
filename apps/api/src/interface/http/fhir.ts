@@ -35,13 +35,7 @@ import {
 	ResourceId,
 } from './fhir-schemas.js';
 import { etagOf, parseIfMatch } from './if-match.js';
-import { requireScope, type SendError } from './require-scope.js';
-
-type RequireScope = (
-	verify: AccessTokenVerifier,
-	scopes: string | readonly string[],
-	sendError?: SendError,
-) => RequestHandler;
+import { requireScope } from './require-scope.js';
 
 /** PostgreSQL error codes this api turns into a 400 instead of a 500. */
 const FOREIGN_KEY_VIOLATION = '23503';
@@ -72,14 +66,9 @@ interface Resource<Row extends { id: string; version: number }, Body extends { i
 
 const patientReferenceId = (value: string): string => value.slice(value.indexOf('/') + 1).toLowerCase();
 
-export function registerFhirRoutes(
-	app: Express,
-	pool: pg.Pool,
-	accessTokens: AccessTokenVerifier,
-	requireScopeFn: RequireScope = requireScope,
-): void {
+export function registerFhirRoutes(app: Express, pool: pg.Pool, accessTokens: AccessTokenVerifier): void {
 	const stores = clinicalStores(createDatabase(pool));
-	const guard = (scopes: string | readonly string[]) => requireScopeFn(accessTokens, scopes, sendOutcome);
+	const guard = (scopes: string | readonly string[]) => requireScope(accessTokens, scopes, sendOutcome);
 	const read = guard(READ_SCOPES);
 	const write = guard(WRITE_SCOPE);
 
