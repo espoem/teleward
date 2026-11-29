@@ -71,10 +71,15 @@ pnpm nx run api:migrate
 
 ```sh
 pnpm nx run api:build
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm --filter ./apps/api start
+pnpm identity:bootstrap   # the api needs COGNITO_ISSUER and COGNITO_CLIENT_ID from .env.local
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 ```
 
-`start` loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+The command loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+
+### Rate limit
+
+The `/fhir` routes allow 300 requests per client per minute (`/health` is not limited). Over the limit the api answers 429 `application/problem+json` with `RateLimit` headers. Set `API_RATE_LIMIT_PER_MINUTE` to change the limit. `API_TRUST_PROXY` is the number of proxy hops whose `X-Forwarded-For` is trusted; leave it unset locally so a client cannot spoof its address, and set it to `1` behind the ALB. The counters are in memory and per api task; the WAF and ALB add the edge limit at deploy (ticket 17).
 
 ### Integration tests on Docker
 
@@ -96,7 +101,11 @@ podman compose stop
 podman compose down -v
 ```
 
-## 5. floci probe
+## 5. Identity (Cognito on floci)
+
+With the stack up, `pnpm identity:bootstrap` creates the local Cognito pool, groups, app client and seeded users and writes `.env.local`. `docs/runbooks/identity.md` covers the seeded users, running the web app and api, and the e2e suite.
+
+## 6. floci probe
 
 floci emulates the AWS services the stack uses. The probe starts nothing by itself; run floci first:
 

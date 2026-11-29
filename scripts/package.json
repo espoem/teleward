@@ -1,0 +1,32 @@
+{
+	"name": "@teleward/scripts",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@aws-sdk/client-cognito-identity-provider": "3.1179.0",
+		"@aws-sdk/client-lambda": "3.1179.0",
+		"fflate": "0.8.3",
+		"otpauth": "9.6.0",
+		"zod": "4.6.7"
+	},
+	"nx": {
+		"name": "scripts",
+		"targets": {
+			"typecheck": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "tsc --noEmit",
+					"cwd": "scripts"
+				}
+			},
+			"lint": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "oxlint --deny-warnings .",
+					"cwd": "scripts"
+				}
+			}
+		}
+	}
+}

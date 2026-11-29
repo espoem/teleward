@@ -1,0 +1,57 @@
+import * as z from 'zod/mini';
+
+const nonEmpty = z.string().check(z.minLength(1));
+
+/** Settings written by `pnpm identity:bootstrap` into the git-ignored `.env.local`. */
+const Env = z.object({
+	AWS_ENDPOINT_URL: z.url(),
+	AWS_DEFAULT_REGION: nonEmpty,
+	COGNITO_USER_POOL_ID: nonEmpty,
+	COGNITO_CLIENT_ID: nonEmpty,
+	COGNITO_TEST_CLIENT_ID: nonEmpty,
+	VITE_COGNITO_AUTHORIZATION_ENDPOINT: z.url(),
+	VITE_COGNITO_TOKEN_ENDPOINT: z.url(),
+	E2E_DOCTOR_EMAIL: z.email(),
+	E2E_DOCTOR_PASSWORD: nonEmpty,
+	E2E_DOCTOR_TOTP_SECRET: nonEmpty,
+	E2E_NURSE_EMAIL: z.email(),
+	E2E_NURSE_PASSWORD: nonEmpty,
+	E2E_NURSE_TOTP_SECRET: nonEmpty,
+	E2E_PATIENT_EMAIL: z.email(),
+	E2E_PATIENT_PASSWORD: nonEmpty,
+});
+
+type Role = 'doctor' | 'nurse' | 'patient';
+
+export interface Account {
+	role: Role;
+	email: string;
+	password: string;
+	/** Base32 TOTP secret; only clinicians are enrolled. */
+	totpSecret: string | undefined;
+}
+
+export function loadEnv() {
+	try {
+		process.loadEnvFile(new URL('../../../.env.local', import.meta.url));
+	} catch {
+		// The variables may come from the process environment instead (CI exports none; local runs use the file).
+	}
+	const env = z.parse(Env, process.env);
+	const accounts: Account[] = [
+		{
+			role: 'doctor',
+			email: env.E2E_DOCTOR_EMAIL,
+			password: env.E2E_DOCTOR_PASSWORD,
+			totpSecret: env.E2E_DOCTOR_TOTP_SECRET,
+		},
+		{
+			role: 'nurse',
+			email: env.E2E_NURSE_EMAIL,
+			password: env.E2E_NURSE_PASSWORD,
+			totpSecret: env.E2E_NURSE_TOTP_SECRET,
+		},
+		{ role: 'patient', email: env.E2E_PATIENT_EMAIL, password: env.E2E_PATIENT_PASSWORD, totpSecret: undefined },
+	];
+	return { env, accounts };
+}
