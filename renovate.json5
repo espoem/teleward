@@ -1,23 +1,37 @@
 {
+	// Repository configuration only. Global options (repositories, onboarding, requireConfig, secrets)
+	// are set as RENOVATE_* variables in .github/workflows/renovate.yml.
 	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
 	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
-	onboarding: false,
-	requireConfig: 'optional',
-	dependencyDashboard: true,
-	major: { enabled: true },
-	// Newest majors ship as separate PRs; minors and patches are grouped.
+	// Managers (npm with pnpm, mise, github-actions, dockerfile, docker-compose) use their default file patterns.
+	// Newest majors ship as separate PRs (the default); minors and patches are grouped, weekly.
 	packageRules: [
 		{
 			matchUpdateTypes: ['minor', 'patch'],
 			groupName: 'dependencies (non-major)',
+			schedule: ['before 6am on monday'],
+		},
+		// One PR per tool that is pinned in more than one place.
+		{
+			matchDepNames: ['pnpm'],
+			groupName: 'pnpm',
+		},
+		{
+			matchDepNames: ['trivy', 'aqua:aquasecurity/trivy', 'aquasecurity/trivy'],
+			groupName: 'trivy',
 		},
 	],
-	// Managers: npm (pnpm), mise, github-actions, dockerfile, docker-compose.
-	npm: { managerFilePatterns: ['/(^|/)package\\.json$/', '/(^|/)pnpm-workspace\\.yaml$/', '/(^|/)\\.npmrc$/'] },
-	mise: { managerFilePatterns: ['/(^|/)mise\\.toml$/', '/(^|/)mise\\.lock$/'] },
-	'github-actions': { managerFilePatterns: ['/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/'] },
-	dockerfile: { managerFilePatterns: ['/(^|/)deploy/[^/]+\\.Dockerfile$/', '/(^|/)Dockerfile$/'] },
-	'docker-compose': { managerFilePatterns: ['/(^|/)compose\\.ya?ml$/'] },
+	customManagers: [
+		{
+			// The trivy-action `version:` input mirrors the trivy pin in mise.toml.
+			customType: 'regex',
+			managerFilePatterns: ['/^\\.github/workflows/security\\.yml$/'],
+			matchStrings: ['version: v(?<currentValue>\\d+\\.\\d+\\.\\d+)'],
+			depNameTemplate: 'aquasecurity/trivy',
+			datasourceTemplate: 'github-releases',
+			extractVersionTemplate: '^v(?<version>.+)$',
+		},
+	],
 	hostRules: [
 		{
 			matchHost: 'npm.pkg.github.com',

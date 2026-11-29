@@ -5,28 +5,21 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Renovate acts with RENOVATE_TOKEN, so the workflow token needs no scopes.
+permissions: {}
 
 jobs:
   renovate:
     name: Renovate
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-      pull-requests: write
-      issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prepare Renovate secrets
-        env:
-          RENOVATE_GITHUB_PACKAGES_TOKEN: ${{ secrets.RENOVATE_GITHUB_PACKAGES_TOKEN }}
-        run: |
-          printf 'RENOVATE_SECRETS=%s\n' "$(jq -c -n --arg t "$RENOVATE_GITHUB_PACKAGES_TOKEN" '{GITHUB_PACKAGES_TOKEN: $t}')" >> "$GITHUB_ENV"
       - uses: renovatebot/github-action@1376d90bcd3a4d4e7393ae762eea56ac684aee38 # v48.0.0
+        env:
+          # Global (administrator) options live here; renovate.json5 holds only repository options.
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: 'false'
+          RENOVATE_REQUIRE_CONFIG: required
+          RENOVATE_SECRETS: ${{ format('{{"GITHUB_PACKAGES_TOKEN":"{0}"}}', secrets.RENOVATE_GITHUB_PACKAGES_TOKEN) }}
         with:
-          configurationFile: renovate.json5
           token: ${{ secrets.RENOVATE_TOKEN }}
