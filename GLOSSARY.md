@@ -45,3 +45,14 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 ## Directory
 
 - **Provider**: a registered healthcare practitioner or medical organization indexed for public search and care coordination.
+
+## Clinical records and FHIR (ticket 12)
+
+- **Encounter**: a clinical visit or consultation between a Patient and a clinician, with a status, a class, a period, and an optional reason.
+- **Observation**: a measurement or assertion about a Patient, such as a vital sign, recorded during or outside an Encounter.
+- **FHIR resource**: a standards-based JSON object (Patient, Encounter, Observation, ...) exchanged through the FHIR R4 REST API.
+- **Bundle**: a FHIR container holding a collection of resources; search results are returned as a `searchset` Bundle.
+- **OperationOutcome**: the FHIR resource used to report errors from the FHIR API.
+- **CapabilityStatement**: the FHIR resource published at `/fhir/metadata` that describes what the server supports.
+- **ETag / If-Match**: HTTP headers carrying a resource version so concurrent updates are detected (412 on mismatch).
+- **Relay connection**: a GraphQL pagination shape (edges, nodes, pageInfo, cursors) used by the dashboard lists.

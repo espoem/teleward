@@ -146,3 +146,13 @@ mise exec -- hk check --all
 ```
 
 CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
+
+## 9. FHIR validation
+
+Validate the committed sample resources with the pinned HL7 validator:
+
+```sh
+bash scripts/fhir-validate.sh
+```
+
+The script downloads `validator_cli.jar` (7.0.8) to the user cache on first run, verifies its SHA-256, and validates every file under `apps/api/test/fixtures/fhir/`. Exit 0 means conformance.
