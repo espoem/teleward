@@ -1,0 +1,452 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "2f4a9e7a-98ad-48d6-add7-611c14201dd1",
+	"prevIds": ["2da72b6a-5981-4cb5-880c-c036005f0876"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "clinical_patients", "id"],
+			"writes": ["s|colprop|public.clinical_patients.id.default"],
+			"reads": ["n|tbl|public.clinical_patients", "n|sch|public", "n|col|public.clinical_patients.id"],
+			"sqlHash": "d5946430a71cab88"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "clinical_encounters", "id"],
+			"writes": ["s|colprop|public.clinical_encounters.id.default"],
+			"reads": ["n|tbl|public.clinical_encounters", "n|sch|public", "n|col|public.clinical_encounters.id"],
+			"sqlHash": "fbe49862beea6958"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "clinical_observations", "id"],
+			"writes": ["s|colprop|public.clinical_observations.id.default"],
+			"reads": ["n|tbl|public.clinical_observations", "n|sch|public", "n|col|public.clinical_observations.id"],
+			"sqlHash": "a3c767fa8a344b42"
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "clinical_encounters", "clinical_encounters_patient_idx"],
+			"writes": [
+				"s|idx|public.clinical_encounters_patient_idx",
+				"n|idx|public.clinical_encounters_patient_idx",
+				"e|idx|public.clinical_encounters_patient_idx",
+				"n|rel|public.clinical_encounters_patient_idx"
+			],
+			"reads": [
+				"n|tbl|public.clinical_encounters",
+				"n|sch|public",
+				"n|col|public.clinical_encounters.patient_id",
+				"n|col|public.clinical_encounters.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "clinical_observations", "clinical_observations_patient_idx"],
+			"writes": [
+				"s|idx|public.clinical_observations_patient_idx",
+				"n|idx|public.clinical_observations_patient_idx",
+				"e|idx|public.clinical_observations_patient_idx",
+				"n|rel|public.clinical_observations_patient_idx"
+			],
+			"reads": [
+				"n|tbl|public.clinical_observations",
+				"n|sch|public",
+				"n|col|public.clinical_observations.patient_id",
+				"n|col|public.clinical_observations.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "clinical_observations", "clinical_observations_encounter_idx"],
+			"writes": [
+				"s|idx|public.clinical_observations_encounter_idx",
+				"n|idx|public.clinical_observations_encounter_idx",
+				"e|idx|public.clinical_observations_encounter_idx",
+				"n|rel|public.clinical_observations_encounter_idx"
+			],
+			"reads": ["n|tbl|public.clinical_observations", "n|sch|public", "n|col|public.clinical_observations.encounter_id"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "clinical_encounters"],
+			"writes": [
+				"s|fk|public.clinical_encounters.clinical_encounters_patient_id_clinical_patients_id_fkey",
+				"n|fk|public.clinical_encounters.clinical_encounters_patient_id_clinical_patients_id_fkey",
+				"e|fk|public.clinical_encounters.clinical_encounters_patient_id_clinical_patients_id_fkey",
+				"n|con|public.clinical_encounters.clinical_encounters_patient_id_clinical_patients_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.clinical_encounters",
+				"n|sch|public",
+				"n|tbl|public.clinical_patients",
+				"n|sch|public",
+				"n|col|public.clinical_encounters.patient_id",
+				"n|col|public.clinical_patients.id",
+				"e|uniqueness|public.clinical_patients.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "clinical_observations"],
+			"writes": [
+				"s|fk|public.clinical_observations.clinical_observations_patient_id_clinical_patients_id_fkey",
+				"n|fk|public.clinical_observations.clinical_observations_patient_id_clinical_patients_id_fkey",
+				"e|fk|public.clinical_observations.clinical_observations_patient_id_clinical_patients_id_fkey",
+				"n|con|public.clinical_observations.clinical_observations_patient_id_clinical_patients_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.clinical_observations",
+				"n|sch|public",
+				"n|tbl|public.clinical_patients",
+				"n|sch|public",
+				"n|col|public.clinical_observations.patient_id",
+				"n|col|public.clinical_patients.id",
+				"e|uniqueness|public.clinical_patients.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "clinical_observations"],
+			"writes": [
+				"s|fk|public.clinical_observations.clinical_observations_encounter_id_clinical_encounters_id_fkey",
+				"n|fk|public.clinical_observations.clinical_observations_encounter_id_clinical_encounters_id_fkey",
+				"e|fk|public.clinical_observations.clinical_observations_encounter_id_clinical_encounters_id_fkey",
+				"n|con|public.clinical_observations.clinical_observations_encounter_id_clinical_encounters_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.clinical_observations",
+				"n|sch|public",
+				"n|tbl|public.clinical_encounters",
+				"n|sch|public",
+				"n|col|public.clinical_observations.encounter_id",
+				"n|col|public.clinical_encounters.id",
+				"e|uniqueness|public.clinical_encounters.id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_encounters"],
+			"writes": [
+				"s|ck|public.clinical_encounters.clinical_encounters_status_value_set",
+				"n|ck|public.clinical_encounters.clinical_encounters_status_value_set",
+				"e|ck|public.clinical_encounters.clinical_encounters_status_value_set",
+				"n|con|public.clinical_encounters.clinical_encounters_status_value_set"
+			],
+			"reads": ["n|tbl|public.clinical_encounters", "n|sch|public", "n|col|public.clinical_encounters.status"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_encounters"],
+			"writes": [
+				"s|ck|public.clinical_encounters.clinical_encounters_class_value_set",
+				"n|ck|public.clinical_encounters.clinical_encounters_class_value_set",
+				"e|ck|public.clinical_encounters.clinical_encounters_class_value_set",
+				"n|con|public.clinical_encounters.clinical_encounters_class_value_set"
+			],
+			"reads": ["n|tbl|public.clinical_encounters", "n|sch|public", "n|col|public.clinical_encounters.class_code"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_encounters"],
+			"writes": [
+				"s|ck|public.clinical_encounters.clinical_encounters_reason_length",
+				"n|ck|public.clinical_encounters.clinical_encounters_reason_length",
+				"e|ck|public.clinical_encounters.clinical_encounters_reason_length",
+				"n|con|public.clinical_encounters.clinical_encounters_reason_length"
+			],
+			"reads": ["n|tbl|public.clinical_encounters", "n|sch|public", "n|col|public.clinical_encounters.reason"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_observations"],
+			"writes": [
+				"s|ck|public.clinical_observations.clinical_observations_status_value_set",
+				"n|ck|public.clinical_observations.clinical_observations_status_value_set",
+				"e|ck|public.clinical_observations.clinical_observations_status_value_set",
+				"n|con|public.clinical_observations.clinical_observations_status_value_set"
+			],
+			"reads": ["n|tbl|public.clinical_observations", "n|sch|public", "n|col|public.clinical_observations.status"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_observations"],
+			"writes": [
+				"s|ck|public.clinical_observations.clinical_observations_code_length",
+				"n|ck|public.clinical_observations.clinical_observations_code_length",
+				"e|ck|public.clinical_observations.clinical_observations_code_length",
+				"n|con|public.clinical_observations.clinical_observations_code_length"
+			],
+			"reads": ["n|tbl|public.clinical_observations", "n|sch|public", "n|col|public.clinical_observations.code"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_observations"],
+			"writes": [
+				"s|ck|public.clinical_observations.clinical_observations_value_length",
+				"n|ck|public.clinical_observations.clinical_observations_value_length",
+				"e|ck|public.clinical_observations.clinical_observations_value_length",
+				"n|con|public.clinical_observations.clinical_observations_value_length"
+			],
+			"reads": ["n|tbl|public.clinical_observations", "n|sch|public", "n|col|public.clinical_observations.value"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_observations"],
+			"writes": [
+				"s|ck|public.clinical_observations.clinical_observations_unit_length",
+				"n|ck|public.clinical_observations.clinical_observations_unit_length",
+				"e|ck|public.clinical_observations.clinical_observations_unit_length",
+				"n|con|public.clinical_observations.clinical_observations_unit_length"
+			],
+			"reads": ["n|tbl|public.clinical_observations", "n|sch|public", "n|col|public.clinical_observations.unit"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "clinical_patients"],
+			"writes": [
+				"s|ck|public.clinical_patients.clinical_patients_name_length",
+				"n|ck|public.clinical_patients.clinical_patients_name_length",
+				"e|ck|public.clinical_patients.clinical_patients_name_length",
+				"n|con|public.clinical_patients.clinical_patients_name_length"
+			],
+			"reads": ["n|tbl|public.clinical_patients", "n|sch|public", "n|col|public.clinical_patients.name"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_patient_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "patient_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_patient_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "patient_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_encounter_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "encounter_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_patient_id_clinical_patients_id_fkey",
+				"nameExplicit": false,
+				"columns": ["patient_id"],
+				"schemaTo": "public",
+				"tableTo": "clinical_patients",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_patient_id_clinical_patients_id_fkey",
+				"nameExplicit": false,
+				"columns": ["patient_id"],
+				"schemaTo": "public",
+				"tableTo": "clinical_patients",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_encounter_id_clinical_encounters_id_fkey",
+				"nameExplicit": false,
+				"columns": ["encounter_id"],
+				"schemaTo": "public",
+				"tableTo": "clinical_encounters",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_status_value_set",
+				"value": "status IN ('planned', 'arrived', 'triaged', 'in-progress', 'onleave', 'finished', 'cancelled', 'entered-in-error', 'unknown')",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_class_value_set",
+				"value": "class_code IN ('AMB', 'EMER', 'FLD', 'HH', 'IMP', 'ACUTE', 'NONAC', 'OBSENC', 'PRENC', 'SS', 'VR')",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_reason_length",
+				"value": "\"reason\" IS NULL OR char_length(\"reason\") BETWEEN 1 AND 500",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_status_value_set",
+				"value": "status IN ('registered', 'preliminary', 'final', 'amended', 'corrected', 'cancelled', 'entered-in-error', 'unknown')",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_code_length",
+				"value": "char_length(\"code\") BETWEEN 1 AND 200",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_value_length",
+				"value": "char_length(\"value\") BETWEEN 1 AND 500",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_observations",
+				"name": "clinical_observations_unit_length",
+				"value": "\"unit\" IS NULL OR char_length(\"unit\") BETWEEN 1 AND 50",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_patients",
+				"name": "clinical_patients_name_length",
+				"value": "char_length(\"name\") BETWEEN 1 AND 200",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"clinical_patients\",\"id\"]",
+			"set": {
+				"default": "uuidv7()"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"clinical_encounters\",\"id\"]",
+			"set": {
+				"default": "uuidv7()"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"clinical_observations\",\"id\"]",
+			"set": {
+				"default": "uuidv7()"
+			}
+		}
+	]
+}

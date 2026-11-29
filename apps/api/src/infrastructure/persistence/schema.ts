@@ -1,4 +1,45 @@
-import { date, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+// FHIR R4 value sets for the clinical tables. The api validates the same values at its boundary; the CHECK
+// constraints keep a row that bypasses the api honest too.
+export const ENCOUNTER_STATUSES = [
+	'planned',
+	'arrived',
+	'triaged',
+	'in-progress',
+	'onleave',
+	'finished',
+	'cancelled',
+	'entered-in-error',
+	'unknown',
+] as const;
+export const ENCOUNTER_CLASS_CODES = [
+	'AMB',
+	'EMER',
+	'FLD',
+	'HH',
+	'IMP',
+	'ACUTE',
+	'NONAC',
+	'OBSENC',
+	'PRENC',
+	'SS',
+	'VR',
+] as const;
+export const OBSERVATION_STATUSES = [
+	'registered',
+	'preliminary',
+	'final',
+	'amended',
+	'corrected',
+	'cancelled',
+	'entered-in-error',
+	'unknown',
+] as const;
+
+const inList = (column: string, values: readonly string[]) =>
+	sql.raw(`${column} IN (${values.map((value) => `'${value}'`).join(', ')})`);
 
 export const userRole = pgEnum('user_role', ['doctor', 'nurse', 'patient']);
 
@@ -21,43 +62,85 @@ export const appointments = pgTable('scheduling_appointments', {
 });
 
 // 3. Clinical bounded context: clinical patients (entity for mapper round-trip)
-export const clinicalPatients = pgTable('clinical_patients', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	name: text('name').notNull(),
-	birthDate: date('birth_date', { mode: 'string' }).notNull(),
-	version: integer('version').notNull().default(1),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+// Ids come from uuidv7() (PostgreSQL 18), so ordering by id is ordering by creation time and keyset paging needs
+// no second column.
+export const clinicalPatients = pgTable(
+	'clinical_patients',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		name: text('name').notNull(),
+		birthDate: date('birth_date', { mode: 'string' }).notNull(),
+		version: integer('version').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [check('clinical_patients_name_length', sql`char_length(${table.name}) BETWEEN 1 AND 200`)],
+);
 
 // Clinical bounded context: encounters (consultations/visits)
-export const clinicalEncounters = pgTable('clinical_encounters', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	patientId: uuid('patient_id').notNull(),
-	status: text('status').notNull().default('planned'),
-	classCode: text('class_code').notNull().default('AMB'),
-	startedAt: timestamp('started_at', { withTimezone: true }),
-	endedAt: timestamp('ended_at', { withTimezone: true }),
-	reason: text('reason'),
-	version: integer('version').notNull().default(1),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const clinicalEncounters = pgTable(
+	'clinical_encounters',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		patientId: uuid('patient_id')
+			.notNull()
+			.references(() => clinicalPatients.id),
+		status: text('status').notNull().default('planned'),
+		classCode: text('class_code').notNull().default('AMB'),
+		startedAt: timestamp('started_at', { withTimezone: true }),
+		endedAt: timestamp('ended_at', { withTimezone: true }),
+		reason: text('reason'),
+		version: integer('version').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('clinical_encounters_patient_idx').on(table.patientId, table.id),
+		check('clinical_encounters_status_value_set', inList('status', ENCOUNTER_STATUSES)),
+		check('clinical_encounters_class_value_set', inList('class_code', ENCOUNTER_CLASS_CODES)),
+		check(
+			'clinical_encounters_reason_length',
+			sql`${table.reason} IS NULL OR char_length(${table.reason}) BETWEEN 1 AND 500`,
+		),
+	],
+);
 
 // Clinical bounded context: observations (vital signs and manual measurements)
-export const clinicalObservations = pgTable('clinical_observations', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	patientId: uuid('patient_id').notNull(),
-	encounterId: uuid('encounter_id'),
-	code: text('code').notNull(),
-	value: text('value').notNull(),
-	unit: text('unit'),
-	status: text('status').notNull().default('final'),
-	effectiveAt: timestamp('effective_at', { withTimezone: true }).defaultNow().notNull(),
-	version: integer('version').notNull().default(1),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const clinicalObservations = pgTable(
+	'clinical_observations',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		patientId: uuid('patient_id')
+			.notNull()
+			.references(() => clinicalPatients.id),
+		encounterId: uuid('encounter_id').references(() => clinicalEncounters.id),
+		code: text('code').notNull(),
+		value: text('value').notNull(),
+		unit: text('unit'),
+		status: text('status').notNull().default('final'),
+		effectiveAt: timestamp('effective_at', { withTimezone: true }).defaultNow().notNull(),
+		version: integer('version').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('clinical_observations_patient_idx').on(table.patientId, table.id),
+		index('clinical_observations_encounter_idx').on(table.encounterId),
+		check('clinical_observations_status_value_set', inList('status', OBSERVATION_STATUSES)),
+		check('clinical_observations_code_length', sql`char_length(${table.code}) BETWEEN 1 AND 200`),
+		check('clinical_observations_value_length', sql`char_length(${table.value}) BETWEEN 1 AND 500`),
+		check(
+			'clinical_observations_unit_length',
+			sql`${table.unit} IS NULL OR char_length(${table.unit}) BETWEEN 1 AND 50`,
+		),
+	],
+);
 
 // 4. Monitoring bounded context: minimal table to prove migrations
 export const monitoringBeds = pgTable('monitoring_beds', {
