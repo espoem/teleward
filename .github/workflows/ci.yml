@@ -185,6 +185,9 @@ jobs:
         run: pnpm -C apps/web-e2e exec playwright install --with-deps chromium
       # Builds the api, then Playwright starts the api and the web dev server itself.
       - name: Run e2e
+        env:
+          # The Directory SEO seam seeds the read model, so the api migrates the local database first.
+          AUTO_MIGRATE: "true"
         run: pnpm nx run web-e2e:e2e
       # Traces are off in CI and test-results holds none: no token-bearing file leaves the runner.
       - name: Upload Playwright report

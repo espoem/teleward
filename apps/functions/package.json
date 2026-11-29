@@ -64,7 +64,10 @@
 				"options": {
 					"command": "vitest run --config vitest.integration.config.mts",
 					"cwd": "apps/functions"
-				}
+				},
+				"dependsOn": [
+					"^build"
+				]
 			}
 		}
 	}

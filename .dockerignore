@@ -14,3 +14,7 @@ docs
 tests
 **/*.spec.ts
 **/*.test.ts
+**/test-results
+**/playwright-report
+**/out-tsc
+**/build
