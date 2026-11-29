@@ -43,7 +43,7 @@ jobs:
         # `pnpm install` runs the root package's lifecycle scripts, which a pull request controls, so pull requests
         # from forks get no token at all (GitHub withholds secrets from them too).
         env:
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }}
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets, so an environment would break them; the token is gated to same-repo events and scoped to this install step
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: pnpm install --frozen-lockfile
       - name: Cache Nx
@@ -60,7 +60,20 @@ jobs:
         run: hk check --all
       - name: Commit messages follow Conventional Commits
         if: github.event_name == 'pull_request'
-        run: pnpm exec commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # A bash regex anchors the whole value; grep would accept a 40-hex line followed by a newline and more text.
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::base SHA must be 40 lowercase hex characters"
+            exit 1
+          fi
+          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::head SHA must be 40 lowercase hex characters"
+            exit 1
+          fi
+          pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA"
 
   integration:
     name: integration tests (Docker)
@@ -82,7 +95,7 @@ jobs:
           restore-keys: pnpm-${{ runner.os }}-
       - name: Install dependencies
         env:
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }}
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets, so an environment would break them; the token is gated to same-repo events and scoped to this install step
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: pnpm install --frozen-lockfile
       - name: Cache Nx
@@ -138,8 +151,8 @@ jobs:
     timeout-minutes: 40
     # Least privilege: read the repository and the @espoem packages the install step fetches.
     permissions:
-      contents: read
-      packages: read
+      contents: read # checkout the repository
+      packages: read # fetch @espoem packages during install
     env:
       DO_NOT_TRACK: "1"
       DISABLE_TELEMETRY: "1"
@@ -159,7 +172,7 @@ jobs:
           restore-keys: pnpm-${{ runner.os }}-
       - name: Install dependencies
         env:
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }}
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets, so an environment would break them; the token is gated to same-repo events and scoped to this install step
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: pnpm install --frozen-lockfile
       - name: Start local stack
@@ -184,3 +197,21 @@ jobs:
       - name: Local stack logs
         if: failure()
         run: docker compose logs
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: zizmor (online audits)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --min-severity low --persona regular .github/workflows

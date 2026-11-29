@@ -121,3 +121,14 @@ podman rm -f floci $(podman ps -aq --filter name=floci-aws)
 Ports bind to loopback only, so nobody on your network can reach the emulator. floci starts sibling containers (Lambda, RDS) through the mounted socket. `/run/podman/podman.sock` is the rootful socket inside the Podman machine: run the machine rootful (`podman machine stop && podman machine set --rootful && podman machine start`). On a rootless machine, mount the user socket instead (`podman machine ssh 'echo $XDG_RUNTIME_DIR'`, then `<that>/podman/podman.sock`). With Docker use `/var/run/docker.sock`. The probe refuses to run unless `AWS_ENDPOINT_URL` is exactly `http://localhost:<port>` or `http://127.0.0.1:<port>`, and passes that endpoint explicitly to every call so service-specific overrides cannot redirect it to real AWS. It deletes the queue and instance it created on any exit. `--security-opt label=disable` is needed under SELinux (the Podman machine) and has no effect elsewhere. Unset `AWS_PROFILE` if your shell sets one, or the CLI looks for that profile.
 
 **floci trust boundary.** floci runs as root with the container engine socket mounted (needed to emulate Lambda and RDS). Ports bind to loopback only, so do not run untrusted code on the machine while it is up; stop it with `podman compose stop floci` when not needed.
+
+## Quality gates
+
+GitHub Actions workflows are linted by zizmor (pinned in `mise.toml`) through the `zizmor` step in `hk.pkl`, which runs in `hk check --all` and the pre-commit hook. The step runs offline, so no GitHub token is needed to commit:
+
+```sh
+mise exec -- zizmor --offline --min-severity low --persona regular .github/workflows
+mise exec -- hk check --all
+```
+
+CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
