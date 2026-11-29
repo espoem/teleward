@@ -1,0 +1,79 @@
+name: design
+
+# Design and web-platform scans of the web app (ticket 08, docs/adr/0005-visual-world-and-design-tokens.md).
+#   impeccable: engine 0.1.31, pinned by .claude/skills/impeccable/scripts/VERSION and checksum-verified
+#     against engine-checksums.txt before it runs. Findings go to code scanning as SARIF.
+#   modern-web-guidance legacy-scan: 1.0.2, pinned in package.json and pnpm-lock.yaml. The tool prints JSON, not
+#     SARIF, so it gates the job instead of uploading.
+
+on:
+  pull_request:
+  push:
+    branches: [main, mvp]
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+  DISABLE_TELEMETRY: "1"
+
+jobs:
+  impeccable:
+    name: impeccable detect (SARIF)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # uploads the SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Exit 2 means findings; the SARIF is written either way. The final step fails the job after the upload.
+      - name: Detect design anti-patterns
+        id: detect
+        continue-on-error: true
+        run: .claude/skills/impeccable/scripts/impeccable detect --sarif apps/web/app > impeccable.sarif
+      # Fork pull requests get a read-only token, so the upload would fail; the detect step still gates them.
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('impeccable.sarif') != '' }}
+        with:
+          sarif_file: impeccable.sarif
+          category: impeccable
+      - name: Fail on findings
+        if: steps.detect.outcome == 'failure'
+        run: |
+          echo "impeccable detect reported findings or failed; see the code scanning alerts or run it locally." >&2
+          exit 1
+
+  legacy-scan:
+    name: Modern Web Guidance legacy scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read # GITHUB_TOKEN reads @espoem packages during the install
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        # The token reaches only this step, and not at all for fork pull requests (see ci.yml).
+        env:
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Scan for legacy web platform patterns
+        run: |
+          pnpm exec modern-web-guidance legacy-scan apps/web/app --json | tee legacy-scan.json
+          jq -e '.totalFindings == 0' legacy-scan.json > /dev/null
