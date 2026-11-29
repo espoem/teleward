@@ -27,6 +27,12 @@ local linters = new Mapping<String, Step> {
 	["taplo"] = (Builtins.taplo_format) { exclude = vendored }
 	["yamlfmt"] = (Builtins.yamlfmt) { exclude = vendored }
 	["hadolint"] = (Builtins.hadolint) { exclude = vendored }
+	// The builtin runs online; override it so local commits never need a GitHub token.
+	// Fixes are deliberately manual: zizmor's --fix is experimental and may rewrite workflows.
+	["zizmor"] = (Builtins.zizmor) {
+		check = "zizmor --offline --min-severity low --persona regular --no-progress {{ files }}"
+		fix = null
+	}
 }
 
 hooks {
