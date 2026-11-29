@@ -25,7 +25,8 @@
 					"cwd": "apps/web-e2e"
 				},
 				"dependsOn": [
-					"api:build"
+					"api:build",
+					"media-protocol:build"
 				],
 				"cache": false
 			},
