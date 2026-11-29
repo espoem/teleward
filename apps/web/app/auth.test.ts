@@ -24,6 +24,7 @@ describe('sign-in claims', () => {
 		['a leading space', [' doctor']],
 		['a trailing newline', ['doctor\n']],
 		['a NUL inside', ['doc\u0000tor']],
+		['a C0 control', ['doctor\u0001']],
 		['a C1 control', ['\u0085doctor']],
 		['a DEL', ['doctor\u007f']],
 		['an empty string', ['']],

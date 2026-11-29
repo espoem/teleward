@@ -154,12 +154,16 @@ describe('design tokens', () => {
 		expect(new Set(layers).size).toBe(layers.length);
 	});
 
-	it('is documented under its real names: every colour in the DESIGN.md frontmatter is a --color-* token', () => {
+	it('is documented under its real names: the DESIGN.md frontmatter colours and the --color-* tokens are the same set', () => {
 		const design = readFileSync(join(import.meta.dirname, '../../../../DESIGN.md'), 'utf8');
 		const colours = /\ncolors:\n([\s\S]*?)\ntypography:/.exec(design)?.[1] ?? '';
 		const names = [...colours.matchAll(/^ {2}([\w-]+):/gm)].map((match) => match[1]!);
 		expect(names.length).toBeGreaterThan(30);
 		expect(names.filter((name) => !declared.has(`--color-${name}`))).toEqual([]);
+		const tokens = [...declared.keys()]
+			.filter((key) => key.startsWith('--color-'))
+			.map((key) => key.slice('--color-'.length));
+		expect(tokens.filter((name) => !names.includes(name))).toEqual([]);
 	});
 
 	it('sets tabular numerals on the figure faces it declares (the Alerts count)', () => {

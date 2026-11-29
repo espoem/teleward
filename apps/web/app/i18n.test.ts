@@ -12,6 +12,10 @@ describe('detectLocale', () => {
 		[['cs\n'], 'en'],
 		[['c s'], 'en'],
 		[['\u0000cs'], 'en'],
+		[['cs\u0001'], 'en'],
+		[['\u0085cs'], 'en'],
+		[['cs\u007f'], 'en'],
+		[['   '], 'en'],
 		[[''], 'en'],
 	] as const)('%j gives %s', (languages, expected) => {
 		expect(detectLocale(languages)).toBe(expected);
