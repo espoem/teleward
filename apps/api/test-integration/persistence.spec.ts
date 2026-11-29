@@ -80,6 +80,8 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 				.values({
 					naturalKey: 'nrpzs:12345678:ABC',
 					version: 1,
+					eventId: 'evt-1',
+					eventTime: new Date('2026-01-01T00:00:00Z'),
 					contentHash: 'sha256:' + '0'.repeat(64),
 					ico: '12345678',
 					placeOfCareId: 'ABC',
