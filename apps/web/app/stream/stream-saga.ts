@@ -1,0 +1,130 @@
+import {
+	BEARER_SUBPROTOCOL_PREFIX,
+	decodeViewerMessage,
+	streamPath,
+	VIEWER_SUBPROTOCOL,
+	type ViewerMessage,
+} from '@teleward/media-protocol';
+import type { Action } from '@reduxjs/toolkit';
+import { ExponentialBackoff } from 'cockatiel';
+import { eventChannel, type EventChannel } from 'redux-saga';
+import { call, delay, put, race, take, takeEvery } from 'redux-saga/effects';
+import { getSession } from '~/auth';
+import { mediaGatewayUrl } from './media-config';
+import { createMsePlayer, type CreatePlayer, type Player, type PlayerEvent } from './mse-player';
+import { statusChanged, watchRequested, watchStopped, type StreamStatus } from './stream-slice';
+import { videoOf } from './video-registry';
+
+export interface StreamDeps {
+	gatewayUrl: () => string;
+	/** The signed-in user's access token, or undefined when nobody is signed in. */
+	accessToken: () => string | undefined;
+	createPlayer: CreatePlayer;
+	/** Reconnect delays in milliseconds: the first and the largest. */
+	backoff: { initialDelay: number; maxDelay: number };
+}
+
+export const defaultStreamDeps: StreamDeps = {
+	gatewayUrl: mediaGatewayUrl,
+	accessToken: () => getSession()?.accessToken,
+	createPlayer: createMsePlayer,
+	backoff: { initialDelay: 500, maxDelay: 10_000 },
+};
+
+type SocketEvent =
+	| { kind: 'message'; message: ViewerMessage }
+	| { kind: 'media'; bytes: Uint8Array }
+	| { kind: 'player'; event: PlayerEvent }
+	| { kind: 'closed' };
+
+/**
+ * Opens the viewer WebSocket. The access token travels as a subprotocol, not in the URL, so it never reaches a
+ * log or a history entry. The channel ends after `closed`.
+ */
+function connect(deps: StreamDeps, streamId: string, token: string, player: Player): EventChannel<SocketEvent> {
+	return eventChannel<SocketEvent>((emit) => {
+		const url = new URL(streamPath('viewer', streamId), deps.gatewayUrl());
+		const socket = new WebSocket(url, [VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`]);
+		socket.binaryType = 'arraybuffer';
+		socket.addEventListener('message', ({ data }: MessageEvent<string | ArrayBuffer>) => {
+			if (typeof data !== 'string') return emit({ kind: 'media', bytes: new Uint8Array(data) });
+			const message = decodeViewerMessage(data);
+			if (message) emit({ kind: 'message', message });
+		});
+		socket.addEventListener('close', () => emit({ kind: 'closed' }));
+		const unsubscribe = player.subscribe((event) => emit({ kind: 'player', event }));
+		return () => {
+			unsubscribe();
+			socket.close();
+		};
+	});
+}
+
+/**
+ * One connection to the gateway for one Stream. Returns whether the Stream played, so the caller knows
+ * whether the connection counts as healthy.
+ */
+function* viewSession(deps: StreamDeps, streamId: string, token: string, video: HTMLVideoElement, attempt: number) {
+	const player = deps.createPlayer(video);
+	const channel: EventChannel<SocketEvent> = yield call(connect, deps, streamId, token, player);
+	const report = (status: StreamStatus) => put(statusChanged({ streamId, status, attempt }));
+	let played = false;
+	try {
+		while (true) {
+			const event: SocketEvent = yield take(channel);
+			if (event.kind === 'closed') return played;
+			if (event.kind === 'media') player.append(event.bytes);
+			else if (event.kind === 'message' && event.message.type === 'stream') {
+				player.reset(event.message.codec);
+				yield report('buffering');
+			} else if (event.kind === 'message') yield report('offline');
+			else if (event.event === 'playing') {
+				played = true;
+				yield report('live');
+			} else if (event.event === 'waiting') yield report('buffering');
+			else yield report('offline');
+		}
+	} finally {
+		channel.close();
+		player.destroy();
+	}
+}
+
+/** Keeps one Stream playing until the saga is cancelled: connect, play, and on loss retry with backoff. */
+function* keepStreamPlaying(deps: StreamDeps, streamId: string) {
+	const retry = new ExponentialBackoff(deps.backoff);
+	let backoff = retry.next();
+	let attempt = 0;
+	yield put(statusChanged({ streamId, status: 'buffering', attempt }));
+	while (true) {
+		const token = deps.accessToken();
+		const video = videoOf(streamId);
+		if (!token || !video) {
+			yield put(statusChanged({ streamId, status: 'offline', attempt }));
+			return;
+		}
+		const played: boolean = yield call(viewSession, deps, streamId, token, video, attempt);
+		if (played) {
+			attempt = 0;
+			backoff = retry.next();
+		}
+		attempt += 1;
+		yield put(statusChanged({ streamId, status: 'reconnecting', attempt }));
+		yield delay(backoff.duration);
+		backoff = backoff.next(undefined);
+	}
+}
+
+export function createStreamSaga(deps: StreamDeps = defaultStreamDeps) {
+	function* watch(action: ReturnType<typeof watchRequested>) {
+		const { streamId } = action.payload;
+		// Stopping the watch cancels the connection, the player and any pending retry.
+		yield race({
+			playing: call(keepStreamPlaying, deps, streamId),
+			stopped: take((candidate: Action) => watchStopped.match(candidate) && candidate.payload.streamId === streamId),
+		});
+	}
+	return function* streamSaga() {
+		yield takeEvery(watchRequested.match, watch);
+	};
+}
