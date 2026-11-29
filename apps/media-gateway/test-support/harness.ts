@@ -1,0 +1,139 @@
+import { once } from 'node:events';
+import type { IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
+import { createAccessTokenVerifier } from '@teleward/identity';
+import { BEARER_SUBPROTOCOL_PREFIX, streamPath, VIEWER_SUBPROTOCOL, type StreamId } from '@teleward/media-protocol';
+import { pino } from 'pino';
+import { WebSocket, type ClientOptions } from 'ws';
+import { createGateway, type Gateway, type GatewayOptions } from '../src/gateway.js';
+
+export const ISSUER = 'http://localhost:4566/eu-north-1_test';
+export const CLIENT_ID = 'spa-client';
+export const INGEST_TOKEN = 'i'.repeat(48);
+
+export interface Harness {
+	gateway: Gateway;
+	/** `ws://127.0.0.1:<port>` */
+	url: string;
+	/** A signed access token; `claims` and `options` override the defaults of a clinician token. */
+	token(claims?: Record<string, unknown>, options?: { expires?: string; key?: CryptoKey }): Promise<string>;
+	foreignKey: CryptoKey;
+	close(): Promise<void>;
+}
+
+/** A real gateway on an ephemeral loopback port, verifying real RS256 tokens against a local key set. */
+export async function startGateway(config: Partial<GatewayOptions['config']> = {}): Promise<Harness> {
+	const { publicKey, privateKey } = await generateKeyPair('RS256');
+	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
+	const { privateKey: foreignKey } = await generateKeyPair('RS256');
+	const gateway = createGateway({
+		config: {
+			ingestToken: INGEST_TOKEN,
+			pingIntervalMs: 25_000,
+			maxViewers: 50,
+			maxViewerBufferedBytes: 8 << 20,
+			...config,
+		},
+		verifyAccessToken: createAccessTokenVerifier({
+			issuer: ISSUER,
+			clientId: CLIENT_ID,
+			getKey: createLocalJWKSet({ keys: [jwk] }),
+		}),
+		logger: pino({ level: 'silent' }),
+	});
+	gateway.server.listen(0, '127.0.0.1');
+	await once(gateway.server, 'listening');
+	const port = (gateway.server.address() as AddressInfo).port;
+	return {
+		gateway,
+		url: `ws://127.0.0.1:${port}`,
+		foreignKey,
+		token: (claims = {}, options = {}) =>
+			new SignJWT({ token_use: 'access', client_id: CLIENT_ID, scope: 'openid user/*.read', ...claims })
+				.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+				.setIssuer(ISSUER)
+				.setIssuedAt()
+				.setExpirationTime(options.expires ?? '1h')
+				.sign(options.key ?? privateKey),
+		close: () => gateway.close(),
+	};
+}
+
+export type Message = { binary: true; bytes: Buffer } | { binary: false; text: string };
+
+/** A client socket that records every message, in order. */
+export class Recorder {
+	readonly messages: Message[] = [];
+	readonly pings: number[] = [];
+	closed: { code: number; reason: string } | undefined;
+
+	constructor(readonly socket: WebSocket) {
+		socket.on('message', (data, binary) => {
+			this.messages.push(binary ? { binary, bytes: data as Buffer } : { binary, text: data.toString() });
+		});
+		socket.on('ping', () => this.pings.push(Date.now()));
+		socket.on('close', (code, reason) => {
+			this.closed = { code, reason: reason.toString() };
+		});
+	}
+
+	async waitFor(predicate: () => boolean, what: string, timeoutMs = 5000): Promise<void> {
+		const deadline = Date.now() + timeoutMs;
+		while (!predicate()) {
+			if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+	}
+
+	/** Compact trace of the messages: `text:<json>` or `bin:<length>`. */
+	get trace(): string[] {
+		return this.messages.map((message) => (message.binary ? `bin:${message.bytes.length}` : `text:${message.text}`));
+	}
+}
+
+export async function openViewer(
+	harness: Pick<Harness, 'url' | 'token'>,
+	streamId: StreamId,
+	options: ClientOptions = {},
+) {
+	const token = await harness.token();
+	const socket = new WebSocket(
+		`${harness.url}${streamPath('viewer', streamId)}`,
+		[VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`],
+		options,
+	);
+	const recorder = new Recorder(socket);
+	await once(socket, 'open');
+	return recorder;
+}
+
+export async function openProducer(harness: Pick<Harness, 'url'>, streamId: StreamId, token = INGEST_TOKEN) {
+	const socket = new WebSocket(`${harness.url}${streamPath('ingest', streamId)}`, {
+		headers: { authorization: `Bearer ${token}` },
+	});
+	const recorder = new Recorder(socket);
+	await once(socket, 'open');
+	return recorder;
+}
+
+/** The status line and body of a rejected upgrade. Rejects when the upgrade unexpectedly succeeds. */
+export async function rejectedUpgrade(
+	url: string,
+	protocols?: string[],
+	options: ClientOptions = {},
+): Promise<{ status: number; body: string; headers: IncomingMessage['headers'] }> {
+	const socket = new WebSocket(url, protocols, options);
+	socket.on('error', () => undefined);
+	return new Promise((resolve, reject) => {
+		socket.once('open', () => {
+			socket.terminate();
+			reject(new Error('the upgrade was accepted'));
+		});
+		socket.once('unexpected-response', (_request, response) => {
+			let body = '';
+			response.on('data', (chunk: Buffer) => (body += chunk.toString()));
+			response.on('end', () => resolve({ status: response.statusCode ?? 0, body, headers: response.headers }));
+		});
+	});
+}

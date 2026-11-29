@@ -1,0 +1,47 @@
+import { readFileSync } from 'node:fs';
+import { BED_RENDITION, containerRunArgs, FFMPEG_IMAGE, ffmpegArgs } from './ffmpeg.js';
+
+const dockerfile = readFileSync(new URL('../../../deploy/stream-sim.Dockerfile', import.meta.url), 'utf8');
+
+describe('FFMPEG_IMAGE', () => {
+	it('is pinned by a sha256 digest', () => {
+		expect(FFMPEG_IMAGE).toMatch(/^docker\.io\/mwader\/static-ffmpeg@sha256:[0-9a-f]{64}$/);
+	});
+
+	it('is the digest deploy/stream-sim.Dockerfile copies ffmpeg from', () => {
+		const digest = FFMPEG_IMAGE.split('@')[1];
+		expect(dockerfile).toContain(`FROM docker.io/mwader/static-ffmpeg:9.1@${digest} AS ffmpeg`);
+	});
+});
+
+describe('ffmpegArgs', () => {
+	const args = ffmpegArgs();
+	const after = (flag: string) => args[args.indexOf(flag) + 1];
+
+	it('encodes the 360p grid Rendition as baseline H.264 with a one-second GOP', () => {
+		expect(after('-i')).toBe('testsrc2=size=640x360:rate=25');
+		expect(after('-profile:v')).toBe('baseline');
+		expect(after('-level')).toBe('3.0');
+		expect(after('-g')).toBe(String(BED_RENDITION.fps * BED_RENDITION.gopSeconds));
+		expect(after('-keyint_min')).toBe(after('-g'));
+		expect(after('-sc_threshold')).toBe('0');
+	});
+
+	it('writes one fragment per keyframe, with the init segment first, to stdout', () => {
+		expect(after('-movflags')).toBe('frag_keyframe+empty_moov+default_base_moof');
+		expect(args.at(-1)).toBe('pipe:1');
+	});
+
+	it('runs in real time, so late joiners see a live Stream rather than a burst', () => {
+		expect(args).toContain('-re');
+	});
+});
+
+describe('containerRunArgs', () => {
+	it('runs the pinned image with no network, no capabilities and a read-only root', () => {
+		const args = containerRunArgs('teleward-stream-sim-bed-1-abc');
+		expect(args.slice(0, 5)).toEqual(['run', '--rm', '-i', '--name', 'teleward-stream-sim-bed-1-abc']);
+		expect(args).toEqual(expect.arrayContaining(['--network', 'none', '--cap-drop', 'all', '--read-only']));
+		expect(args[args.indexOf(FFMPEG_IMAGE) + 1]).toBe('-hide_banner');
+	});
+});
