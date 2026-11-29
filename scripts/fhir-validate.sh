@@ -10,9 +10,13 @@ JAR="${CACHE_DIR}/validator_cli-${VERSION}.jar"
 
 mkdir -p "${CACHE_DIR}"
 if [[ ! -f "${JAR}" ]]; then
-	curl -fsSL "${URL}" -o "${JAR}.tmp"
-	echo "${SHA256}  ${JAR}.tmp" | sha256sum -c -
-	mv "${JAR}.tmp" "${JAR}"
+	# A unique temp file per run, renamed into place only after the checksum passed: two cold-cache runs
+	# (parallel CI jobs sharing a cache volume) never write or move the same file, and the rename is atomic.
+	TMP="$(mktemp "${CACHE_DIR}/validator.XXXXXX")"
+	trap 'rm -f "${TMP}"' EXIT
+	curl -fsSL "${URL}" -o "${TMP}"
+	echo "${SHA256}  ${TMP}" | sha256sum -c -
+	mv "${TMP}" "${JAR}"
 fi
 echo "${SHA256}  ${JAR}" | sha256sum -c -
 
