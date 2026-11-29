@@ -146,3 +146,12 @@ mise exec -- hk check --all
 ```
 
 CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
+
+## 17. Public directory
+
+The directory consumer Lambda validates `provider.upserted` events with Ajv2020 and upserts `directory_providers`. Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`.
+
+```sh
+mise exec -- pnpm nx run functions:test
+mise exec -- pnpm nx run functions:build
+```
