@@ -47,7 +47,8 @@ for (const account of accounts) {
 				await expect(menu).toHaveCount(0);
 				await expect(page.getByRole('heading', { level: 1, name: 'No access to the monitoring area' })).toBeVisible();
 			} else {
-				await expect(menu.getByRole('link')).toHaveText([/^Stations/, /^Alerts/, /^Patients/, /^Schedule/]);
+				await expect(menu.getByRole('listitem')).toHaveText([/^Stations/, /^Alerts/, /^Patients/, /^Schedule/]);
+				await expect(menu.getByRole('link')).toHaveCount(1);
 				await expect(page.getByRole('heading', { level: 1, name: 'Stations' })).toBeVisible();
 			}
 

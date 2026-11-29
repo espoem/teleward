@@ -121,6 +121,7 @@
 	--text-lg: 1.125rem;
 	--text-xl: 1.5rem;
 	--text-vital: 1.5rem;
+	--leading-none: 1;
 	--leading-tight: 1.15;
 	--leading-body: 1.4;
 	--tracking-label: 0.06em;

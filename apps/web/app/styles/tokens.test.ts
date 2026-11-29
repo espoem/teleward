@@ -73,6 +73,7 @@ const pairs: Pair[] = [
 	['--color-on-selection', '--color-selection', TEXT, 'selected text'],
 	['--color-action', '--color-surface', UI, 'primary button boundary on panels'],
 	['--color-action', '--color-ground', UI, 'primary button boundary on the page'],
+	['--color-rail-ink', '--color-rail', UI, 'Alerts count badge border on the rail'],
 	['--color-line-strong', '--color-surface', UI, 'control and tile boundary on panels'],
 	['--color-line-strong', '--color-ground', UI, 'control boundary on the page'],
 	['--color-focus', '--color-surface', UI, 'focus ring on panels'],
@@ -83,6 +84,9 @@ const pairs: Pair[] = [
 		[`--color-severity-${name}-ink`, '--color-surface', TEXT, `${name} text on panels`],
 		[`--color-severity-${name}-ink`, '--color-ground', TEXT, `${name} text on the page`],
 		[`--color-severity-${name}-ink`, `--color-severity-${name}-tint`, TEXT, `${name} text on its tint`],
+		// The badge fill alone can fail 3:1 (the warning amber is 2.17:1 on white), so badges carry a border in the ink token.
+		[`--color-severity-${name}-ink`, '--color-surface', UI, `${name} badge border on panels`],
+		[`--color-severity-${name}-ink`, '--color-ground', UI, `${name} badge border on the page`],
 		['--color-ink', `--color-severity-${name}-tint`, TEXT, `body text on the ${name} tint`],
 		['--color-ink-2', `--color-severity-${name}-tint`, TEXT, `secondary text on the ${name} tint`],
 	]),
@@ -148,5 +152,18 @@ describe('design tokens', () => {
 		expect(layers.every(Number.isInteger)).toBe(true);
 		expect(layers).toEqual(layers.toSorted((a, b) => a - b));
 		expect(new Set(layers).size).toBe(layers.length);
+	});
+
+	it('is documented under its real names: every colour in the DESIGN.md frontmatter is a --color-* token', () => {
+		const design = readFileSync(join(import.meta.dirname, '../../../../DESIGN.md'), 'utf8');
+		const colours = /\ncolors:\n([\s\S]*?)\ntypography:/.exec(design)?.[1] ?? '';
+		const names = [...colours.matchAll(/^ {2}([\w-]+):/gm)].map((match) => match[1]!);
+		expect(names.length).toBeGreaterThan(30);
+		expect(names.filter((name) => !declared.has(`--color-${name}`))).toEqual([]);
+	});
+
+	it('sets tabular numerals on the figure faces it declares (the Alerts count)', () => {
+		const shell = readFileSync(join(import.meta.dirname, 'shell.css'), 'utf8');
+		expect(shell).toMatch(/var\(--font-figure\)[\s\S]{0,80}font-variant-numeric: tabular-nums/);
 	});
 });

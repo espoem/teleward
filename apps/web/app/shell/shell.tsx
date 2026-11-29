@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router';
-import { LOCALES, useLocale } from '~/i18n';
+import { LOCALES, useLocale, type Messages } from '~/i18n';
 import type { Role } from '~/auth';
 import { isClinician, menuFor } from './menu';
 
@@ -14,12 +14,17 @@ export interface ShellProps {
 
 const ROLE_LABEL = { doctor: 'roleDoctor', nurse: 'roleNurse', patient: 'rolePatient' } as const;
 
+/** The role line text. Any value outside the three known roles reads "unknown role", never "undefined". */
+function roleLine(t: Messages, role: string): string {
+	return t.role(Object.hasOwn(ROLE_LABEL, role) ? t[ROLE_LABEL[role as Role]] : t.roleUnknown);
+}
+
 function Identity({ role, email, onSignOut }: Pick<ShellProps, 'role' | 'email' | 'onSignOut'>) {
 	const { t } = useLocale();
 	return (
 		<>
 			{email ? <p className="rail-user">{email}</p> : <p className="rail-user">{t.userUnknown}</p>}
-			<p className="rail-role">{t.role(t[ROLE_LABEL[role]])}</p>
+			<p className="rail-role">{roleLine(t, role)}</p>
 			<button type="button" className="btn" onClick={onSignOut}>
 				{t.signOut}
 			</button>
@@ -50,7 +55,7 @@ function NoAccess({ role, email, onSignOut }: Pick<ShellProps, 'role' | 'email' 
 		<main className="notice">
 			<h1>{t.noAccessTitle}</h1>
 			<p>{t.noAccessBody}</p>
-			<p className="notice-meta">{t.role(t[ROLE_LABEL[role]])}</p>
+			<p className="notice-meta">{roleLine(t, role)}</p>
 			{email ? <p className="notice-meta">{email}</p> : null}
 			<LanguageSwitch />
 			<button type="button" className="btn btn-primary" onClick={onSignOut}>
@@ -80,10 +85,10 @@ export function Shell({ role, email, alertCount, onSignOut, children }: ShellPro
 										{t[item.label]}
 									</NavLink>
 								) : (
-									<a role="link" aria-disabled="true" className="nav-item" title={t.navUnavailable}>
+									<button type="button" aria-disabled="true" className="nav-item nav-item-unavailable">
 										<span>
 											{t[item.label]}
-											<span className="sr-only"> {t.navUnavailable}</span>
+											<span className="nav-note">{t.navUnavailable}</span>
 										</span>
 										{item.id === 'alerts' && alertCount > 0 ? (
 											<>
@@ -93,7 +98,7 @@ export function Shell({ role, email, alertCount, onSignOut, children }: ShellPro
 												<span className="sr-only">{t.alertCount(alertCount)}</span>
 											</>
 										) : null}
-									</a>
+									</button>
 								)}
 							</li>
 						))}

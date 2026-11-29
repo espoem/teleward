@@ -2,12 +2,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { createRoutesStub } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '~/i18n';
-import { signOut } from '~/auth';
+import { getSession, signOut } from '~/auth';
+import { completeSignInWith, resetSession } from '~/test-support/sign-in';
 import { Shell, type ShellProps } from './shell';
 import { StationsPage } from './stations-page';
 
 afterEach(() => {
 	cleanup();
+	resetSession();
 	vi.unstubAllGlobals();
 	document.documentElement.lang = '';
 });
@@ -30,13 +32,8 @@ function renderShell(props: Partial<ShellProps> & Pick<ShellProps, 'role'>) {
 
 const menuLabels = () =>
 	within(screen.getByRole('navigation', { name: 'Main' }))
-		.getAllByRole('link')
-		.map((link) =>
-			link.textContent
-				?.replace(/\s*\(not available yet\)/, '')
-				.replace(/\d+$/, '')
-				.trim(),
-		);
+		.getAllByRole('listitem')
+		.map((item) => (item.textContent ?? '').replace('not available yet', '').trim());
 
 describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 	it('shows Stations, Alerts, Patients and Schedule in order, the user and the role', async () => {
@@ -52,24 +49,32 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 		const nav = within(await screen.findByRole('navigation', { name: 'Main' }));
 		expect(nav.getByRole('link', { name: 'Stations' }).getAttribute('aria-current')).toBe('page');
 		for (const name of [/Alerts/, /Patients/, /Schedule/]) {
-			expect(nav.getByRole('link', { name }).getAttribute('aria-disabled')).toBe('true');
+			// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
+			const entry = nav.getByRole('button', { name });
+			expect(entry.getAttribute('aria-disabled')).toBe('true');
+			expect(entry.tabIndex).toBe(0);
+			expect(entry.getAttribute('href')).toBeNull();
+			expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
 		}
+		expect(nav.getAllByRole('link')).toHaveLength(1);
 	});
 });
 
 describe('the Alerts count', () => {
 	it('shows the number to everyone, with a text equivalent', async () => {
 		renderShell({ role: 'nurse', alertCount: 2 });
-		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', {
+		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
 			name: /Alerts/,
 		});
 		expect(alerts.textContent).toContain('2');
+		// The badge carries a triangle drawn by CSS plus the number and a text equivalent: not colour alone.
+		expect(alerts.querySelector('.count')?.getAttribute('aria-hidden')).toBe('true');
 		expect(within(alerts).getByText('2 active alerts')).toBeTruthy();
 	});
 
 	it('shows nothing at zero', async () => {
 		renderShell({ role: 'nurse', alertCount: 0 });
-		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', {
+		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
 			name: /Alerts/,
 		});
 		expect(alerts.querySelector('.count')).toBeNull();
@@ -86,6 +91,17 @@ describe.each(['patient', 'owner', '', 'Doctor', 'doctor '])('the shell for the 
 	});
 });
 
+describe('the role line for roles the app does not know', () => {
+	it.each(['owner', '', 'Doctor', 'doctor ', 'constructor', '__proto__'])(
+		'says "unknown role" for %j, never "undefined"',
+		async (role) => {
+			renderShell({ role: role as ShellProps['role'] });
+			expect(await screen.findByText('Role: unknown role')).toBeTruthy();
+			expect(document.body.textContent).not.toContain('undefined');
+		},
+	);
+});
+
 describe('the patient notice', () => {
 	it('keeps the role line, because sign-in e2e reads it', async () => {
 		renderShell({ role: 'patient' });
@@ -94,11 +110,14 @@ describe('the patient notice', () => {
 });
 
 describe('sign-out', () => {
-	it('goes through auth.ts: leaves for the Cognito logout endpoint with the client and the return address', async () => {
+	it('clears the in-memory session and leaves for the Cognito logout endpoint with the client and return address', async () => {
+		await completeSignInWith({ 'cognito:groups': ['doctor'], email: 'doctor@teleward.local' });
+		expect(getSession()?.role).toBe('doctor');
 		const assign = vi.fn<(url: URL) => void>();
 		vi.stubGlobal('location', { origin: 'http://localhost:5173', assign });
 		renderShell({ role: 'doctor', onSignOut: signOut });
 		fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+		expect(getSession()).toBeUndefined();
 		expect(assign).toHaveBeenCalledOnce();
 		const target = new URL(String(assign.mock.calls[0]![0]));
 		expect(target.origin + target.pathname).toBe('http://localhost:4566/logout');
