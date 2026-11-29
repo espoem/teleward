@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - infra/*
   - scripts
 
 # pnpm 12 runs no dependency build scripts unless listed here.
