@@ -6,5 +6,11 @@ export default defineConfig({
 	envDir: '../..',
 	plugins: [reactRouter()],
 	resolve: { tsconfigPaths: true },
-	server: { port: 5173, strictPort: true },
+	// The browser calls the api on its own origin (no CORS); in production the load balancer routes /graphql to the
+	// api, and the dev server does the same here (docs/adr/0007).
+	server: {
+		port: 5173,
+		strictPort: true,
+		proxy: { '/graphql': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000' },
+	},
 });

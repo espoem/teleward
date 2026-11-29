@@ -54,5 +54,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Bundle**: a FHIR container holding a collection of resources; search results are returned as a `searchset` Bundle.
 - **OperationOutcome**: the FHIR resource used to report errors from the FHIR API.
 - **CapabilityStatement**: the FHIR resource published at `/fhir/metadata` that describes what the server supports.
-- **ETag / If-Match**: HTTP headers carrying a resource version so concurrent updates are detected (412 on mismatch).
+- **ETag / If-Match**: HTTP headers carrying a resource version so concurrent updates are detected (428 without `If-Match`, 412 on mismatch).
+- **Compartment**: the records a token may see: all of them (`user/*.read`) or only those of its own Patient (`patient/*.read`).
+- **Persisted operation**: a GraphQL document the api knows by its sha256 hash; production runs nothing else.
 - **Relay connection**: a GraphQL pagination shape (edges, nodes, pageInfo, cursors) used by the dashboard lists.

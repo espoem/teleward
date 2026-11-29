@@ -156,3 +156,16 @@ bash scripts/fhir-validate.sh
 ```
 
 The script downloads `validator_cli.jar` (7.0.8) to the user cache on first run, verifies its SHA-256, and validates every file under `apps/api/test/fixtures/fhir/`. Exit 0 means conformance.
+
+After editing a GraphQL document under `apps/web/app/graphql/`, regenerate the manifest the api serves in production mode and check it is current:
+
+```sh
+pnpm graphql:persist
+node scripts/persisted-operations.ts --check
+```
+
+The api runs the SQL migrations on start when `AUTO_MIGRATE=true` (the e2e target sets it). Run the end-to-end suite, including the Patients page, with the stack up and `pnpm identity:bootstrap` done:
+
+```sh
+pnpm nx run web-e2e:e2e
+```
