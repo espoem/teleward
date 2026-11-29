@@ -58,6 +58,7 @@ const en = {
 	tileNoteLive: 'Live, 360p.',
 	tileNoteReconnecting: 'The connection was lost. Reconnecting.',
 	tileNoteOffline: 'No camera signal for this Bed.',
+	tileVideoFallback: 'This browser cannot play the live video. The state of the Stream is written below.',
 } as const;
 
 export type Messages = {
@@ -115,6 +116,7 @@ const cs: Messages = {
 	tileNoteLive: 'Živě, 360p.',
 	tileNoteReconnecting: 'Spojení bylo přerušeno. Obnovuji.',
 	tileNoteOffline: 'Pro toto lůžko není signál kamery.',
+	tileVideoFallback: 'Tento prohlížeč neumí přehrát živé video. Stav záznamu je napsán níže.',
 };
 
 export const messages: Record<Locale, Messages> = { en, cs };

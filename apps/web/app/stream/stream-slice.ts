@@ -12,14 +12,17 @@ export interface StreamState {
 	attempt: number;
 }
 
-const initial: StreamState = { status: 'buffering', attempt: 0 };
+const newStream = (): StreamState => ({ status: 'buffering', attempt: 0 });
+/** What a tile shows for a Stream nobody watches yet. Frozen, and never stored in state. */
+const UNWATCHED: StreamState = Object.freeze(newStream());
 
 const slice = createSlice({
 	name: 'streams',
 	initialState: {} as Record<string, StreamState>,
 	reducers: {
 		watchRequested(state, action: PayloadAction<{ streamId: string }>) {
-			state[action.payload.streamId] = initial;
+			// A second request for a Stream that is already watched must not reset it to buffering.
+			state[action.payload.streamId] ??= newStream();
 		},
 		watchStopped(state, action: PayloadAction<{ streamId: string }>) {
 			delete state[action.payload.streamId];
@@ -36,4 +39,4 @@ export const { watchRequested, watchStopped, statusChanged } = slice.actions;
 export const streamsReducer = slice.reducer;
 
 export const selectStream = (state: { streams: Record<string, StreamState> }, streamId: string): StreamState =>
-	state.streams[streamId] ?? initial;
+	state.streams[streamId] ?? UNWATCHED;

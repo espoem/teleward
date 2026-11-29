@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { encodeViewerMessage, type AvcCodec } from '@teleward/media-protocol';
 import { WebSocketServer, type WebSocket as ServerSocket } from 'ws';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '~/store';
 import type { Player, PlayerEvent } from './mse-player';
 import type { StreamDeps } from './stream-saga';
@@ -26,6 +26,7 @@ class FakePlayer implements Player {
 		this.resets.push(codec);
 	}
 	append(bytes: Uint8Array) {
+		if (appendFails) throw new DOMException('The SourceBuffer has been removed.', 'InvalidStateError');
 		this.appended.push(bytes.length);
 	}
 	subscribe(listener: (event: PlayerEvent) => void) {
@@ -45,6 +46,7 @@ let requests: IncomingMessage[];
 let sockets: ServerSocket[];
 let players: FakePlayer[];
 let token: string | undefined;
+let appendFails = false;
 let app: ReturnType<typeof createAppStore>;
 
 const deps = (): StreamDeps => ({
@@ -73,6 +75,7 @@ beforeEach(async () => {
 	sockets = [];
 	players = [];
 	token = TOKEN;
+	appendFails = false;
 	server = new WebSocketServer({
 		host: '127.0.0.1',
 		port: 0,
@@ -207,6 +210,40 @@ describe('the stream saga', () => {
 		expect(players.at(-1)!.destroyed).toBe(false);
 		sockets.at(-1)!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
 		await until(() => players.at(-1)!.resets.length === 1, 'the stream on the live connection');
+	});
+
+	it('survives a player that throws on append: the session ends, the player is destroyed, and it reconnects', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		appendFails = true;
+		await watch();
+		sockets[0]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		sockets[0]!.send(Buffer.alloc(40));
+		await until(() => sockets.length >= 2, 'a reconnect after the failed append');
+		expect(players[0]!.destroyed).toBe(true);
+		expect(logged).toHaveBeenCalled();
+		appendFails = false;
+		sockets[1]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		sockets[1]!.send(Buffer.alloc(40));
+		await until(() => players[1]!.appended.length === 1, 'media on the new connection');
+		players[1]!.fire('playing');
+		await until(() => status().status === 'live', 'live after the recovery');
+		logged.mockRestore();
+	});
+
+	it('starts one watcher per Stream: a second request while one runs opens no second socket or player', async () => {
+		await watch();
+		sockets[0]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players[0]!.resets.length === 1, 'the stream message');
+		players[0]!.fire('playing');
+		await until(() => status().status === 'live', 'live');
+		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(sockets).toHaveLength(1);
+		expect(players).toHaveLength(1);
+		// The duplicate request does not knock a live Stream back to buffering.
+		expect(status().status).toBe('live');
+		app.store.dispatch(watchStopped({ streamId: 'bed-1' }));
+		await until(() => players[0]!.destroyed, 'the one player to be destroyed');
 	});
 
 	it('shows offline and opens no connection when nobody is signed in', async () => {

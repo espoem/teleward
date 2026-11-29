@@ -103,7 +103,14 @@ function* keepStreamPlaying(deps: StreamDeps, streamId: string) {
 			yield put(statusChanged({ streamId, status: 'offline', attempt }));
 			return;
 		}
-		const played: boolean = yield call(viewSession, deps, streamId, token, video, attempt);
+		// A failure inside one session (a rejected append, a player that cannot be created) ends that session only.
+		// The loop below still backs off and reconnects. Cancelling the watch is not an exception and passes through.
+		let played = false;
+		try {
+			played = yield call(viewSession, deps, streamId, token, video, attempt);
+		} catch (error) {
+			console.error('The Stream session failed; reconnecting.', error);
+		}
 		if (played) {
 			attempt = 0;
 			backoff = retry.next();
@@ -116,13 +123,21 @@ function* keepStreamPlaying(deps: StreamDeps, streamId: string) {
 }
 
 export function createStreamSaga(deps: StreamDeps = defaultStreamDeps) {
+	// One watcher per Stream: a second request while one runs would open a second socket and player on one element.
+	const watching = new Set<string>();
 	function* watch(action: ReturnType<typeof watchRequested>) {
 		const { streamId } = action.payload;
-		// Stopping the watch cancels the connection, the player and any pending retry.
-		yield race({
-			playing: call(keepStreamPlaying, deps, streamId),
-			stopped: take((candidate: Action) => watchStopped.match(candidate) && candidate.payload.streamId === streamId),
-		});
+		if (watching.has(streamId)) return;
+		watching.add(streamId);
+		try {
+			// Stopping the watch cancels the connection, the player and any pending retry.
+			yield race({
+				playing: call(keepStreamPlaying, deps, streamId),
+				stopped: take((candidate: Action) => watchStopped.match(candidate) && candidate.payload.streamId === streamId),
+			});
+		} finally {
+			watching.delete(streamId);
+		}
 	}
 	return function* streamSaga() {
 		yield takeEvery(watchRequested.match, watch);

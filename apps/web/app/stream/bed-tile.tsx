@@ -46,8 +46,13 @@ export function BedTile({ streamId, number }: BedTileProps) {
 				<h3>{bed}</h3>
 				<TileStateMark state={status} />
 			</header>
-			<video ref={video} className="tile-video" muted playsInline autoPlay aria-label={t.tileVideoLabel(bed)} />
-			<p className="tile-note">{t[NOTES[status]]}</p>
+			<video ref={video} className="tile-video" muted playsInline autoPlay aria-label={t.tileVideoLabel(bed)}>
+				{t.tileVideoFallback}
+			</video>
+			{/* A polite live region: a screen reader hears each change of state without being interrupted. */}
+			<p className="tile-note" aria-live="polite" aria-atomic="true">
+				{t[NOTES[status]]}
+			</p>
 		</article>
 	);
 }

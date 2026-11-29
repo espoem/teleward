@@ -62,6 +62,18 @@ describe('the Bed tile', () => {
 		expect(video.hasAttribute('playsinline')).toBe(true);
 	});
 
+	it('announces each change of state in a polite live region and has a text fallback inside the video', () => {
+		const { app, container } = renderTile();
+		const region = screen.getByText('No camera signal for this Bed.');
+		expect(region.getAttribute('aria-live')).toBe('polite');
+		act(() => {
+			app.store.dispatch(statusChanged({ streamId: 'bed-1', status: 'live', attempt: 0 }));
+		});
+		// The same element changes its text, so assistive technology hears the change.
+		expect(region.textContent).toBe('Live, 360p.');
+		expect(container.querySelector('video')?.textContent).toContain('This browser cannot play the live video.');
+	});
+
 	it('speaks Czech', () => {
 		const { app } = renderTile('cs');
 		act(() => {
