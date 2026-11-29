@@ -149,9 +149,27 @@ CI runs the same linter online in the dedicated `zizmor` job in `.github/workflo
 
 ## 17. Public directory
 
-The directory consumer Lambda validates `provider.upserted` events with Ajv2020 and upserts `directory_providers`. Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`.
+The directory consumer Lambda validates `provider.upserted` events and upserts `directory_providers` ([ADR 0008](../adr/0008-public-directory-and-contract-consumer.md)). Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`. Tests that need PostgreSQL use Testcontainers; point it at Podman first:
 
 ```sh
-mise exec -- pnpm nx run functions:test
-mise exec -- pnpm nx run functions:build
+export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+export TESTCONTAINERS_RYUK_DISABLED=true
+mise exec -- pnpm nx run functions:test          # validation tables, no database
+mise exec -- pnpm nx run functions:integration   # ordering, redelivery and poison records on PostgreSQL 18.7
+mise exec -- pnpm nx run api:integration         # migrations (including over legacy rows) and the /directory seam
+mise exec -- pnpm nx run cdk:test                # synthesises the SQS, DLQ and Lambda wiring; deploys nothing
 ```
+
+The end-to-end run includes the Directory SEO seam (`apps/web-e2e/tests/directory-seo.spec.ts`). It seeds rows into the database the api uses, so give it one that is yours (the stack from section 3 on `localhost:5432`, or any PostgreSQL 18) and let the api migrate it:
+
+```sh
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward AUTO_MIGRATE=true pnpm nx run web-e2e:e2e
+```
+
+Image build: the GitHub Packages token enters only as a BuildKit secret (never `ARG` or `ENV`):
+
+```sh
+podman build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN -t teleward-api:local .
+```
+
+Contracts swap pending: the consumer uses the vendored `packages/proxyloom-contracts` until `contracts-v0.1.0` is published; follow the swap steps in ADR 0008.
