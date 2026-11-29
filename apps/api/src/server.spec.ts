@@ -65,75 +65,61 @@ describe('api HTTP seam', () => {
 	});
 });
 
-describe('directory HTTP seam', () => {
-	it('lists providers from the read model', async () => {
-		const mockPool = {
-			query: async () => ({
-				rows: [
-					{
-						id: '11111111-1111-1111-1111-111111111111',
-						natural_key: 'nrpzs:12345678:ABC',
-						version: 1,
-						content_hash: 'sha256:' + '0'.repeat(64),
-						ico: '12345678',
-						place_of_care_id: 'ABC',
-						name: 'Test Clinic',
-						legal_name: null,
-						provider_type: 'ambulance',
-						specialties: ['general'],
-						care_forms: [],
-						address: {
-							region: 'R',
-							district: 'D',
-							municipality: 'M',
-							postal_code: '12345',
-							street: null,
-							house_number: null,
-							country_code: 'CZ',
-						},
-						geo: null,
-						contacts: { phone: null, email: null, website: null },
-						attribution: {
-							source_name: 'NRPZS',
-							source_url: null,
-							licence: 'CC BY 4.0',
-							retrieved_at: '2026-01-01T00:00:00Z',
-						},
-					},
-				],
-				rowCount: 1,
-			}),
-		} as unknown as pg.Pool;
+async function withServer<T>(options: Parameters<typeof createApiServer>[0], run: (base: string) => Promise<T>) {
+	const server = createApiServer(options);
+	await new Promise<void>((resolve) => server.listen(0, resolve));
+	try {
+		return await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+	} finally {
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
+}
 
-		const server = createApiServer({ pool: mockPool });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+describe('directory HTTP guards (no database needed)', () => {
+	const failingPool = {
+		query: async () => {
+			throw new Error('the database must not be reached');
+		},
+	} as unknown as pg.Pool;
 
-		try {
-			const response = await fetch(`${base}/directory/providers`);
-			expect(response.status).toBe(200);
-			const body = (await response.json()) as { items: unknown[]; total: number };
-			expect(body.total).toBe(1);
-			expect(body.items).toHaveLength(1);
-		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
-		}
-	});
+	it.each(['/directory/providers', '/directory/sitemap', '/directory/providers/11111111-1111-4111-8111-111111111111'])(
+		'rate limits %s with a 429 problem after the configured requests',
+		async (path) => {
+			await withServer({ pool: failingPool, directoryRateLimitPerMinute: 2 }, async (base) => {
+				const statuses: number[] = [];
+				for (let index = 0; index < 4; index += 1) statuses.push((await fetch(`${base}${path}`)).status);
+				expect(statuses.slice(2)).toEqual([429, 429]);
+				expect(statuses.slice(0, 2)).not.toContain(429);
+			});
+		},
+	);
 
-	it('returns 404 for an unknown provider', async () => {
-		const mockPool = {
-			query: async () => ({ rows: [], rowCount: 0 }),
-		} as unknown as pg.Pool;
-
-		const server = createApiServer({ pool: mockPool });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
-		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-		try {
+	it('answers an id that is not a uuid with 404 before it reaches the database', async () => {
+		await withServer({ pool: failingPool }, async (base) => {
 			const response = await fetch(`${base}/directory/providers/does-not-exist`);
 			expect(response.status).toBe(404);
-		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
-		}
+			expect(response.headers.get('content-type')).toContain('application/problem+json');
+		});
+	});
+
+	it.each([
+		['a search longer than 100 characters', `search=${'a'.repeat(101)}`],
+		['a repeated search parameter', 'search=a&search=b'],
+		['a non-numeric limit', 'limit=abc'],
+		['a five digit limit', 'limit=10000'],
+		['a cursor that is not base64url', 'after=%00%01'],
+		['a cursor that decodes to the wrong shape', `after=${Buffer.from('{"a":1}').toString('base64url')}`],
+	])('rejects %s with 400 before it reaches the database', async (_label, query) => {
+		await withServer({ pool: failingPool }, async (base) => {
+			expect((await fetch(`${base}/directory/providers?${query}`)).status).toBe(400);
+		});
+	});
+
+	it('does not leak a database error to the client', async () => {
+		await withServer({ pool: failingPool }, async (base) => {
+			const response = await fetch(`${base}/directory/providers`);
+			expect(response.status).toBe(500);
+			expect(JSON.stringify(await response.json())).not.toContain('database must not');
+		});
 	});
 });

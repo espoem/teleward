@@ -2,13 +2,26 @@ import { loadHttpConfig } from './config.js';
 
 describe('loadHttpConfig', () => {
 	it('defaults to 300 requests a minute and no trusted proxy', () => {
-		expect(loadHttpConfig({})).toEqual({ port: 3000, rateLimitPerMinute: 300, trustProxyHops: 0 });
+		expect(loadHttpConfig({})).toEqual({
+			port: 3000,
+			rateLimitPerMinute: 300,
+			directoryRateLimitPerMinute: 600,
+			trustProxyHops: 0,
+		});
 	});
 
 	it('reads both settings from the environment', () => {
-		expect(loadHttpConfig({ PORT: '8080', API_RATE_LIMIT_PER_MINUTE: '60', API_TRUST_PROXY: '1' })).toEqual({
+		expect(
+			loadHttpConfig({
+				PORT: '8080',
+				API_RATE_LIMIT_PER_MINUTE: '60',
+				API_DIRECTORY_RATE_LIMIT_PER_MINUTE: '90',
+				API_TRUST_PROXY: '1',
+			}),
+		).toEqual({
 			port: 8080,
 			rateLimitPerMinute: 60,
+			directoryRateLimitPerMinute: 90,
 			trustProxyHops: 1,
 		});
 	});
