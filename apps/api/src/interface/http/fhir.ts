@@ -1,395 +1,326 @@
-import type { Request, RequestHandler, Response } from 'express';
-import { createDatabase } from '../../infrastructure/persistence/database.js';
-import { clinicalEncounters, clinicalObservations, clinicalPatients } from '../../infrastructure/persistence/schema.js';
-import { eq } from 'drizzle-orm';
+import { and, eq, ilike, type SQL } from 'drizzle-orm';
+import type { Express, Request, RequestHandler, Response } from 'express';
+import type pg from 'pg';
 import * as z from 'zod/mini';
+import type { AccessTokenVerifier } from '../../infrastructure/identity/access-token.js';
+import {
+	clinicalStores,
+	type ClinicalStore,
+	type Compartment,
+	type EncounterRow,
+	type ObservationRow,
+	type PatientRow,
+} from '../../infrastructure/persistence/clinical-store.js';
+import { createDatabase } from '../../infrastructure/persistence/database.js';
+import { decodeCursor, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../../infrastructure/persistence/paging.js';
+import { clinicalEncounters, clinicalObservations, clinicalPatients } from '../../infrastructure/persistence/schema.js';
+import { accessTokenOf, compartmentOf, READ_SCOPES, WRITE_SCOPE } from './compartment.js';
+import { fhirErrorHandler, fhirNotFound, sendFhir, sendOutcome } from './fhir-outcome.js';
+import {
+	encounterToFhir,
+	encounterValues,
+	observationToFhir,
+	observationValues,
+	patientToFhir,
+	patientValues,
+} from './fhir-mappers.js';
+import {
+	EncounterBody,
+	EncounterSearch,
+	issuePaths,
+	ObservationBody,
+	ObservationSearch,
+	PatientBody,
+	PatientSearch,
+	ResourceId,
+} from './fhir-schemas.js';
+import { etagOf, parseIfMatch } from './if-match.js';
+import { requireScope, type SendError } from './require-scope.js';
 
-const CreatePatient = z.object({
-	resourceType: z.literal('Patient'),
-	name: z.optional(z.array(z.object({ text: z.optional(z.string()) }))),
-	birthDate: z.optional(z.string()),
-});
+type RequireScope = (
+	verify: AccessTokenVerifier,
+	scopes: string | readonly string[],
+	sendError?: SendError,
+) => RequestHandler;
 
-const CreateEncounter = z.object({
-	resourceType: z.literal('Encounter'),
-	status: z.optional(z.string()),
-	class: z.optional(z.object({ code: z.optional(z.string()) })),
-	subject: z.optional(z.object({ reference: z.optional(z.string()) })),
-	period: z.optional(z.object({ start: z.optional(z.string()), end: z.optional(z.string()) })),
-	reasonCode: z.optional(z.array(z.object({ text: z.optional(z.string()) }))),
-});
+/** PostgreSQL error codes this api turns into a 400 instead of a 500. */
+const FOREIGN_KEY_VIOLATION = '23503';
+const DATA_EXCEPTION_CLASS = '22';
 
-const CreateObservation = z.object({
-	resourceType: z.literal('Observation'),
-	status: z.optional(z.string()),
-	code: z.optional(z.object({ text: z.optional(z.string()) })),
-	subject: z.optional(z.object({ reference: z.optional(z.string()) })),
-	encounter: z.optional(z.object({ reference: z.optional(z.string()) })),
-	effectiveDateTime: z.optional(z.string()),
-	valueString: z.optional(z.string()),
-	valueQuantity: z.optional(z.object({ value: z.optional(z.number()), unit: z.optional(z.string()) })),
-});
-
-function etag(version: number): string {
-	return `"${version}"`;
+/** The PostgreSQL error inside whatever drizzle wrapped around it. */
+function pgError(error: unknown): { code?: string; constraint?: string } | undefined {
+	for (let current = error, depth = 0; typeof current === 'object' && current !== null && depth < 4; depth++) {
+		if ('code' in current && typeof current.code === 'string') return current as { code: string; constraint?: string };
+		current = 'cause' in current ? current.cause : undefined;
+	}
+	return undefined;
 }
 
-function sendFhir(res: Response, status: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
-	for (const [key, value] of Object.entries(extraHeaders)) res.set(key, value);
-	res.status(status).type('application/fhir+json').json(body);
+interface Resource<Row extends { id: string; version: number }, Body extends { id?: string | undefined }, Search> {
+	type: 'Patient' | 'Encounter' | 'Observation';
+	store: ClinicalStore<Row>;
+	body: z.ZodMiniType<Body>;
+	search: z.ZodMiniType<Search>;
+	searchParams: readonly string[];
+	toFhir(row: Row): unknown;
+	values(body: Body): Record<string, unknown>;
+	/** The WHERE conditions a validated search adds. */
+	filters(search: Search): SQL | undefined;
+	/** Extra checks a body must pass before it is stored; returns the failing element paths. */
+	check?(body: Body, compartment: Compartment): Promise<string[]>;
 }
 
-function operationOutcome(severity: 'error' | 'warning', code: string, diagnostics: string): unknown {
+const patientReferenceId = (value: string): string => value.slice(value.indexOf('/') + 1).toLowerCase();
+
+export function registerFhirRoutes(
+	app: Express,
+	pool: pg.Pool,
+	accessTokens: AccessTokenVerifier,
+	requireScopeFn: RequireScope = requireScope,
+): void {
+	const stores = clinicalStores(createDatabase(pool));
+	const guard = (scopes: string | readonly string[]) => requireScopeFn(accessTokens, scopes, sendOutcome);
+	const read = guard(READ_SCOPES);
+	const write = guard(WRITE_SCOPE);
+
+	const patients: Resource<PatientRow, z.output<typeof PatientBody>, z.output<typeof PatientSearch>> = {
+		type: 'Patient',
+		store: stores.patients,
+		body: PatientBody,
+		search: PatientSearch,
+		searchParams: ['name'],
+		toFhir: patientToFhir,
+		values: patientValues,
+		filters: (search) => (search.name ? ilike(clinicalPatients.name, `%${escapeLike(search.name)}%`) : undefined),
+	};
+	const encounters: Resource<EncounterRow, z.output<typeof EncounterBody>, z.output<typeof EncounterSearch>> = {
+		type: 'Encounter',
+		store: stores.encounters,
+		body: EncounterBody,
+		search: EncounterSearch,
+		searchParams: ['patient', 'status'],
+		toFhir: encounterToFhir,
+		values: encounterValues,
+		filters: (search) =>
+			and(
+				search.patient ? eq(clinicalEncounters.patientId, patientReferenceId(search.patient)) : undefined,
+				search.status ? eq(clinicalEncounters.status, search.status) : undefined,
+			),
+	};
+	const observations: Resource<ObservationRow, z.output<typeof ObservationBody>, z.output<typeof ObservationSearch>> = {
+		type: 'Observation',
+		store: stores.observations,
+		body: ObservationBody,
+		search: ObservationSearch,
+		searchParams: ['patient', 'code'],
+		toFhir: observationToFhir,
+		values: observationValues,
+		filters: (search) =>
+			and(
+				search.patient ? eq(clinicalObservations.patientId, patientReferenceId(search.patient)) : undefined,
+				search.code ? eq(clinicalObservations.code, search.code) : undefined,
+			),
+		// An Observation of an Encounter belongs to that Encounter's Patient.
+		async check(body) {
+			if (!body.encounter) return [];
+			const encounter = await stores.encounters.get(patientReferenceId(body.encounter.reference), { kind: 'all' });
+			return encounter && encounter.patientId !== patientReferenceId(body.subject.reference) ? ['encounter'] : [];
+		},
+	};
+
+	app.get('/fhir/metadata', read, (_req, res) => {
+		sendFhir(res, 200, capabilityStatement([patients, encounters, observations]));
+	});
+
+	registerResource(app, patients, read, write);
+	registerResource(app, encounters, read, write);
+	registerResource(app, observations, read, write);
+
+	// Unknown FHIR paths and every error (body parser, routes) answer as OperationOutcome, ahead of the generic
+	// problem handler.
+	app.use('/fhir', fhirNotFound);
+	app.use('/fhir', fhirErrorHandler);
+}
+
+/** Escapes the LIKE wildcards, so a search for `50%` finds `50%` and not everything. */
+function escapeLike(value: string): string {
+	return value.replace(/[\\%_]/g, '\\$&');
+}
+
+function capabilityStatement(resources: ReadonlyArray<Resource<any, any, any>>): unknown {
 	return {
-		resourceType: 'OperationOutcome',
-		issue: [{ severity, code, diagnostics }],
+		resourceType: 'CapabilityStatement',
+		status: 'active',
+		date: '2026-11-29',
+		kind: 'instance',
+		fhirVersion: '4.0.1',
+		format: ['application/fhir+json'],
+		rest: [
+			{
+				mode: 'server',
+				resource: resources.map((resource) => ({
+					type: resource.type,
+					versioning: 'versioned',
+					interaction: ['read', 'search-type', 'create', 'update'].map((code) => ({ code })),
+					updateCreate: false,
+					searchParam: resource.searchParams.map((name) => ({
+						name,
+						type: name === 'patient' ? 'reference' : 'string',
+					})),
+				})),
+			},
+		],
 	};
 }
 
-function patientToResource(row: typeof clinicalPatients.$inferSelect): fhir4.Patient {
-	return {
-		resourceType: 'Patient',
-		id: row.id,
-		meta: { versionId: String(row.version), lastUpdated: row.updatedAt.toISOString() },
-		name: [{ text: row.name }],
-		birthDate: row.birthDate,
-	} as fhir4.Patient;
+function registerResource<
+	Row extends { id: string; version: number },
+	Body extends { id?: string | undefined },
+	Search extends { _count?: string | undefined; _cursor?: string | undefined },
+>(app: Express, resource: Resource<Row, Body, Search>, read: RequestHandler, write: RequestHandler): void {
+	const path = `/fhir/${resource.type}`;
+
+	app.get(path, read, async (req, res) => {
+		const scope = compartmentOrForbid(res);
+		if (!scope) return;
+		const search = resource.search.safeParse(req.query);
+		const { _count: count, _cursor: token } = search.success ? search.data : {};
+		const cursor = token === undefined ? undefined : decodeCursor(token);
+		if (!search.success || (token !== undefined && cursor === undefined)) {
+			sendOutcome(res, 400, 'Invalid search parameters.', search.success ? ['_cursor'] : issuePaths(search.error));
+			return;
+		}
+		const filters = resource.filters(search.data);
+		const size = count === undefined ? DEFAULT_PAGE_SIZE : Math.min(Number(count), MAX_PAGE_SIZE);
+		const [page, total] = await Promise.all([
+			resource.store.page(filters, scope, { size, ...(cursor ? { after: cursor } : {}) }),
+			resource.store.count(filters, scope),
+		]);
+		const base = baseUrl(req);
+		sendFhir(res, 200, {
+			resourceType: 'Bundle',
+			type: 'searchset',
+			total,
+			link: [
+				{ relation: 'self', url: `${base}${req.originalUrl}` },
+				...(page.hasNextPage ? [{ relation: 'next', url: nextUrl(req, base, page.endCursor!) }] : []),
+			],
+			// A Bundle without matches carries no `entry` at all; an empty array is invalid FHIR.
+			...(page.rows.length > 0
+				? {
+						entry: page.rows.map((row) => ({
+							fullUrl: `${base}${path}/${row.id}`,
+							resource: resource.toFhir(row),
+							search: { mode: 'match' },
+						})),
+					}
+				: {}),
+		});
+	});
+
+	app.get(`${path}/:id`, read, async (req, res) => {
+		const scope = compartmentOrForbid(res);
+		if (!scope) return;
+		const id = ResourceId.safeParse(req.params['id']);
+		// Outside the compartment is "not found" too, so a patient token cannot probe for other ids.
+		const row = id.success ? await resource.store.get(id.data.toLowerCase(), scope) : undefined;
+		if (!row) {
+			sendOutcome(res, 404, `${resource.type} not found.`);
+			return;
+		}
+		sendFhir(res, 200, resource.toFhir(row), { ETag: etagOf(row.version) });
+	});
+
+	app.post(path, write, async (req, res) => {
+		const body = resource.body.safeParse(req.body);
+		if (!body.success) {
+			sendOutcome(res, 400, `Invalid ${resource.type} resource.`, issuePaths(body.error));
+			return;
+		}
+		const failed = await resource.check?.(body.data, { kind: 'all' });
+		if (failed?.length) {
+			sendOutcome(res, 400, `Invalid ${resource.type} resource.`, failed);
+			return;
+		}
+		try {
+			const row = await resource.store.insert(resource.values(body.data));
+			sendFhir(res, 201, resource.toFhir(row), { Location: `${path}/${row.id}`, ETag: etagOf(row.version) });
+		} catch (error) {
+			if (!rejectBadWrite(res, resource.type, error)) throw error;
+		}
+	});
+
+	app.put(`${path}/:id`, write, async (req, res) => {
+		const id = ResourceId.safeParse(req.params['id']);
+		if (!id.success) {
+			sendOutcome(res, 404, `${resource.type} not found.`);
+			return;
+		}
+		// A blind overwrite loses a concurrent edit, so updates must say which version they replace (RFC 6585 428).
+		const ifMatch = parseIfMatch(req.get('if-match'));
+		if (ifMatch.kind === 'missing') {
+			sendOutcome(res, 428, 'An update must send If-Match with the ETag of the version it replaces.');
+			return;
+		}
+		if (ifMatch.kind === 'invalid') {
+			sendOutcome(res, 400, 'If-Match is not * or a list of entity-tags.');
+			return;
+		}
+		const body = resource.body.safeParse(req.body);
+		if (!body.success || (body.data.id !== undefined && body.data.id.toLowerCase() !== id.data.toLowerCase())) {
+			sendOutcome(res, 400, `Invalid ${resource.type} resource.`, body.success ? ['id'] : issuePaths(body.error));
+			return;
+		}
+		const failed = await resource.check?.(body.data, { kind: 'all' });
+		if (failed?.length) {
+			sendOutcome(res, 400, `Invalid ${resource.type} resource.`, failed);
+			return;
+		}
+		try {
+			const rowId = id.data.toLowerCase();
+			const row = await resource.store.update(rowId, resource.values(body.data), ifMatch);
+			if (row) {
+				sendFhir(res, 200, resource.toFhir(row), { ETag: etagOf(row.version) });
+			} else if (await resource.store.exists(rowId)) {
+				sendOutcome(res, 412, 'If-Match does not match the current version.');
+			} else {
+				sendOutcome(res, 404, `${resource.type} not found.`);
+			}
+		} catch (error) {
+			if (!rejectBadWrite(res, resource.type, error)) throw error;
+		}
+	});
 }
 
-function encounterToResource(row: typeof clinicalEncounters.$inferSelect): fhir4.Encounter {
-	return {
-		resourceType: 'Encounter',
-		id: row.id,
-		meta: { versionId: String(row.version), lastUpdated: row.updatedAt.toISOString() },
-		status: row.status,
-		class: { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: row.classCode },
-		subject: { reference: `Patient/${row.patientId}` },
-		...(row.startedAt
-			? { period: { start: row.startedAt.toISOString(), ...(row.endedAt ? { end: row.endedAt.toISOString() } : {}) } }
-			: {}),
-		...(row.reason ? { reasonCode: [{ text: row.reason }] } : {}),
-	} as fhir4.Encounter;
+/** The compartment of the verified token, or a 403 when it has none (a patient token without a linked Patient). */
+function compartmentOrForbid(res: Response): Compartment | undefined {
+	const found = compartmentOf(accessTokenOf(res));
+	if (!found) sendOutcome(res, 403, 'The access token is not linked to a Patient.');
+	return found;
 }
 
-function observationToResource(row: typeof clinicalObservations.$inferSelect): fhir4.Observation {
-	return {
-		resourceType: 'Observation',
-		id: row.id,
-		meta: { versionId: String(row.version), lastUpdated: row.updatedAt.toISOString() },
-		status: row.status,
-		code: { text: row.code },
-		subject: { reference: `Patient/${row.patientId}` },
-		...(row.encounterId ? { encounter: { reference: `Encounter/${row.encounterId}` } } : {}),
-		effectiveDateTime: row.effectiveAt.toISOString(),
-		...(row.value !== null ? { valueString: row.value } : {}),
-		...(row.unit ? { valueQuantity: { value: Number(row.value), unit: row.unit } } : {}),
-	} as fhir4.Observation;
+/** Answers 400 for a write PostgreSQL refused because of the data, and returns whether it did. */
+function rejectBadWrite(res: Response, type: string, error: unknown): boolean {
+	const failure = pgError(error);
+	if (failure?.code === FOREIGN_KEY_VIOLATION) {
+		const element = failure.constraint?.includes('encounter_id') ? 'encounter' : 'subject';
+		sendOutcome(res, 400, 'The referenced resource does not exist.', [element]);
+		return true;
+	}
+	if (failure?.code?.startsWith(DATA_EXCEPTION_CLASS)) {
+		sendOutcome(res, 400, `Invalid ${type} resource.`);
+		return true;
+	}
+	return false;
 }
 
 function baseUrl(req: Request): string {
 	return `${req.protocol}://${req.get('host')}`;
 }
 
-export function registerFhirRoutes(
-	app: import('express').Express,
-	pool: import('pg').Pool,
-	accessTokens: import('../../infrastructure/identity/access-token.js').AccessTokenVerifier | undefined,
-	requireScopeFn: (verify: any, scope: string) => RequestHandler,
-): void {
-	const db = () => createDatabase(pool);
-	const guard = (scope: string): RequestHandler =>
-		accessTokens ? requireScopeFn(accessTokens, scope) : (_req, _res, next) => next();
-
-	// CapabilityStatement
-	app.get('/fhir/metadata', guard('user/*.read'), async (req, res) => {
-		const capability: unknown = {
-			resourceType: 'CapabilityStatement',
-			status: 'active',
-			date: new Date().toISOString().slice(0, 10),
-			kind: 'instance',
-			fhirVersion: '4.0.1',
-			format: ['application/fhir+json'],
-			rest: [
-				{
-					mode: 'server',
-					resource: [
-						{
-							type: 'Patient',
-							interaction: [{ code: 'read' }, { code: 'search-type' }, { code: 'create' }, { code: 'update' }],
-						},
-						{
-							type: 'Encounter',
-							interaction: [{ code: 'read' }, { code: 'search-type' }, { code: 'create' }, { code: 'update' }],
-						},
-						{
-							type: 'Observation',
-							interaction: [{ code: 'read' }, { code: 'search-type' }, { code: 'create' }, { code: 'update' }],
-						},
-					],
-				},
-			],
-		};
-		sendFhir(res, 200, capability);
-	});
-
-	// Patient
-	app.get('/fhir/Patient', guard('user/*.read'), async (req, res) => {
-		const rows = await db().select().from(clinicalPatients);
-		const filtered = req.query.name
-			? rows.filter((r) => r.name.toLowerCase().includes(String(req.query.name).toLowerCase()))
-			: rows;
-		const resources = filtered.map(patientToResource);
-		sendFhir(res, 200, {
-			resourceType: 'Bundle',
-			type: 'searchset',
-			total: resources.length,
-			entry: resources.map((r) => ({
-				fullUrl: `${baseUrl(req)}/fhir/Patient/${r.id}`,
-				resource: r,
-				search: { mode: 'match' },
-			})),
-		});
-	});
-
-	app.get('/fhir/Patient/:id', guard('user/*.read'), async (req, res) => {
-		const [row] = await db()
-			.select()
-			.from(clinicalPatients)
-			.where((eq as any)(clinicalPatients.id, req.params.id));
-		if (!row) {
-			sendFhir(res, 404, operationOutcome('error', 'not-found', `Patient ${req.params.id} not found.`));
-			return;
-		}
-		sendFhir(res, 200, patientToResource(row), { ETag: etag(row.version) });
-	});
-
-	app.post('/fhir/Patient', guard('user/*.read'), async (req, res) => {
-		const parsed = CreatePatient.safeParse(req.body);
-		if (!parsed.success) {
-			sendFhir(res, 400, operationOutcome('error', 'invalid', 'Invalid Patient resource.'));
-			return;
-		}
-		const name = parsed.data.name?.[0]?.text ?? 'Unknown';
-		const [row] = await db()
-			.insert(clinicalPatients)
-			.values({ name, birthDate: parsed.data.birthDate ?? '1970-01-01' })
-			.returning();
-		sendFhir(res, 201, patientToResource(row!), { Location: `/fhir/Patient/${row!.id}`, ETag: etag(row!.version) });
-	});
-
-	app.put('/fhir/Patient/:id', guard('user/*.read'), async (req, res) => {
-		const [current] = await db()
-			.select()
-			.from(clinicalPatients)
-			.where((eq as any)(clinicalPatients.id, req.params.id));
-		if (!current) {
-			sendFhir(res, 404, operationOutcome('error', 'not-found', `Patient ${req.params.id} not found.`));
-			return;
-		}
-		const ifMatch = req.get('if-match');
-		if (ifMatch && ifMatch !== etag(current.version)) {
-			sendFhir(res, 412, operationOutcome('error', 'conflict', 'If-Match does not match the current version.'));
-			return;
-		}
-		const parsed = CreatePatient.safeParse(req.body);
-		if (!parsed.success) {
-			sendFhir(res, 400, operationOutcome('error', 'invalid', 'Invalid Patient resource.'));
-			return;
-		}
-		const name = parsed.data.name?.[0]?.text ?? current.name;
-		const [row] = await db()
-			.update(clinicalPatients)
-			.set({
-				name,
-				birthDate: parsed.data.birthDate ?? current.birthDate,
-				version: current.version + 1,
-				updatedAt: new Date(),
-			})
-			.where((eq as any)(clinicalPatients.id, req.params.id))
-			.returning();
-		sendFhir(res, 200, patientToResource(row!), { ETag: etag(row!.version) });
-	});
-
-	// Encounter
-	app.get('/fhir/Encounter', guard('user/*.read'), async (req, res) => {
-		let rows = await db().select().from(clinicalEncounters);
-		if (req.query.patient) rows = rows.filter((r) => r.patientId === String(req.query.patient).replace('Patient/', ''));
-		if (req.query.status) rows = rows.filter((r) => r.status === String(req.query.status));
-		const resources = rows.map(encounterToResource);
-		sendFhir(res, 200, {
-			resourceType: 'Bundle',
-			type: 'searchset',
-			total: resources.length,
-			entry: resources.map((r) => ({
-				fullUrl: `${baseUrl(req)}/fhir/Encounter/${r.id}`,
-				resource: r,
-				search: { mode: 'match' },
-			})),
-		});
-	});
-
-	app.get('/fhir/Encounter/:id', guard('user/*.read'), async (req, res) => {
-		const [row] = await db()
-			.select()
-			.from(clinicalEncounters)
-			.where((eq as any)(clinicalEncounters.id, req.params.id));
-		if (!row) {
-			sendFhir(res, 404, operationOutcome('error', 'not-found', `Encounter ${req.params.id} not found.`));
-			return;
-		}
-		sendFhir(res, 200, encounterToResource(row), { ETag: etag(row.version) });
-	});
-
-	app.post('/fhir/Encounter', guard('user/*.read'), async (req, res) => {
-		const parsed = CreateEncounter.safeParse(req.body);
-		if (!parsed.success) {
-			sendFhir(res, 400, operationOutcome('error', 'invalid', 'Invalid Encounter resource.'));
-			return;
-		}
-		const patientId = parsed.data.subject?.reference?.replace('Patient/', '') ?? crypto.randomUUID();
-		const [row] = await db()
-			.insert(clinicalEncounters)
-			.values({
-				patientId,
-				status: parsed.data.status ?? 'planned',
-				classCode: parsed.data.class?.code ?? 'AMB',
-				startedAt: parsed.data.period?.start ? new Date(parsed.data.period.start) : null,
-				endedAt: parsed.data.period?.end ? new Date(parsed.data.period.end) : null,
-				reason: parsed.data.reasonCode?.[0]?.text ?? null,
-			})
-			.returning();
-		sendFhir(res, 201, encounterToResource(row!), { Location: `/fhir/Encounter/${row!.id}`, ETag: etag(row!.version) });
-	});
-
-	app.put('/fhir/Encounter/:id', guard('user/*.read'), async (req, res) => {
-		const [current] = await db()
-			.select()
-			.from(clinicalEncounters)
-			.where((eq as any)(clinicalEncounters.id, req.params.id));
-		if (!current) {
-			sendFhir(res, 404, operationOutcome('error', 'not-found', `Encounter ${req.params.id} not found.`));
-			return;
-		}
-		const ifMatch = req.get('if-match');
-		if (ifMatch && ifMatch !== etag(current.version)) {
-			sendFhir(res, 412, operationOutcome('error', 'conflict', 'If-Match does not match the current version.'));
-			return;
-		}
-		const parsed = CreateEncounter.safeParse(req.body);
-		if (!parsed.success) {
-			sendFhir(res, 400, operationOutcome('error', 'invalid', 'Invalid Encounter resource.'));
-			return;
-		}
-		const [row] = await db()
-			.update(clinicalEncounters)
-			.set({
-				status: parsed.data.status ?? current.status,
-				classCode: parsed.data.class?.code ?? current.classCode,
-				startedAt: parsed.data.period?.start ? new Date(parsed.data.period.start) : current.startedAt,
-				endedAt: parsed.data.period?.end ? new Date(parsed.data.period.end) : current.endedAt,
-				reason: parsed.data.reasonCode?.[0]?.text ?? current.reason,
-				version: current.version + 1,
-				updatedAt: new Date(),
-			})
-			.where((eq as any)(clinicalEncounters.id, req.params.id))
-			.returning();
-		sendFhir(res, 200, encounterToResource(row!), { ETag: etag(row!.version) });
-	});
-
-	// Observation
-	app.get('/fhir/Observation', guard('user/*.read'), async (req, res) => {
-		let rows = await db().select().from(clinicalObservations);
-		if (req.query.patient) rows = rows.filter((r) => r.patientId === String(req.query.patient).replace('Patient/', ''));
-		if (req.query.code) rows = rows.filter((r) => r.code === String(req.query.code));
-		const resources = rows.map(observationToResource);
-		sendFhir(res, 200, {
-			resourceType: 'Bundle',
-			type: 'searchset',
-			total: resources.length,
-			entry: resources.map((r) => ({
-				fullUrl: `${baseUrl(req)}/fhir/Observation/${r.id}`,
-				resource: r,
-				search: { mode: 'match' },
-			})),
-		});
-	});
-
-	app.get('/fhir/Observation/:id', guard('user/*.read'), async (req, res) => {
-		const [row] = await db()
-			.select()
-			.from(clinicalObservations)
-			.where((eq as any)(clinicalObservations.id, req.params.id));
-		if (!row) {
-			sendFhir(res, 404, operationOutcome('error', 'not-found', `Observation ${req.params.id} not found.`));
-			return;
-		}
-		sendFhir(res, 200, observationToResource(row), { ETag: etag(row.version) });
-	});
-
-	app.post('/fhir/Observation', guard('user/*.read'), async (req, res) => {
-		const parsed = CreateObservation.safeParse(req.body);
-		if (!parsed.success) {
-			sendFhir(res, 400, operationOutcome('error', 'invalid', 'Invalid Observation resource.'));
-			return;
-		}
-		const patientId = parsed.data.subject?.reference?.replace('Patient/', '') ?? crypto.randomUUID();
-		const encounterId = parsed.data.encounter?.reference?.replace('Encounter/', '');
-		const value =
-			parsed.data.valueString ??
-			(parsed.data.valueQuantity?.value !== undefined ? String(parsed.data.valueQuantity.value) : '');
-		const [row] = await db()
-			.insert(clinicalObservations)
-			.values({
-				patientId,
-				encounterId: encounterId ?? null,
-				code: parsed.data.code?.text ?? 'unknown',
-				value,
-				unit: parsed.data.valueQuantity?.unit ?? null,
-				status: parsed.data.status ?? 'final',
-				effectiveAt: parsed.data.effectiveDateTime ? new Date(parsed.data.effectiveDateTime) : new Date(),
-			})
-			.returning();
-		sendFhir(res, 201, observationToResource(row!), {
-			Location: `/fhir/Observation/${row!.id}`,
-			ETag: etag(row!.version),
-		});
-	});
-
-	app.put('/fhir/Observation/:id', guard('user/*.read'), async (req, res) => {
-		const [current] = await db()
-			.select()
-			.from(clinicalObservations)
-			.where((eq as any)(clinicalObservations.id, req.params.id));
-		if (!current) {
-			sendFhir(res, 404, operationOutcome('error', 'not-found', `Observation ${req.params.id} not found.`));
-			return;
-		}
-		const ifMatch = req.get('if-match');
-		if (ifMatch && ifMatch !== etag(current.version)) {
-			sendFhir(res, 412, operationOutcome('error', 'conflict', 'If-Match does not match the current version.'));
-			return;
-		}
-		const parsed = CreateObservation.safeParse(req.body);
-		if (!parsed.success) {
-			sendFhir(res, 400, operationOutcome('error', 'invalid', 'Invalid Observation resource.'));
-			return;
-		}
-		const value =
-			parsed.data.valueString ??
-			(parsed.data.valueQuantity?.value !== undefined ? String(parsed.data.valueQuantity.value) : current.value);
-		const [row] = await db()
-			.update(clinicalObservations)
-			.set({
-				code: parsed.data.code?.text ?? current.code,
-				value,
-				unit: parsed.data.valueQuantity?.unit ?? current.unit,
-				status: parsed.data.status ?? current.status,
-				effectiveAt: parsed.data.effectiveDateTime ? new Date(parsed.data.effectiveDateTime) : current.effectiveAt,
-				version: current.version + 1,
-				updatedAt: new Date(),
-			})
-			.where((eq as any)(clinicalObservations.id, req.params.id))
-			.returning();
-		sendFhir(res, 200, observationToResource(row!), { ETag: etag(row!.version) });
-	});
+/** The request URL with `_cursor` pointing at the next page; `_count` and the filters stay. */
+function nextUrl(req: Request, base: string, cursor: string): string {
+	const url = new URL(req.originalUrl, base);
+	url.searchParams.set('_cursor', cursor);
+	return url.toString();
 }
