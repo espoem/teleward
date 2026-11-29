@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream';
 import type { AccessTokenVerifier } from '@teleward/identity';
 import { parseStreamPath, VIEWER_SUBPROTOCOL, type StreamId } from '@teleward/media-protocol';
 import type { Logger } from 'pino';
+import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { GatewayConfig } from './config.js';
 import { isProducer, viewerTokenOf } from './credentials.js';
@@ -24,7 +25,10 @@ const CLOSE_INVALID_DATA = 1007;
 const CLOSE_POLICY_VIOLATION = 1008;
 
 export interface GatewayOptions {
-	config: Pick<GatewayConfig, 'ingestToken' | 'pingIntervalMs' | 'maxViewers' | 'maxViewerBufferedBytes'>;
+	config: Pick<
+		GatewayConfig,
+		'ingestToken' | 'pingIntervalMs' | 'maxViewers' | 'maxViewerBufferedBytes' | 'upgradesPerMinute' | 'trustProxyHops'
+	>;
 	verifyAccessToken: AccessTokenVerifier;
 	logger: Logger;
 }
@@ -40,14 +44,29 @@ const STATUS_TEXT = {
 	401: 'Unauthorized',
 	403: 'Forbidden',
 	404: 'Not Found',
+	429: 'Too Many Requests',
 	500: 'Internal Server Error',
 	503: 'Service Unavailable',
 } as const;
 
 /** Rejects an upgrade with a bare status line: no body, and never a reason taken from an error. */
 function rejectUpgrade(socket: Duplex, status: keyof typeof STATUS_TEXT): void {
-	const challenge = status === 401 ? 'WWW-Authenticate: Bearer\r\n' : '';
-	socket.end(`HTTP/1.1 ${status} ${STATUS_TEXT[status]}\r\n${challenge}Connection: close\r\nContent-Length: 0\r\n\r\n`);
+	const extra = { 401: 'WWW-Authenticate: Bearer\r\n', 429: 'Retry-After: 60\r\n' }[status as 401 | 429] ?? '';
+	socket.end(`HTTP/1.1 ${status} ${STATUS_TEXT[status]}\r\n${extra}Connection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+/**
+ * The client address an upgrade is counted against. With no trusted proxy it is the socket's peer. Behind
+ * `hops` proxies (the ALB is one) it is the entry `hops` places from the right of `X-Forwarded-For`, which the
+ * nearest trusted proxy appended; anything a client wrote further left is ignored.
+ */
+export function clientAddressOf(request: IncomingMessage, trustProxyHops: number): string {
+	const peer = request.socket.remoteAddress ?? 'unknown';
+	if (trustProxyHops === 0) return peer;
+	const header = request.headers['x-forwarded-for'];
+	const hops = (typeof header === 'string' ? header : '').split(',').map((hop) => hop.trim());
+	const address = hops.at(-trustProxyHops);
+	return hops.length >= trustProxyHops && address ? address : peer;
 }
 
 /** The request path, or undefined when the request target is not a valid URL path. */
@@ -59,9 +78,11 @@ function pathOf(request: IncomingMessage): string | undefined {
 	}
 }
 
-function answerHttp(response: ServerResponse, path: string | undefined): void {
+function answerHttp(response: ServerResponse, path: string | undefined, closing: boolean): void {
 	if (path === '/health') {
-		response.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
+		// A draining gateway fails its health check so the load balancer stops sending it new viewers.
+		const [status, body] = closing ? [503, '{"status":"closing"}'] : [200, '{"status":"ok"}'];
+		response.writeHead(status, { 'content-type': 'application/json' }).end(body);
 		return;
 	}
 	response
@@ -75,6 +96,8 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 	let viewerCount = 0;
 	let verifying = 0;
 	let closing = false;
+	// Counted before any token is verified, so a flood of bad upgrades costs a map lookup, not a signature check.
+	const upgradeLimiter = new RateLimiterMemory({ points: config.upgradesPerMinute, duration: 60 });
 
 	const viewerSockets = new WebSocketServer({
 		noServer: true,
@@ -166,6 +189,12 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 	};
 
 	const upgrade = async (request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
+		if (closing) return rejectUpgrade(socket, 503);
+		try {
+			await upgradeLimiter.consume(clientAddressOf(request, config.trustProxyHops));
+		} catch {
+			return rejectUpgrade(socket, 429);
+		}
 		const path = pathOf(request);
 		const target = path === undefined ? undefined : parseStreamPath(path);
 		if (!target) return rejectUpgrade(socket, 404);
@@ -191,11 +220,13 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 			verifying -= 1;
 		}
 		if (!scopes.has(VIEWER_SCOPE)) return rejectUpgrade(socket, 403);
-		if (socket.destroyed || closing) return;
+		if (socket.destroyed) return;
+		// The gateway began closing while the token was being verified: answer instead of leaving the client hanging.
+		if (closing) return rejectUpgrade(socket, 503);
 		viewerSockets.handleUpgrade(request, socket, head, (ws) => serveViewer(ws, target.streamId));
 	};
 
-	const server = createServer((request, response) => answerHttp(response, pathOf(request)));
+	const server = createServer((request, response) => answerHttp(response, pathOf(request), closing));
 	server.on('clientError', (_error, socket) => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'));
 	server.on('upgrade', (request, socket, head) => {
 		socket.on('error', () => undefined);

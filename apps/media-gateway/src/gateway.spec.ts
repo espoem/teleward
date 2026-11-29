@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { BEARER_SUBPROTOCOL_PREFIX, streamPath, VIEWER_SUBPROTOCOL } from '@teleward/media-protocol';
 import { WebSocket } from 'ws';
+import { clientAddressOf } from './gateway.js';
 import {
 	INGEST_TOKEN,
 	openProducer,
@@ -284,6 +285,87 @@ describe('viewer authorization fails closed', () => {
 	});
 });
 
+const flood = async (count: number, headers: Record<string, string> = {}) =>
+	Promise.all(
+		Array.from({ length: count }, async () => {
+			const rejected = await rejectedUpgrade(viewerUrl(), [VIEWER_SUBPROTOCOL, bearer('aaa.bbb.ccc')], { headers });
+			return rejected.status;
+		}),
+	);
+
+describe('upgrade flood', () => {
+	it('limits upgrades per client before any token is verified', async () => {
+		await harness.close();
+		let verified = 0;
+		harness = await startGateway({ upgradesPerMinute: 5 }, (verify) => async (token) => {
+			verified += 1;
+			return verify(token);
+		});
+		const statuses = await flood(200);
+		expect(statuses.filter((status) => status === 401)).toHaveLength(5);
+		expect(statuses.filter((status) => status === 429)).toHaveLength(195);
+		expect(verified).toBe(5);
+	});
+
+	it('answers 429 with a Retry-After and no body, and limits producers and unknown paths too', async () => {
+		await harness.close();
+		harness = await startGateway({ upgradesPerMinute: 2 });
+		await rejectedUpgrade(`${harness.url}/nope`, [VIEWER_SUBPROTOCOL]);
+		await rejectedUpgrade(ingestUrl(), undefined, { headers: { authorization: 'Bearer wrong' } });
+		const limited = await rejectedUpgrade(ingestUrl(), undefined, {
+			headers: { authorization: `Bearer ${INGEST_TOKEN}` },
+		});
+		expect(limited).toMatchObject({ status: 429, body: '' });
+		expect(limited.headers['retry-after']).toBe('60');
+	});
+
+	it('does not let a client escape the limit by writing X-Forwarded-For when no proxy is trusted', async () => {
+		await harness.close();
+		harness = await startGateway({ upgradesPerMinute: 3, trustProxyHops: 0 });
+		const statuses = await Promise.all(
+			Array.from({ length: 10 }, (_unused, index) =>
+				rejectedUpgrade(viewerUrl(), [VIEWER_SUBPROTOCOL], { headers: { 'x-forwarded-for': `10.0.0.${index}` } }).then(
+					(rejected) => rejected.status,
+				),
+			),
+		);
+		expect(statuses.filter((status) => status === 429)).toHaveLength(7);
+	});
+
+	it('counts the address the trusted proxy appended, not what the client wrote to its left', async () => {
+		await harness.close();
+		harness = await startGateway({ upgradesPerMinute: 3, trustProxyHops: 1 });
+		const statuses = await Promise.all(
+			Array.from({ length: 10 }, (_unused, index) =>
+				rejectedUpgrade(viewerUrl(), [VIEWER_SUBPROTOCOL], {
+					headers: { 'x-forwarded-for': `10.0.0.${index}, 203.0.113.9` },
+				}).then((rejected) => rejected.status),
+			),
+		);
+		expect(statuses.filter((status) => status === 429)).toHaveLength(7);
+		// Another client behind the same proxy has its own budget.
+		const other = await rejectedUpgrade(viewerUrl(), [VIEWER_SUBPROTOCOL], {
+			headers: { 'x-forwarded-for': '198.51.100.7' },
+		});
+		expect(other.status).toBe(401);
+	});
+
+	it.each([
+		['no trusted proxy ignores the header', 0, '1.1.1.1, 2.2.2.2', '127.0.0.1'],
+		['one proxy: the last entry', 1, '1.1.1.1, 2.2.2.2', '2.2.2.2'],
+		['two proxies: the second from the right', 2, '1.1.1.1, 2.2.2.2, 3.3.3.3', '2.2.2.2'],
+		['a missing header falls back to the peer', 1, undefined, '127.0.0.1'],
+		['fewer entries than proxies falls back to the peer', 2, '2.2.2.2', '127.0.0.1'],
+		['an empty entry falls back to the peer', 1, '1.1.1.1,', '127.0.0.1'],
+	])('clientAddressOf: %s', (_name, hops, header, expected) => {
+		const request = {
+			socket: { remoteAddress: '127.0.0.1' },
+			headers: header === undefined ? {} : { 'x-forwarded-for': header },
+		} as unknown as Parameters<typeof clientAddressOf>[0];
+		expect(clientAddressOf(request, hops)).toBe(expected);
+	});
+});
+
 describe('producer authorization fails closed', () => {
 	const url = ingestUrl;
 
@@ -360,6 +442,37 @@ describe('HTTP surface', () => {
 });
 
 describe('shutdown', () => {
+	it('answers 503 on /health while closing, so the load balancer stops routing viewers to it', async () => {
+		// A request that is half sent when close() begins is not idle, so its connection survives to be answered.
+		const raw = createConnection({ host: '127.0.0.1', port: Number(new URL(harness.url).port) });
+		await once(raw, 'connect');
+		raw.write('GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const closing = harness.gateway.close();
+		raw.write('\r\n');
+		const [reply] = (await once(raw, 'data')) as [Buffer];
+		expect(reply.toString().split('\r\n')[0]).toBe('HTTP/1.1 503 Service Unavailable');
+		expect(reply.toString()).toContain('{"status":"closing"}');
+		await closing;
+	});
+
+	it('rejects a viewer whose token verified after shutdown began, instead of dropping the socket', async () => {
+		await harness.close();
+		const held = Promise.withResolvers<void>();
+		const reached = Promise.withResolvers<void>();
+		harness = await startGateway({}, (verify) => async (token) => {
+			reached.resolve();
+			await held.promise;
+			return verify(token);
+		});
+		const upgrade = rejectedUpgrade(viewerUrl(), [VIEWER_SUBPROTOCOL, bearer(await harness.token())]);
+		await reached.promise;
+		const closing = harness.gateway.close();
+		held.resolve();
+		expect(await upgrade).toMatchObject({ status: 503, body: '' });
+		await closing;
+	});
+
 	it('closes every socket with 1001 and can be called twice', async () => {
 		const source = await producer();
 		const watching = await viewer();

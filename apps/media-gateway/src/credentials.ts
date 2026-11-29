@@ -5,7 +5,7 @@ import * as z from 'zod/mini';
 
 /** A compact JWT: three base64url segments. The classes exclude `.`, so the pattern is linear on any input. */
 const CompactJwt = z.string().check(z.maxLength(8192), z.regex(/^[\w-]+\.[\w-]+\.[\w-]+$/));
-const BearerHeader = z.string().check(z.maxLength(1024), z.regex(/^Bearer [\w.~+/-]+=*$/i));
+const BearerHeader = z.string().check(z.maxLength(1024), z.regex(/^Bearer [\x21-\x7e]+$/i));
 
 /** The access token a viewer offered as a `teleward.bearer.<jwt>` subprotocol, or undefined unless it is well formed. */
 export function viewerTokenOf(request: IncomingMessage): string | undefined {

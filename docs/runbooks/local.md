@@ -164,7 +164,7 @@ podman compose up -d --wait floci
 pnpm identity:bootstrap
 pnpm nx run-many -t build -p media-gateway stream-sim
 export MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)"   # the producer secret, at least 32 characters
-node --env-file=.env.local --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js &
+node --env-file=.env.local --import ./apps/media-gateway/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js &
 curl -fsS http://127.0.0.1:8090/health
 node apps/stream-sim/dist/main.js &
 pnpm --filter @teleward/web dev
@@ -176,6 +176,8 @@ Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack o
 - `PORT` and `HOST` (gateway): the listen address, default `8090` on `127.0.0.1`. ECS sets `HOST=0.0.0.0`.
 - `MEDIA_PING_INTERVAL_MS` (gateway): ping every socket, default `25000`, at most `59999` because the ALB idles out at 60 s.
 - `MEDIA_MAX_VIEWERS` (gateway): default `200`; viewers beyond it get 503.
+- `MEDIA_UPGRADES_PER_MINUTE` (gateway): default `120`; upgrades one client address may attempt per minute before the gateway answers 429.
+- `MEDIA_TRUST_PROXY` (gateway): default `0`; the number of proxies in front (ECS behind the ALB: `1`), so the client address is read from `X-Forwarded-For`.
 - `MEDIA_MAX_VIEWER_BUFFERED_BYTES` (gateway): default `8388608`; a slower viewer is closed and reconnects at the live edge.
 - `GATEWAY_URL` (stream-sim): default `ws://127.0.0.1:8090`; `wss:` anywhere, `ws:` to loopback only.
 - `STREAM_IDS` (stream-sim): comma-separated Stream ids, one synthetic Bed each, default `bed-1`.

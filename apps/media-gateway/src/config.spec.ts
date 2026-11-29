@@ -11,6 +11,8 @@ describe('loadGatewayConfig', () => {
 			pingIntervalMs: 25_000,
 			maxViewers: 200,
 			maxViewerBufferedBytes: 8 * 1024 * 1024,
+			upgradesPerMinute: 120,
+			trustProxyHops: 0,
 		});
 	});
 
@@ -34,11 +36,34 @@ describe('loadGatewayConfig', () => {
 			{ MEDIA_INGEST_TOKEN: token, MEDIA_PING_INTERVAL_MS: 'soon' },
 			'MEDIA_PING_INTERVAL_MS',
 		],
+		['a whitespace-only ingest token', { MEDIA_INGEST_TOKEN: ' '.repeat(40) }, 'MEDIA_INGEST_TOKEN'],
+		[
+			'an ingest token with a space inside',
+			{ MEDIA_INGEST_TOKEN: `${'x'.repeat(20)} ${'x'.repeat(20)}` },
+			'MEDIA_INGEST_TOKEN',
+		],
+		['an ingest token with a newline', { MEDIA_INGEST_TOKEN: `${token}\n` }, 'MEDIA_INGEST_TOKEN'],
+		['an ingest token with a control character', { MEDIA_INGEST_TOKEN: `${token}\u0001` }, 'MEDIA_INGEST_TOKEN'],
+		['an ingest token with a non-ASCII character', { MEDIA_INGEST_TOKEN: `${token}\u00e9` }, 'MEDIA_INGEST_TOKEN'],
+		['an empty host', { MEDIA_INGEST_TOKEN: token, HOST: '' }, 'HOST'],
+		['a whitespace-only host', { MEDIA_INGEST_TOKEN: token, HOST: ' ' }, 'HOST'],
+		['a host with a newline', { MEDIA_INGEST_TOKEN: token, HOST: '127.0.0.1\n' }, 'HOST'],
+		['a host with a control character', { MEDIA_INGEST_TOKEN: token, HOST: '127.0.0.1\u0000' }, 'HOST'],
+		['a host with a scheme', { MEDIA_INGEST_TOKEN: token, HOST: 'http://127.0.0.1' }, 'HOST'],
+		['a host with a space', { MEDIA_INGEST_TOKEN: token, HOST: 'my host' }, 'HOST'],
+		['an oversized host', { MEDIA_INGEST_TOKEN: token, HOST: 'a'.repeat(254) }, 'HOST'],
+		['no upgrades allowed', { MEDIA_INGEST_TOKEN: token, MEDIA_UPGRADES_PER_MINUTE: '0' }, 'MEDIA_UPGRADES_PER_MINUTE'],
+		['a negative proxy count', { MEDIA_INGEST_TOKEN: token, MEDIA_TRUST_PROXY: '-1' }, 'MEDIA_TRUST_PROXY'],
+		['too many proxies', { MEDIA_INGEST_TOKEN: token, MEDIA_TRUST_PROXY: '9' }, 'MEDIA_TRUST_PROXY'],
 		['port 0', { MEDIA_INGEST_TOKEN: token, PORT: '0' }, 'PORT'],
 		['port 65536', { MEDIA_INGEST_TOKEN: token, PORT: '65536' }, 'PORT'],
 		['no viewers allowed', { MEDIA_INGEST_TOKEN: token, MEDIA_MAX_VIEWERS: '0' }, 'MEDIA_MAX_VIEWERS'],
 	])('rejects %s', (_name, env, variable) => {
 		expect(() => loadGatewayConfig(env)).toThrow(variable);
+	});
+
+	it.each(['0.0.0.0', '::1', 'localhost', 'media-gateway.internal'])('accepts the host %s', (host) => {
+		expect(loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, HOST: host }).host).toBe(host);
 	});
 
 	it('accepts the largest ping interval under 60 s', () => {

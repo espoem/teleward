@@ -1,6 +1,6 @@
-import type { AvcCodec, ViewerMessage } from '@teleward/media-protocol';
+import type { AvcCodec } from '@teleward/media-protocol';
 import { encodeViewerMessage } from '@teleward/media-protocol';
-import type { WebSocket } from 'ws';
+import { WebSocket } from 'ws';
 
 /** Close code 1013 "try again later": the viewer was too slow, and reconnecting starts it at the live edge. */
 const CLOSE_TOO_SLOW = 1013;
@@ -27,14 +27,14 @@ export class LiveStream {
 
 	/** Sends the current state in one synchronous run, then joins the fan-out: no gap and no duplicate fragment. */
 	addViewer(viewer: WebSocket): void {
-		if (this.#init) {
-			this.#send(viewer, { type: 'stream', codec: this.#init.codec });
-			viewer.send(this.#init.bytes);
-			if (this.#lastGop) viewer.send(this.#lastGop);
-		} else {
-			this.#send(viewer, { type: 'offline' });
-		}
 		this.#viewers.add(viewer);
+		if (this.#init) {
+			this.#send(viewer, encodeViewerMessage({ type: 'stream', codec: this.#init.codec }));
+			this.#send(viewer, this.#init.bytes);
+			if (this.#lastGop) this.#send(viewer, this.#lastGop);
+		} else {
+			this.#send(viewer, encodeViewerMessage({ type: 'offline' }));
+		}
 	}
 
 	removeViewer(viewer: WebSocket): void {
@@ -66,8 +66,8 @@ export class LiveStream {
 		this.#init = init;
 		this.#lastGop = undefined;
 		for (const viewer of this.#viewers) {
-			this.#send(viewer, { type: 'stream', codec: init.codec });
-			viewer.send(init.bytes);
+			this.#send(viewer, encodeViewerMessage({ type: 'stream', codec: init.codec }));
+			this.#send(viewer, init.bytes);
 		}
 	}
 
@@ -79,7 +79,7 @@ export class LiveStream {
 				viewer.close(CLOSE_TOO_SLOW, 'viewer too slow');
 				this.#viewers.delete(viewer);
 			} else {
-				viewer.send(fragment);
+				this.#send(viewer, fragment);
 			}
 		}
 	}
@@ -87,10 +87,20 @@ export class LiveStream {
 	#reset(): void {
 		this.#init = undefined;
 		this.#lastGop = undefined;
-		for (const viewer of this.#viewers) this.#send(viewer, { type: 'offline' });
+		for (const viewer of this.#viewers) this.#send(viewer, encodeViewerMessage({ type: 'offline' }));
 	}
 
-	#send(viewer: WebSocket, message: ViewerMessage): void {
-		viewer.send(encodeViewerMessage(message));
+	/**
+	 * Sends to one viewer without letting its failure reach the producer's message handler or the other viewers. A
+	 * socket that is not open, or whose send throws, is cut off; it reconnects at the live edge.
+	 */
+	#send(viewer: WebSocket, data: string | Buffer): void {
+		try {
+			if (viewer.readyState !== WebSocket.OPEN) throw new Error('viewer socket is not open');
+			viewer.send(data);
+		} catch {
+			this.#viewers.delete(viewer);
+			viewer.terminate();
+		}
 	}
 }

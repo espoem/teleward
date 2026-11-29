@@ -23,7 +23,12 @@ export interface Harness {
 }
 
 /** A real gateway on an ephemeral loopback port, verifying real RS256 tokens against a local key set. */
-export async function startGateway(config: Partial<GatewayOptions['config']> = {}): Promise<Harness> {
+export async function startGateway(
+	config: Partial<GatewayOptions['config']> = {},
+	/** Wraps the real verifier, e.g. to count or to hold a verification. */
+	wrapVerifier: (verify: GatewayOptions['verifyAccessToken']) => GatewayOptions['verifyAccessToken'] = (verify) =>
+		verify,
+): Promise<Harness> {
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
 	const { privateKey: foreignKey } = await generateKeyPair('RS256');
@@ -33,13 +38,13 @@ export async function startGateway(config: Partial<GatewayOptions['config']> = {
 			pingIntervalMs: 25_000,
 			maxViewers: 50,
 			maxViewerBufferedBytes: 8 << 20,
+			upgradesPerMinute: 10_000,
+			trustProxyHops: 0,
 			...config,
 		},
-		verifyAccessToken: createAccessTokenVerifier({
-			issuer: ISSUER,
-			clientId: CLIENT_ID,
-			getKey: createLocalJWKSet({ keys: [jwk] }),
-		}),
+		verifyAccessToken: wrapVerifier(
+			createAccessTokenVerifier({ issuer: ISSUER, clientId: CLIENT_ID, getKey: createLocalJWKSet({ keys: [jwk] }) }),
+		),
 		logger: pino({ level: 'silent' }),
 	});
 	gateway.server.listen(0, '127.0.0.1');
