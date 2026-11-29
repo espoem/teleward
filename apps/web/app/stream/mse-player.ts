@@ -1,7 +1,11 @@
 import { mimeTypeOf, type AvcCodec } from '@teleward/media-protocol';
+import { isQuotaExceeded, MAX_QUEUED_FRAGMENTS, quotaReliefEnd, trimEnd } from './buffer-window';
 
-/** What the player tells the saga. `unsupported` means the browser cannot decode the Stream's codec. */
-export type PlayerEvent = 'playing' | 'waiting' | 'unsupported';
+/**
+ * What the player tells the saga. `unsupported` means the browser cannot decode the Stream's codec; `failed` means
+ * the buffer cannot take more video (the session should restart at the live edge).
+ */
+export type PlayerEvent = 'playing' | 'waiting' | 'unsupported' | 'failed';
 
 export interface Player {
 	/** Starts a new timeline for `codec`: a new MediaSource, empty buffers. The next appended bytes are its init segment. */
@@ -17,9 +21,6 @@ export type CreatePlayer = (video: HTMLVideoElement) => Player;
 /** Playback more than this far behind the newest buffered frame jumps forward to `LIVE_LAG_SECONDS` behind it. */
 const MAX_LAG_SECONDS = 3;
 const LIVE_LAG_SECONDS = 1;
-/** Buffer kept behind the playhead is trimmed once it exceeds the first value, down to the second. */
-const MAX_BEHIND_SECONDS = 6;
-const KEEP_BEHIND_SECONDS = 3;
 
 // Safari only offers MSE on iPhone as ManagedMediaSource; elsewhere the standard MediaSource is used.
 const sourceConstructor = (): typeof MediaSource =>
@@ -57,11 +58,18 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 		}
 	}
 
+	/** Stops the pipeline after a failure the caller must hear about: a listener cannot throw into the saga. */
+	function fail(): void {
+		queue.length = 0;
+		emit('failed');
+	}
+
 	function pump(): void {
 		if (!buffer || buffer.updating || source.readyState !== 'open') return;
 		const range = bufferedRange();
-		if (range && video.currentTime - range.start > MAX_BEHIND_SECONDS) {
-			buffer.remove(range.start, video.currentTime - KEEP_BEHIND_SECONDS);
+		const trim = trimEnd(range, video.currentTime);
+		if (range && trim !== undefined) {
+			buffer.remove(range.start, trim);
 			return;
 		}
 		const next = queue.shift();
@@ -69,10 +77,12 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 		try {
 			buffer.appendBuffer(next as Uint8Array<ArrayBuffer>);
 		} catch (error) {
-			// A full buffer is not fatal: drop what was played, then retry the same bytes.
-			if (!(error instanceof DOMException && error.name === 'QuotaExceededError') || !range) throw error;
+			if (!isQuotaExceeded(error)) return fail();
+			// A full buffer is not fatal while played video can go: drop it, then retry the same bytes.
+			const relief = quotaReliefEnd(range, video.currentTime);
+			if (!range || relief === undefined) return fail();
 			queue.unshift(next);
-			buffer.remove(range.start, Math.max(range.start, video.currentTime - 1));
+			buffer.remove(range.start, relief);
 		}
 	}
 
@@ -95,6 +105,8 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 	return {
 		append(bytes: Uint8Array) {
 			queue.push(bytes);
+			// Appends that cannot run (a closed MediaSource, a stuck buffer) must not pile up without bound.
+			if (queue.length > MAX_QUEUED_FRAGMENTS) return fail();
 			pump();
 		},
 		destroy() {

@@ -288,6 +288,55 @@ describe('the stream saga', () => {
 		await until(() => players[0]!.destroyed, 'the one player to be destroyed');
 	});
 
+	it('watches the 720p feed of a Bed on its own path, element and state, beside the warm 360p feed', async () => {
+		registerVideo('bed-1', {} as HTMLVideoElement, '720p');
+		await watch();
+		app.store.dispatch(watchRequested({ streamId: 'bed-1', rendition: '720p' }));
+		await until(() => sockets.length >= 2, 'the 720p connection');
+		expect(requests.map((request) => request.url).toSorted()).toEqual(['/streams/bed-1', '/streams/bed-1/720p']);
+		expect(players).toHaveLength(2);
+
+		const hdIndex = requests.findIndex((request) => request.url === '/streams/bed-1/720p');
+		sockets[hdIndex]!.send(encodeViewerMessage({ type: 'stream', codec: 'avc1.42C01F' }));
+		await until(() => players[hdIndex]!.resets.length === 1, 'the 720p stream message');
+		players[hdIndex]!.fire('playing');
+		await until(() => selectStream(app.store.getState(), 'bed-1', '720p').status === 'live', '720p live');
+		// The 360p feed is untouched by what 720p did.
+		expect(status().status).toBe('buffering');
+		expect(players[1 - hdIndex]!.resets).toEqual([]);
+
+		// Stopping 720p (Focus left) closes only its socket and player.
+		app.store.dispatch(watchStopped({ streamId: 'bed-1', rendition: '720p' }));
+		await until(() => players[hdIndex]!.destroyed, 'the 720p player to be destroyed');
+		expect(players[1 - hdIndex]!.destroyed).toBe(false);
+		expect(sockets[1 - hdIndex]!.readyState).toBe(sockets[1 - hdIndex]!.OPEN);
+		expect(app.store.getState().streams['bed-1/720p']).toBeUndefined();
+		expect(app.store.getState().streams['bed-1']).toBeDefined();
+	});
+
+	it('shows offline and opens no connection for a 720p feed whose element is not mounted', async () => {
+		app.store.dispatch(watchRequested({ streamId: 'bed-9', rendition: '720p' }));
+		await until(() => selectStream(app.store.getState(), 'bed-9', '720p').status === 'offline', 'offline');
+		expect(requests).toHaveLength(0);
+	});
+
+	it('restarts the session at the live edge when the player says its buffer cannot take more video', async () => {
+		await watch();
+		sockets[0]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players[0]!.resets.length === 1, 'the stream message');
+		players[0]!.fire('playing');
+		await until(() => status().status === 'live', 'live');
+		players[0]!.fire('failed');
+		await until(() => players[0]!.destroyed, 'the failed session to end');
+		await until(() => sockets.length === 2, 'a new connection at the live edge');
+		expect(players).toHaveLength(2);
+		expect(status().status).toBe('reconnecting');
+		sockets[1]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players[1]!.resets.length === 1, 'the new stream');
+		players[1]!.fire('playing');
+		await until(() => status().status === 'live', 'live again');
+	});
+
 	it('shows offline and opens no connection when nobody is signed in', async () => {
 		token = undefined;
 		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));
