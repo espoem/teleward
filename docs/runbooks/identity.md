@@ -17,11 +17,11 @@ The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`)
 
 ## Seeded users
 
-| Role    | Email                    | MFA              | Scopes in the access token                    |
-| ------- | ------------------------ | ---------------- | --------------------------------------------- |
-| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read launch fhirUser`    |
-| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read launch fhirUser`    |
-| patient | `patient@teleward.local` | none             | `openid email patient/*.read launch fhirUser` |
+| Role    | Email                    | MFA              | Scopes in the access token                              |
+| ------- | ------------------------ | ---------------- | ------------------------------------------------------- |
+| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read user/*.write launch fhirUser` |
+| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read user/*.write launch fhirUser` |
+| patient | `patient@teleward.local` | none             | `openid email patient/*.read launch fhirUser`           |
 
 The password is `TelewardLocal1!` unless `TELEWARD_LOCAL_PASSWORD` is set. floci's hosted login does not prompt for the TOTP code; the e2e suite proves MFA on the Cognito API sign-in instead.
 
