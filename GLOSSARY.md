@@ -97,3 +97,6 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Notification**: the record in `monitoring_alert_notifications` that an Alert event was handled; its key is the CloudEvent id, which makes the consumer idempotent.
 - **Notifier**: the SQS-triggered Lambda that creates Notifications and reports batch item failures.
 - **Dead-letter queue**: where SQS parks a message after 3 failed receives (`maxReceiveCount`).
+- **Station membership**: the Cognito group `station-<slug>` in the access token's `cognito:groups` claim. It decides which Station a clinician may read and acknowledge.
+- **Aggregate version**: the position (1, 2, 3 ...) of an outbox event in its aggregate's history. The relay publishes the oldest unpublished version of each aggregate, and a consumer applies an event only if its version is newer than the last it applied.
+- **Parked row**: an outbox row EventBridge rejected 20 times with an error retrying cannot fix. It is no longer picked, and the later events of its aggregate wait behind it.
