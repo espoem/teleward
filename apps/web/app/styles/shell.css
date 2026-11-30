@@ -324,6 +324,10 @@ a.nav-item[aria-current='page'] {
 	color: var(--color-severity-normal-on-fill);
 }
 
+.mark-normal::before {
+	border-radius: var(--radius-round);
+}
+
 .mark-live::before {
 	border-radius: var(--radius-round);
 	background: var(--color-state-live);
@@ -372,4 +376,62 @@ a.nav-item[aria-current='page'] {
 	.page {
 		padding: var(--space-4);
 	}
+}
+
+/* Alerts and vitals (ticket 11) */
+
+.alert-list,
+.vitals-list {
+	display: grid;
+	gap: var(--space-3);
+	padding: 0;
+	list-style: none;
+}
+
+.alert-row,
+.vitals-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	padding: var(--space-3);
+	border: var(--border-width) solid var(--color-line);
+	border-radius: var(--radius-sm);
+}
+
+.alert-body {
+	flex: auto;
+	min-width: 0;
+}
+
+.alert-reading,
+.vitals-value {
+	font: var(--weight-strong) var(--text-md) / var(--leading-tight) var(--font-figure);
+}
+
+.alert-meta,
+.alert-feed,
+.vitals-unit {
+	color: var(--color-ink-2);
+	font-size: var(--text-sm);
+}
+
+.alert-feed {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.alert-state {
+	font-weight: var(--weight-strong);
+}
+
+.vitals-value {
+	flex: auto;
+}
+
+.btn[aria-disabled='true'] {
+	cursor: progress;
+	border-style: dashed;
 }

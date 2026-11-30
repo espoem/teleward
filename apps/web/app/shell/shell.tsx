@@ -6,7 +6,7 @@ import { isClinician, menuFor } from './menu';
 export interface ShellProps {
 	role: Role;
 	email: string | undefined;
-	/** Active Alerts for the menu badge. No source exists before the Alerts slice, so callers pass 0. */
+	/** Alerts nobody acknowledged yet, for the menu badge. */
 	alertCount: number;
 	onSignOut: () => void;
 	children: React.ReactNode;
@@ -78,30 +78,35 @@ export function Shell({ role, email, alertCount, onSignOut, children }: ShellPro
 				<p className="rail-brand">{t.appName}</p>
 				<nav aria-label={t.navLabel}>
 					<ul className="rail-list">
-						{menuFor(role).map((item) => (
-							<li key={item.id}>
-								{item.to ? (
-									<NavLink to={item.to} end className="nav-item">
-										{t[item.label]}
-									</NavLink>
-								) : (
-									<button type="button" aria-disabled="true" className="nav-item nav-item-unavailable">
-										<span>
-											{t[item.label]}
-											<span className="nav-note">{t.navUnavailable}</span>
+						{menuFor(role).map((item) => {
+							const badge =
+								item.id === 'alerts' && alertCount > 0 ? (
+									<>
+										<span className="count" aria-hidden="true">
+											{alertCount}
 										</span>
-										{item.id === 'alerts' && alertCount > 0 ? (
-											<>
-												<span className="count" aria-hidden="true">
-													{alertCount}
-												</span>
-												<span className="sr-only">{t.alertCount(alertCount)}</span>
-											</>
-										) : null}
-									</button>
-								)}
-							</li>
-						))}
+										<span className="sr-only">{t.alertCount(alertCount)}</span>
+									</>
+								) : null;
+							return (
+								<li key={item.id}>
+									{item.to ? (
+										<NavLink to={item.to} end className="nav-item">
+											{t[item.label]}
+											{badge}
+										</NavLink>
+									) : (
+										<button type="button" aria-disabled="true" className="nav-item nav-item-unavailable">
+											<span>
+												{t[item.label]}
+												<span className="nav-note">{t.navUnavailable}</span>
+											</span>
+											{badge}
+										</button>
+									)}
+								</li>
+							);
+						})}
 					</ul>
 				</nav>
 				<div className="rail-me">

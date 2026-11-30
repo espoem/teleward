@@ -450,6 +450,9 @@ importers:
       '@teleward/media-protocol':
         specifier: workspace:*
         version: link:../../packages/media-protocol
+      '@teleward/monitoring-protocol':
+        specifier: workspace:*
+        version: link:../../packages/monitoring-protocol
       cockatiel:
         specifier: 4.0.0
         version: 4.0.0
