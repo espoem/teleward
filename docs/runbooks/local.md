@@ -237,3 +237,30 @@ podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c
  -sc_threshold 0 -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof -flush_packets 1 pipe:1 > /tmp/bed-3s.fmp4
 cmp /tmp/bed-3s.fmp4 apps/media-gateway/test/fixtures/bed-3s.fmp4 && echo identical
 ```
+
+## 17. Public directory
+
+The directory consumer Lambda validates `provider.upserted` events and upserts `directory_providers` ([ADR 0008](../adr/0008-public-directory-and-contract-consumer.md)). Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`. Tests that need PostgreSQL use Testcontainers; point it at Podman first:
+
+```sh
+export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+export TESTCONTAINERS_RYUK_DISABLED=true
+mise exec -- pnpm nx run functions:test          # validation tables, no database
+mise exec -- pnpm nx run functions:integration   # ordering, redelivery and poison records on PostgreSQL 18.7
+mise exec -- pnpm nx run api:integration         # migrations (including over legacy rows) and the /directory seam
+mise exec -- pnpm nx run cdk:test                # synthesises the SQS, DLQ and Lambda wiring; deploys nothing
+```
+
+The end-to-end run includes the Directory SEO seam (`apps/web-e2e/tests/directory-seo.spec.ts`). It seeds rows into the database the api uses, so give it one that is yours (the stack from section 3 on `localhost:5432`, or any PostgreSQL 18) and let the api migrate it:
+
+```sh
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward AUTO_MIGRATE=true pnpm nx run web-e2e:e2e
+```
+
+Image build: the GitHub Packages token enters only as a BuildKit secret (never `ARG` or `ENV`):
+
+```sh
+podman build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN -t teleward-api:local .
+```
+
+The consumer depends on the published `@espoem/proxyloom-contracts@0.1.0`; installing it needs the package token from section 2.

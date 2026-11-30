@@ -3,6 +3,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type pg from 'pg';
 import type { AccessTokenVerifier } from '@teleward/identity';
+import { createDirectoryRouter } from './interface/http/directory-routes.js';
 import { errorHandler, sendProblem } from './interface/http/problem.js';
 import { sendOutcome } from './interface/http/fhir-outcome.js';
 import { openApiDocument } from './interface/http/openapi.js';
@@ -16,6 +17,8 @@ export interface ApiServerOptions {
 	accessTokens?: AccessTokenVerifier;
 	/** Requests per client per minute on /fhir and on /graphql. Defaults to 300. */
 	rateLimitPerMinute?: number;
+	/** Requests per client per minute on /directory. Defaults to 600. */
+	directoryRateLimitPerMinute?: number;
 	/** Proxy hops whose X-Forwarded-For is trusted. Default 0: the header is ignored. */
 	trustProxyHops?: number;
 	/** Development only: GraphQL accepts arbitrary operations and introspection. Default false. */
@@ -27,9 +30,19 @@ export function createExpressApp(options: ApiServerOptions): Express {
 	// FHIR clients send application/fhir+json; both types carry JSON.
 	app.use(express.json({ type: ['application/json', 'application/fhir+json'] }));
 
-	const { pool, accessTokens, rateLimitPerMinute = 300, trustProxyHops = 0, development = false } = options;
+	const {
+		pool,
+		accessTokens,
+		rateLimitPerMinute = 300,
+		directoryRateLimitPerMinute = 600,
+		trustProxyHops = 0,
+		development = false,
+	} = options;
 	// Off unless set, so a client cannot choose its rate-limit identity with a forged X-Forwarded-For.
 	if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
+
+	// Public Directory read API, rate limited as a router like /fhir below.
+	app.use('/directory', createDirectoryRouter({ pool, rateLimitPerMinute: directoryRateLimitPerMinute }));
 
 	app.get('/health', async (_req: Request, res: Response) => {
 		try {
