@@ -10,14 +10,12 @@ const KEY = Symbol.for('teleward.videoRegistry');
 const store = globalThis as { [KEY]?: Map<string, HTMLVideoElement> };
 const videos = (store[KEY] ??= new Map<string, HTMLVideoElement>());
 
-const keyOf = (streamId: string, rendition: Rendition) => feedKey({ streamId, rendition });
-
 export function registerVideo(
 	streamId: string,
 	video: HTMLVideoElement,
 	rendition: Rendition = DEFAULT_RENDITION,
 ): void {
-	videos.set(keyOf(streamId, rendition), video);
+	videos.set(feedKey({ streamId, rendition }), video);
 }
 
 /** Forgets `video`, unless a newer element has registered for the Stream since (a remount registers before the old one unmounts). */
@@ -26,13 +24,13 @@ export function unregisterVideo(
 	video: HTMLVideoElement,
 	rendition: Rendition = DEFAULT_RENDITION,
 ): void {
-	const key = keyOf(streamId, rendition);
+	const key = feedKey({ streamId, rendition });
 	if (videos.get(key) === video) videos.delete(key);
 }
 
 /** The Stream's element, or undefined when none is mounted. An element that left the document is forgotten. */
 export function videoOf(streamId: string, rendition: Rendition = DEFAULT_RENDITION): HTMLVideoElement | undefined {
-	const key = keyOf(streamId, rendition);
+	const key = feedKey({ streamId, rendition });
 	const video = videos.get(key);
 	if (video && video.isConnected === false) {
 		videos.delete(key);

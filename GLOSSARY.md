@@ -49,7 +49,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 ## Media path
 
 - **Stream**: the live video of one Bed, a fragmented MP4 pushed by one producer and watched by many viewers. Its id is a lowercase slug such as `bed-1`.
-- **Rendition**: one encoding of a Stream. The grid uses 360p (640x360 at 25 fps); a 720p Rendition for Focus arrives with the grid slice.
+- **Rendition**: one encoding of a Stream. The grid uses 360p (640x360 at 25 fps); Focus uses 720p (1280x720 at 25 fps). Each Rendition is its own Stream path, producer and cache in the media-gateway.
 - **GOP**: a Group of Pictures, the frames from one keyframe up to the next. Here one GOP is one second, and one fragment.
 - **Init segment**: the `ftyp` and `moov` boxes that describe a Stream's codec. A player must append it before any fragment.
 - **Fragment**: one `moof` and `mdat` pair holding one GOP. It always starts at a keyframe, so a viewer can start decoding at any fragment.
@@ -74,3 +74,13 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Compartment**: the records a token may see: all of them (`user/*.read`) or only those of its own Patient (`patient/*.read`).
 - **Persisted operation**: a GraphQL document the api knows by its sha256 hash; production runs nothing else.
 - **Relay connection**: a GraphQL pagination shape (edges, nodes, pageInfo, cursors) used by the dashboard lists.
+
+## Grid and Focus (ticket 14)
+
+- **Station grid**: every Bed of a Station as one Tile, all live at 360p at the same time. The grid is a layout, so a Bed in Focus keeps its elements and its buffer.
+- **Warm buffer**: the 360p SourceBuffer a Bed's Tile keeps filled and playing all the time. It is what the clinician sees at the moment of a Focus request and whenever 720p is not provably on screen.
+- **Preload**: opening a Bed's 720p feed before Focus is requested, because the pointer or the keyboard is on its Tile. One Bed is preloaded at a time and the feed closes two seconds after the pointer or the keyboard leaves.
+- **Focus switch**: the change from a Bed's warm 360p picture to its 720p picture. The 720p video lies over the 360p one and is shown only after it has presented a frame, so no black frame appears. It starts at a keyframe because the media-gateway sends a late joiner the last GOP.
+- **Switch latency**: the time from the key press or click that asks for Focus to the first 720p frame presented in the Focus view. It is measured in the page (`teleward:focus-switch` in the Performance timeline) and reported as p50 and p95, separately for a warm (preloaded) and a cold switch.
+- **Roving tab stop**: the grid's keyboard model. One Focus button is in the tab order; arrow keys, Home and End move it between Beds.
+- **Trim window**: the bound on a Tile's buffer. Played video is removed once more than 6 s sit behind the playhead, down to 3 s. A full buffer drops everything behind the playhead and retries, and a Tile that still cannot append restarts at the live edge.

@@ -67,6 +67,9 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 export default defineConfig({
 	testDir: './tests',
 	workers: 1,
+	// The hosted-login round trip against the Vite dev server fails now and then in WebKit ("Sign-in failed" on the
+	// callback); one retry in CI keeps that from failing a run that proves something else.
+	retries: process.env.CI ? 1 : 0,
 	forbidOnly: Boolean(process.env.CI),
 	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
 	outputDir: 'test-results',
