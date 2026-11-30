@@ -91,9 +91,6 @@ export function decodeWardEvent(message: { id?: string; event?: string; data: st
 	return parsed.success ? parsed.data : undefined;
 }
 
-/** The event types the outbox publishes for an Alert. They are also the EventBridge `detail-type`. */
-export const ALERT_EVENT_TYPES = ['monitoring.alert.raised', 'monitoring.alert.acknowledged'] as const;
-
 const cloudEvent = {
 	specversion: z.literal('1.0'),
 	/** The outbox row id. It stays the same however often the relay publishes the row, so consumers deduplicate on it. */
