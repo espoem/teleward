@@ -19,11 +19,12 @@ export const BUNDLED_FFMPEG = '/usr/local/bin/ffmpeg';
 /**
  * What each Rendition of a synthetic Bed looks like. One-second GOPs, so a late joiner waits at most one GOP and a
  * Focus swap lands within one GOP. 720p needs H.264 level 3.1: a 1280x720 frame is 3600 macroblocks, over level
- * 3.0's limit of 1620. Both stay Baseline, which Chromium, Firefox and WebKit decode (issue 25).
+ * 3.0's limit of 1620. Both stay Baseline, which Chromium, Firefox and WebKit decode (issue 25). The synthetic
+ * picture needs no quality, so 720p uses `ultrafast` to keep eight encoders (four Beds, two Renditions) on a CI runner.
  */
 export const RENDITION_PROFILES = {
-	'360p': { width: 640, height: 360, fps: 25, gopSeconds: 1, level: '3.0', kbps: 500 },
-	'720p': { width: 1280, height: 720, fps: 25, gopSeconds: 1, level: '3.1', kbps: 1500 },
+	'360p': { width: 640, height: 360, fps: 25, gopSeconds: 1, level: '3.0', kbps: 500, preset: 'veryfast' },
+	'720p': { width: 1280, height: 720, fps: 25, gopSeconds: 1, level: '3.1', kbps: 1500, preset: 'ultrafast' },
 } as const satisfies Record<Rendition, object>;
 
 /**
@@ -33,7 +34,7 @@ export const RENDITION_PROFILES = {
  * gives `avc1.42C01F`.
  */
 export function ffmpegArgs(rendition: Rendition = '360p'): string[] {
-	const { width, height, fps, gopSeconds, level, kbps } = RENDITION_PROFILES[rendition];
+	const { width, height, fps, gopSeconds, level, kbps, preset } = RENDITION_PROFILES[rendition];
 	const gop = String(fps * gopSeconds);
 	const input = [
 		'-hide_banner',
@@ -49,7 +50,7 @@ export function ffmpegArgs(rendition: Rendition = '360p'): string[] {
 	const video = ['-an', '-c:v', 'libx264', '-profile:v', 'baseline', '-level', level, '-pix_fmt', 'yuv420p'];
 	const rate = [
 		'-preset',
-		'veryfast',
+		preset,
 		'-tune',
 		'zerolatency',
 		'-b:v',
