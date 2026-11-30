@@ -29,6 +29,7 @@ const en = {
 	signInFailedTitle: 'Sign-in failed',
 	signInFailedBody: 'Sign-in could not be completed. Start again.',
 	backToStart: 'Back to the start',
+	loading: 'Loading…',
 	language: 'Language',
 	stationsTitle: 'Stations',
 	patientsTitle: 'Patients',
@@ -64,6 +65,27 @@ const en = {
 	noAccessTitle: 'No access to the monitoring area',
 	noAccessBody:
 		'This area is for doctors and nurses. Your account has no clinician role, so nothing is shown. Sign out to switch accounts.',
+	directoryTitle: 'Public directory of healthcare providers',
+	directorySearchPlaceholder: 'Search by name, specialty or location',
+	directorySearchButton: 'Search',
+	directoryNoResults: 'No providers found.',
+	directoryProviderType: 'Type of care',
+	directorySpecialties: 'Specialties',
+	directoryMunicipality: 'Municipality',
+	directoryContacts: 'Contacts',
+	directoryAttribution:
+		'Data: NRPZS (ÚZIS ČR), licensed CC BY 4.0. EMA attribution applies to medicinal product data where shown.',
+	directoryBackToList: 'Back to the directory',
+	directoryMetaDescription: 'Search healthcare providers in the Czech Republic by name, specialty or municipality.',
+	directoryDetailMetaDescription: (name: string) =>
+		`${name}: address, contacts and specialties from the NRPZS register.`,
+	directoryTotal: (count: number) => `Providers found: ${count}`,
+	directoryNextPage: 'Next page',
+	directoryOtherLanguage: 'Česky',
+	directoryNotFoundTitle: 'Provider not found',
+	directoryNotFoundBody: 'This provider does not exist or is no longer listed.',
+	directoryUnavailableTitle: 'The directory is unavailable',
+	directoryUnavailableBody: 'The directory could not be loaded. Try again in a moment.',
 	// Live video tile (ticket 10)
 	stateBuffering: 'Buffering',
 	bedName: (number: number) => `Bed ${number}`,
@@ -106,6 +128,7 @@ const cs: Messages = {
 	signInFailedTitle: 'Přihlášení se nezdařilo',
 	signInFailedBody: 'Přihlášení nelze dokončit. Začněte znovu.',
 	backToStart: 'Zpět na začátek',
+	loading: 'Načítání…',
 	language: 'Jazyk',
 	stationsTitle: 'Stanice',
 	patientsTitle: 'Pacienti',
@@ -141,6 +164,26 @@ const cs: Messages = {
 	noAccessTitle: 'Přístup do monitorovací oblasti chybí',
 	noAccessBody:
 		'Tato oblast je pro lékaře a sestry. Váš účet nemá roli klinika, proto se nic nezobrazuje. Pro přepnutí účtu se odhlaste.',
+	directoryTitle: 'Veřejný adresář poskytovatelů zdravotní péče',
+	directorySearchPlaceholder: 'Hledat podle názvu, oboru nebo místa',
+	directorySearchButton: 'Hledat',
+	directoryNoResults: 'Žádní poskytovatelé nenalezeni.',
+	directoryProviderType: 'Druh péče',
+	directorySpecialties: 'Obory',
+	directoryMunicipality: 'Obec',
+	directoryContacts: 'Kontakty',
+	directoryAttribution:
+		'Data: NRPZS (ÚZIS ČR), licence CC BY 4.0. Uvádění EMA se vztahuje na data o léčivých přípravcích, pokud jsou uvedena.',
+	directoryBackToList: 'Zpět do adresáře',
+	directoryMetaDescription: 'Hledejte poskytovatele zdravotní péče v České republice podle názvu, oboru nebo obce.',
+	directoryDetailMetaDescription: (name) => `${name}: adresa, kontakty a obory z registru NRPZS.`,
+	directoryTotal: (count) => `Nalezeno poskytovatelů: ${count}`,
+	directoryNextPage: 'Další stránka',
+	directoryOtherLanguage: 'English',
+	directoryNotFoundTitle: 'Poskytovatel nenalezen',
+	directoryNotFoundBody: 'Tento poskytovatel neexistuje nebo už není uveden.',
+	directoryUnavailableTitle: 'Adresář je nedostupný',
+	directoryUnavailableBody: 'Adresář se nepodařilo načíst. Zkuste to za chvíli znovu.',
 	// Live video tile (ticket 10)
 	stateBuffering: 'Načítám obraz',
 	bedName: (number) => `Lůžko ${number}`,
@@ -178,10 +221,13 @@ interface LocaleState {
 
 const LocaleContext = createContext<LocaleState>({ locale: 'en', setLocale: () => undefined, t: en });
 
-export function LocaleProvider({ children }: { children: React.ReactNode }) {
-	const [locale, setLocale] = useState<Locale>(() =>
-		detectLocale(typeof navigator === 'undefined' ? [] : navigator.languages),
-	);
+export function LocaleProvider({ children, initialLocale }: { children: React.ReactNode; initialLocale?: Locale }) {
+	// The server renders English and the first client render must match it; the browser's preference is applied
+	// right after hydration. A route that names its locale (the Directory's :lang) skips detection.
+	const [locale, setLocale] = useState<Locale>(initialLocale ?? 'en');
+	useEffect(() => {
+		if (initialLocale === undefined) setLocale(detectLocale(navigator.languages));
+	}, [initialLocale]);
 	useEffect(() => {
 		document.documentElement.lang = locale;
 	}, [locale]);
