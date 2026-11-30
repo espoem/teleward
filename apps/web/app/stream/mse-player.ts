@@ -1,5 +1,6 @@
 import { mimeTypeOf, type AvcCodec } from '@teleward/media-protocol';
-import { isQuotaExceeded, MAX_QUEUED_FRAGMENTS, quotaReliefEnd, trimEnd } from './buffer-window';
+import { createBufferPump } from './buffer-pump';
+import { rangeOf } from './buffer-window';
 
 /**
  * What the player tells the saga. `unsupported` means the browser cannot decode the Stream's codec; `failed` means
@@ -21,6 +22,8 @@ export type CreatePlayer = (video: HTMLVideoElement) => Player;
 /** Playback more than this far behind the newest buffered frame jumps forward to `LIVE_LAG_SECONDS` behind it. */
 const MAX_LAG_SECONDS = 3;
 const LIVE_LAG_SECONDS = 1;
+/** Fragments that may wait for `sourceopen`; more means the MediaSource never opened. */
+const MAX_EARLY_FRAGMENTS = 8;
 
 // Safari only offers MSE on iPhone as ManagedMediaSource; elsewhere the standard MediaSource is used.
 const sourceConstructor = (): typeof MediaSource =>
@@ -36,17 +39,11 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 	}
 	const source = new Source();
 	const url = URL.createObjectURL(source);
-	const queue: Uint8Array[] = [];
-	let buffer: SourceBuffer | undefined;
+	let pump: ReturnType<typeof createBufferPump> | undefined;
 	let started = false;
 
-	const bufferedRange = () =>
-		buffer && buffer.buffered.length > 0
-			? { start: buffer.buffered.start(0), end: buffer.buffered.end(buffer.buffered.length - 1) }
-			: undefined;
-
-	function keepNearLive(): void {
-		const range = bufferedRange();
+	function keepNearLive(buffer: SourceBuffer): void {
+		const range = rangeOf(buffer.buffered);
 		if (!range) return;
 		if (!started) {
 			// A late joiner's first GOP starts at the Stream's running time, not at 0: move the playhead to it.
@@ -58,43 +55,28 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 		}
 	}
 
-	/** Stops the pipeline after a failure the caller must hear about: a listener cannot throw into the saga. */
-	function fail(): void {
-		queue.length = 0;
-		emit('failed');
-	}
-
-	function pump(): void {
-		if (!buffer || buffer.updating || source.readyState !== 'open') return;
-		const range = bufferedRange();
-		const trim = trimEnd(range, video.currentTime);
-		if (range && trim !== undefined) {
-			buffer.remove(range.start, trim);
-			return;
-		}
-		const next = queue.shift();
-		if (!next) return;
-		try {
-			buffer.appendBuffer(next as Uint8Array<ArrayBuffer>);
-		} catch (error) {
-			if (!isQuotaExceeded(error)) return fail();
-			// A full buffer is not fatal while played video can go: drop it, then retry the same bytes.
-			const relief = quotaReliefEnd(range, video.currentTime);
-			if (!range || relief === undefined) return fail();
-			queue.unshift(next);
-			buffer.remove(range.start, relief);
-		}
-	}
+	// Fragments that arrive before `sourceopen` wait here and move to the pump once the SourceBuffer exists.
+	const early: Uint8Array[] = [];
 
 	source.addEventListener(
 		'sourceopen',
 		() => {
-			buffer = source.addSourceBuffer(mime);
-			buffer.addEventListener('updateend', () => {
-				keepNearLive();
-				pump();
+			const buffer = source.addSourceBuffer(mime);
+			const created = createBufferPump({
+				buffer,
+				isOpen: () => source.readyState === 'open',
+				currentTime: () => video.currentTime,
+				onFailed: () => emit('failed'),
 			});
-			pump();
+			pump = created;
+			buffer.addEventListener('updateend', () => {
+				keepNearLive(buffer);
+				created.pump();
+			});
+			// A SourceBuffer error (a decode error, a failed removal) ends the session instead of stalling it.
+			buffer.addEventListener('error', created.fail);
+			for (const bytes of early.splice(0)) created.push(bytes as Uint8Array<ArrayBuffer>);
+			created.pump();
 		},
 		{ once: true },
 	);
@@ -104,13 +86,12 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 
 	return {
 		append(bytes: Uint8Array) {
-			queue.push(bytes);
-			// Appends that cannot run (a closed MediaSource, a stuck buffer) must not pile up without bound.
-			if (queue.length > MAX_QUEUED_FRAGMENTS) return fail();
-			pump();
+			if (pump) pump.push(bytes as Uint8Array<ArrayBuffer>);
+			else if (early.push(bytes) > MAX_EARLY_FRAGMENTS) emit('failed');
 		},
 		destroy() {
-			queue.length = 0;
+			pump?.clear();
+			early.length = 0;
 			video.removeAttribute('src');
 			video.load();
 			URL.revokeObjectURL(url);

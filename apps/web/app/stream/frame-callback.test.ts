@@ -47,4 +47,32 @@ describe('afterNextFrame', () => {
 		expect(cancelled).toEqual([7]);
 		expect(seen).toEqual([]);
 	});
+
+	it('survives a browser with neither frame API: it waits for the playhead to move', () => {
+		const listeners = new Map<string, () => void>();
+		const video = {
+			currentTime: 5,
+			addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
+			removeEventListener: (name: string) => listeners.delete(name),
+		} as unknown as HTMLVideoElement;
+		const seen: number[] = [];
+		afterNextFrame(video, (now) => seen.push(now));
+		listeners.get('timeupdate')!();
+		expect(seen).toEqual([]);
+		(video as { currentTime: number }).currentTime = 5.04;
+		listeners.get('timeupdate')!();
+		expect(seen).toHaveLength(1);
+		expect(listeners.has('timeupdate')).toBe(false);
+	});
+
+	it('stops waiting for the playhead when cancelled', () => {
+		const listeners = new Map<string, () => void>();
+		const video = {
+			currentTime: 0,
+			addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
+			removeEventListener: (name: string) => listeners.delete(name),
+		} as unknown as HTMLVideoElement;
+		afterNextFrame(video, () => undefined)();
+		expect(listeners.size).toBe(0);
+	});
 });

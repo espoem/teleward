@@ -5,7 +5,10 @@ import {
 	MAX_BEHIND_SECONDS,
 	QUOTA_KEEP_BEHIND_SECONDS,
 	quotaReliefEnd,
+	rangeOf,
+	removableSpan,
 	trimEnd,
+	type TimeRangesLike,
 } from './buffer-window';
 
 describe('trimEnd', () => {
@@ -66,5 +69,45 @@ describe('isQuotaExceeded', () => {
 		expect(isQuotaExceeded(new DOMException('gone', 'InvalidStateError'))).toBe(false);
 		expect(isQuotaExceeded(new Error('QuotaExceededError'))).toBe(false);
 		expect(isQuotaExceeded(undefined)).toBe(false);
+	});
+});
+
+const ranges = (...spans: [number, number][]): TimeRangesLike => ({
+	length: spans.length,
+	start: (index) => spans[index]![0],
+	end: (index) => spans[index]![1],
+});
+
+describe('rangeOf', () => {
+	it('is undefined for an empty buffer', () => {
+		expect(rangeOf(ranges())).toBeUndefined();
+	});
+
+	it('reports the outer bounds and the seconds actually buffered, so a gap is not counted as video', () => {
+		expect(rangeOf(ranges([10, 14]))).toEqual({ start: 10, end: 14, seconds: 4 });
+		expect(rangeOf(ranges([10, 12], [20, 23]))).toEqual({ start: 10, end: 23, seconds: 5 });
+	});
+});
+
+describe('removableSpan', () => {
+	it('clamps both ends to the buffered bounds', () => {
+		expect(removableSpan(ranges([10, 20]), 0, 15)).toEqual({ start: 10, end: 15 });
+		expect(removableSpan(ranges([10, 20]), 12, 99)).toEqual({ start: 12, end: 20 });
+		expect(removableSpan(ranges([10, 20]), 0, 99)).toEqual({ start: 10, end: 20 });
+	});
+
+	it.each([
+		['entirely before the buffer', 0, 5],
+		['entirely after the buffer', 30, 40],
+		['reversed', 15, 12],
+		['empty', 15, 15],
+		['NaN start', Number.NaN, 15],
+		['NaN end', 12, Number.NaN],
+	])('gives nothing for a span that is %s', (_name, start, end) => {
+		expect(removableSpan(ranges([10, 20]), start, end)).toBeUndefined();
+	});
+
+	it('gives nothing for an empty buffer', () => {
+		expect(removableSpan(ranges(), 0, 10)).toBeUndefined();
 	});
 });
