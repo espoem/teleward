@@ -103,6 +103,9 @@ jobs:
 
   trivy-image:
     name: Trivy image scan (api)
+    # The image build reads @espoem/proxyloom-contracts from GitHub Packages, and a fork pull request gets no
+    # token for it, so forks skip this scan. The filesystem scan above still gates them.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -114,8 +117,8 @@ jobs:
           persist-credentials: false
       - name: Build api image locally
         env:
-          # Reaches the build only as a BuildKit secret in the install step; empty for fork pull requests.
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets; gated to same-repo events
+          # Reaches the build only as a BuildKit secret in the install step.
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events
         run: |
           docker build -f deploy/api.Dockerfile \
             --secret id=npm_token,env=NODE_AUTH_TOKEN \
