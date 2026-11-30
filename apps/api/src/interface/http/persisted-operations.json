@@ -1,3 +1,5 @@
 {
+	"243e89307131b352b6e0e80d09d016b371807b3b3b840483a0e4b10f4ed8fe6e": "mutation AcknowledgeAlert($id: ID!, $acknowledgedBy: String) {\n\tacknowledgeAlert(id: $id, acknowledgedBy: $acknowledgedBy) {\n\t\tid\n\t\tstationId\n\t\tseverity\n\t\tacknowledgedBy\n\t\tacknowledgedAt\n\t}\n}\n",
+	"e708a35f1bb836197bd54d00bd66fff630692d36603c6240734ae01cbcc7cf1e": "query Alerts($stationId: String) {\n\talerts(stationId: $stationId) {\n\t\tid\n\t\tstationId\n\t\tseverity\n\t\tacknowledgedBy\n\t\tacknowledgedAt\n\t\tcreatedAt\n\t}\n}\n",
 	"444690428d18c46b88c3cf465f86db86e511e76fa10cba1df11cc0b4449f484c": "query PatientsPage($first: Int!, $after: String) {\n\tpatients(first: $first, after: $after) {\n\t\ttotalCount\n\t\tedges {\n\t\t\tcursor\n\t\t\tnode {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbirthDate\n\t\t\t}\n\t\t}\n\t\tpageInfo {\n\t\t\thasNextPage\n\t\t\tendCursor\n\t\t}\n\t}\n}\n"
 }

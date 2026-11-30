@@ -1,5 +1,18 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+	bigint,
+	check,
+	date,
+	index,
+	integer,
+	jsonb,
+	pgEnum,
+	pgTable,
+	text,
+	timestamp,
+	unique,
+	uuid,
+} from 'drizzle-orm/pg-core';
 
 // FHIR R4 value sets for the clinical tables. The api validates the same values at its boundary; the CHECK
 // constraints keep a row that bypasses the api honest too.
@@ -142,7 +155,7 @@ export const clinicalObservations = pgTable(
 	],
 );
 
-// 4. Monitoring bounded context: minimal table to prove migrations
+// 4. Monitoring bounded context: beds
 export const monitoringBeds = pgTable('monitoring_beds', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	stationId: text('station_id').notNull(),
@@ -150,6 +163,46 @@ export const monitoringBeds = pgTable('monitoring_beds', {
 	status: text('status').notNull().default('idle'),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// 4. Monitoring bounded context: threshold alerts raised for a Bed
+export const monitoringAlerts = pgTable(
+	'monitoring_alerts',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		stationId: text('station_id').notNull(),
+		bedId: uuid('bed_id').references(() => monitoringBeds.id),
+		severity: text('severity').notNull().default('normal'),
+		message: text('message'),
+		acknowledgedBy: text('acknowledged_by'),
+		acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('monitoring_alerts_station_idx').on(table.stationId, table.id),
+		check('monitoring_alerts_severity_value_set', inList('severity', ['normal', 'warning', 'critical'])),
+	],
+);
+
+// 4. Monitoring bounded context: durable per-ward event log for SSE replay (Last-Event-ID)
+export const monitoringWardEvents = pgTable(
+	'monitoring_ward_events',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		stationId: text('station_id').notNull(),
+		seq: bigint('seq', { mode: 'number' }).notNull(),
+		eventType: text('event_type').notNull(),
+		payload: jsonb('payload').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('monitoring_ward_events_station_seq_idx').on(table.stationId, table.seq),
+		unique('monitoring_ward_events_station_seq_unique').on(table.stationId, table.seq),
+	],
+);
 
 // 5. Directory bounded context: minimal table to prove migrations
 export const directoryProviders = pgTable('directory_providers', {

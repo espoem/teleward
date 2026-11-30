@@ -34,6 +34,10 @@ colors:
   severity-advisory-on-fill: '#ffffff'
   severity-advisory-ink: '#44566a'
   severity-advisory-tint: '#e8eef3'
+  severity-normal-fill: '#1f6b42'
+  severity-normal-on-fill: '#ffffff'
+  severity-normal-ink: '#1f6b42'
+  severity-normal-tint: '#eaf5ee'
   vital-hr: '#7b61c9'
   vital-spo2: '#2b87c9'
   vital-bp: '#b8860b'
@@ -119,6 +123,11 @@ components:
     textColor: '{colors.severity-advisory-on-fill}'
     rounded: '{rounded.sm}'
     padding: '4px 8px'
+  severity-normal:
+    backgroundColor: '{colors.severity-normal-fill}'
+    textColor: '{colors.severity-normal-on-fill}'
+    rounded: '{rounded.sm}'
+    padding: '4px 8px'
   panel:
     backgroundColor: '{colors.surface}'
     textColor: '{colors.ink}'
@@ -165,6 +174,7 @@ Cool laboratory neutrals, a graphite rail, and three status scales. Light values
 - **Critical** (`severity-critical-fill`, #b4141b; tint `severity-critical-tint`): a triangle and the word. Solid fill.
 - **Warning** (`severity-warning-fill`, #e8a317; text and border `severity-warning-ink`, #7a4e00): a diamond and the word. The amber fill never carries text on white and is never a border.
 - **Advisory** (`severity-advisory-fill`, #44566a): a square and the word.
+- **Normal** (`severity-normal-fill`, #1f6b42): a circle and the word.
 
 ### Tile state
 

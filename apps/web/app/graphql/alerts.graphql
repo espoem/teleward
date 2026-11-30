@@ -1,0 +1,10 @@
+query Alerts($stationId: String) {
+	alerts(stationId: $stationId) {
+		id
+		stationId
+		severity
+		acknowledgedBy
+		acknowledgedAt
+		createdAt
+	}
+}

@@ -10,7 +10,9 @@ import {
 	clinicalObservations,
 	clinicalPatients,
 	directoryProviders,
+	monitoringAlerts,
 	monitoringBeds,
+	monitoringWardEvents,
 	outbox,
 	users,
 } from './schema.js';
@@ -21,7 +23,9 @@ const schema = {
 	clinicalObservations,
 	clinicalPatients,
 	directoryProviders,
+	monitoringAlerts,
 	monitoringBeds,
+	monitoringWardEvents,
 	outbox,
 	users,
 };

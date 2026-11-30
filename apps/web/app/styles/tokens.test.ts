@@ -54,7 +54,7 @@ const UI = 3; // WCAG 2.2 SC 1.4.11 (UI components, graphical objects)
 /** [foreground, background, minimum ratio, what it protects] */
 type Pair = readonly [string, string, number, string];
 
-const severities = ['critical', 'warning', 'advisory'] as const;
+const severities = ['critical', 'warning', 'advisory', 'normal'] as const;
 const vitals = ['hr', 'spo2', 'bp', 'rr', 'temp'] as const;
 const states = ['live', 'reconnecting', 'offline'] as const;
 

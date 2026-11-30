@@ -1,0 +1,451 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "e60c0650-9b77-4835-8e92-502cdfbc7cde",
+	"prevIds": ["2f4a9e7a-98ad-48d6-add7-611c14201dd1"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "monitoring_alerts"],
+			"writes": [
+				"s|tbl|public.monitoring_alerts",
+				"n|tbl|public.monitoring_alerts",
+				"e|tbl|public.monitoring_alerts",
+				"n|rel|public.monitoring_alerts",
+				"n|type|public.monitoring_alerts",
+				"n|rel|public.monitoring_alerts_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "monitoring_ward_events"],
+			"writes": [
+				"s|tbl|public.monitoring_ward_events",
+				"n|tbl|public.monitoring_ward_events",
+				"e|tbl|public.monitoring_ward_events",
+				"n|rel|public.monitoring_ward_events",
+				"n|type|public.monitoring_ward_events",
+				"n|rel|public.monitoring_ward_events_pkey",
+				"n|rel|public.monitoring_ward_events_station_seq_unique"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "monitoring_alerts", "monitoring_alerts_station_idx"],
+			"writes": [
+				"s|idx|public.monitoring_alerts_station_idx",
+				"n|idx|public.monitoring_alerts_station_idx",
+				"e|idx|public.monitoring_alerts_station_idx",
+				"n|rel|public.monitoring_alerts_station_idx"
+			],
+			"reads": [
+				"n|tbl|public.monitoring_alerts",
+				"n|sch|public",
+				"n|col|public.monitoring_alerts.station_id",
+				"n|col|public.monitoring_alerts.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "monitoring_ward_events", "monitoring_ward_events_station_seq_idx"],
+			"writes": [
+				"s|idx|public.monitoring_ward_events_station_seq_idx",
+				"n|idx|public.monitoring_ward_events_station_seq_idx",
+				"e|idx|public.monitoring_ward_events_station_seq_idx",
+				"n|rel|public.monitoring_ward_events_station_seq_idx"
+			],
+			"reads": [
+				"n|tbl|public.monitoring_ward_events",
+				"n|sch|public",
+				"n|col|public.monitoring_ward_events.station_id",
+				"n|col|public.monitoring_ward_events.seq"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "monitoring_alerts"],
+			"writes": [
+				"s|fk|public.monitoring_alerts.monitoring_alerts_bed_id_monitoring_beds_id_fkey",
+				"n|fk|public.monitoring_alerts.monitoring_alerts_bed_id_monitoring_beds_id_fkey",
+				"e|fk|public.monitoring_alerts.monitoring_alerts_bed_id_monitoring_beds_id_fkey",
+				"n|con|public.monitoring_alerts.monitoring_alerts_bed_id_monitoring_beds_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.monitoring_alerts",
+				"n|sch|public",
+				"n|tbl|public.monitoring_beds",
+				"n|sch|public",
+				"n|col|public.monitoring_alerts.bed_id",
+				"n|col|public.monitoring_beds.id",
+				"e|uniqueness|public.monitoring_beds.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "monitoring_alerts",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "monitoring_ward_events",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "uuidv7()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "station_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "bed_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "severity",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "'normal'",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "message",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "acknowledged_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "acknowledged_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "created_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "uuidv7()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "station_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "seq",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "event_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "payload",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "created_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_station_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "station_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "monitoring_ward_events_station_seq_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "station_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "seq",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_bed_id_monitoring_beds_id_fkey",
+				"nameExplicit": false,
+				"columns": ["bed_id"],
+				"schemaTo": "public",
+				"tableTo": "monitoring_beds",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "monitoring_ward_events_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "monitoring_ward_events_station_seq_unique",
+				"nameExplicit": true,
+				"columns": ["station_id", "seq"],
+				"nullsNotDistinct": false,
+				"entityType": "uniques"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_severity_value_set",
+				"value": "severity IN ('normal', 'warning', 'critical')",
+				"entityType": "checks"
+			}
+		}
+	]
+}

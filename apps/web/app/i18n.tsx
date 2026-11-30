@@ -53,6 +53,7 @@ const en = {
 	severityCritical: 'Critical',
 	severityWarning: 'Warning',
 	severityAdvisory: 'Advisory',
+	severityNormal: 'Normal',
 	stateLive: 'Live',
 	stateReconnecting: 'Reconnecting',
 	stateOffline: 'Offline',
@@ -64,6 +65,11 @@ const en = {
 	noAccessTitle: 'No access to the monitoring area',
 	noAccessBody:
 		'This area is for doctors and nurses. Your account has no clinician role, so nothing is shown. Sign out to switch accounts.',
+	alertsEmpty: 'No Alerts are active.',
+	acknowledge: 'Acknowledge',
+	acknowledgedBy: (who: string) => `Acknowledged by ${who}`,
+	alertAcknowledged: 'Alert acknowledged.',
+	alertAcknowledgeFailed: 'Acknowledging the alert failed.',
 } as const;
 
 export type Messages = {
@@ -116,6 +122,7 @@ const cs: Messages = {
 	severityCritical: 'Kritické',
 	severityWarning: 'Varování',
 	severityAdvisory: 'Informativní',
+	severityNormal: 'Normální',
 	stateLive: 'Živě',
 	stateReconnecting: 'Obnovuji spojení',
 	stateOffline: 'Offline',
@@ -127,6 +134,11 @@ const cs: Messages = {
 	noAccessTitle: 'Přístup do monitorovací oblasti chybí',
 	noAccessBody:
 		'Tato oblast je pro lékaře a sestry. Váš účet nemá roli klinika, proto se nic nezobrazuje. Pro přepnutí účtu se odhlaste.',
+	alertsEmpty: 'Žádná upozornění nejsou aktivní.',
+	acknowledge: 'Potvrdit',
+	acknowledgedBy: (who: string) => `Potvrzeno: ${who}`,
+	alertAcknowledged: 'Upozornění potvrzeno.',
+	alertAcknowledgeFailed: 'Potvrzení upozornění selhalo.',
 };
 
 export const messages: Record<Locale, Messages> = { en, cs };

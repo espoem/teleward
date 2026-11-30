@@ -12,6 +12,7 @@ import {
 	type Compartment,
 } from '../../infrastructure/persistence/clinical-store.js';
 import { createDatabase } from '../../infrastructure/persistence/database.js';
+import { acknowledgeAlert, listAlerts } from '../../infrastructure/persistence/monitoring-store.js';
 import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, PageSize } from '../../infrastructure/persistence/paging.js';
 import { clinicalEncounters, clinicalObservations } from '../../infrastructure/persistence/schema.js';
 import { accessTokenOf, compartmentOf, READ_SCOPES } from './compartment.js';
@@ -42,6 +43,16 @@ const typeDefs = /* GraphQL */ `
 		code: String!
 		value: String!
 		unit: String
+	}
+	type Alert {
+		id: ID!
+		stationId: String!
+		bedId: ID
+		severity: String!
+		message: String
+		acknowledgedBy: String
+		acknowledgedAt: String
+		createdAt: String!
 	}
 	type PatientEdge {
 		node: Patient!
@@ -76,10 +87,24 @@ const typeDefs = /* GraphQL */ `
 		startCursor: String
 		endCursor: String
 	}
+	type Alert {
+		id: ID!
+		stationId: String!
+		bedId: ID
+		severity: String!
+		message: String
+		acknowledgedBy: String
+		acknowledgedAt: String
+		createdAt: String!
+	}
 	type Query {
 		patients(first: Int, after: String): PatientConnection!
 		encounters(first: Int, after: String, patientId: ID): EncounterConnection!
 		observations(first: Int, after: String, patientId: ID): ObservationConnection!
+		alerts(stationId: String): [Alert!]!
+	}
+	type Mutation {
+		acknowledgeAlert(id: ID!, acknowledgedBy: String): Alert
 	}
 `;
 
@@ -157,6 +182,7 @@ export function registerGraphqlRoutes(
 	{ development = false }: GraphqlOptions = {},
 ): void {
 	const stores = clinicalStores(createDatabase(pool));
+	const db = createDatabase(pool);
 
 	const schema = createSchema<Context>({
 		typeDefs,
@@ -184,6 +210,41 @@ export function registerGraphqlRoutes(
 						size,
 						...(after ? { after } : {}),
 					});
+				},
+				alerts: async (_parent: unknown, args: unknown) => {
+					const stationId = (args as { stationId?: string | null })?.stationId ?? undefined;
+					const rows = await listAlerts(db, stationId ?? undefined);
+					return rows.map((r) => ({
+						id: r.id,
+						stationId: r.stationId,
+						bedId: r.bedId,
+						severity: r.severity,
+						message: r.message,
+						acknowledgedBy: r.acknowledgedBy,
+						acknowledgedAt: r.acknowledgedAt ? r.acknowledgedAt.toISOString() : null,
+						createdAt: r.createdAt.toISOString(),
+					}));
+				},
+			},
+			Mutation: {
+				acknowledgeAlert: async (_parent: unknown, args: unknown, _context: Context) => {
+					const { id, acknowledgedBy } = args as { id: string; acknowledgedBy?: string | null };
+					const user = acknowledgedBy ?? 'clinician';
+					let result: any;
+					await db.transaction(async (tx: any) => {
+						result = await acknowledgeAlert(tx, id, user);
+					});
+					if (!result) return null;
+					return {
+						id: result.id,
+						stationId: result.stationId,
+						bedId: result.bedId,
+						severity: result.severity,
+						message: result.message,
+						acknowledgedBy: result.acknowledgedBy,
+						acknowledgedAt: result.acknowledgedAt ? result.acknowledgedAt.toISOString() : null,
+						createdAt: result.createdAt.toISOString(),
+					};
 				},
 			},
 		},

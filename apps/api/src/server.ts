@@ -9,6 +9,7 @@ import { openApiDocument } from './interface/http/openapi.js';
 import type { SendError } from './interface/http/require-scope.js';
 import { registerFhirRoutes } from './interface/http/fhir.js';
 import { registerGraphqlRoutes } from './interface/http/graphql.js';
+import { registerSseRoutes } from './monitoring/sse.js';
 
 export interface ApiServerOptions {
 	pool: pg.Pool;
@@ -62,6 +63,8 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		// their own Patient (see compartment.ts).
 		registerFhirRoutes(app, pool, accessTokens);
 		registerGraphqlRoutes(app, pool, accessTokens, [limiter(sendProblem)], { development });
+		// SSE streams for Alerts and live Observations: rate-limit before auth, auth via Authorization header.
+		registerSseRoutes(app, pool, accessTokens, [limiter(sendProblem)]);
 	}
 
 	// OpenAPI 3.1 description of every surface (RFC 9457 errors for REST, OperationOutcome under /fhir).

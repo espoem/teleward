@@ -58,3 +58,10 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Compartment**: the records a token may see: all of them (`user/*.read`) or only those of its own Patient (`patient/*.read`).
 - **Persisted operation**: a GraphQL document the api knows by its sha256 hash; production runs nothing else.
 - **Relay connection**: a GraphQL pagination shape (edges, nodes, pageInfo, cursors) used by the dashboard lists.
+
+## Vitals, Alerts and outbox (ticket 11)
+
+- **Threshold**: a zod/mini-validated rule that turns a numeric Observation into a normal, warning or critical Alert.
+- **Ward event**: a durable row in `monitoring_ward_events` carrying a per-station sequence number, used for SSE replay after reconnect.
+- **Outbox relay**: the process that reads unpublished outbox rows and publishes them to EventBridge in batches of at most 10.
+- **Notification Lambda**: the SQS-triggered consumer that sends an alert notification, idempotent by event id, using `ReportBatchItemFailures`.

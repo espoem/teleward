@@ -1,6 +1,11 @@
 import { useLocale } from '~/i18n';
 
-const SEVERITIES = { critical: 'severityCritical', warning: 'severityWarning', advisory: 'severityAdvisory' } as const;
+const SEVERITIES = {
+	critical: 'severityCritical',
+	warning: 'severityWarning',
+	advisory: 'severityAdvisory',
+	normal: 'severityNormal',
+} as const;
 const TILE_STATES = { live: 'stateLive', reconnecting: 'stateReconnecting', offline: 'stateOffline' } as const;
 const VITALS = {
 	hr: 'vitalHr',
