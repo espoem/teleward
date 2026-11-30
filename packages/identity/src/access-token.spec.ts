@@ -43,6 +43,40 @@ describe('createAccessTokenVerifier', () => {
 		expect((await verify(await sign())).subject).toBeUndefined();
 	});
 
+	it('returns the Stations named by station-<slug> groups and ignores every other group', async () => {
+		const { stations } = await verify(
+			await sign({ 'cognito:groups': ['doctor', 'station-icu-1', 'station-ward-b', 'stationicu', 'icu-3'] }),
+		);
+		expect([...stations].toSorted()).toEqual(['icu-1', 'ward-b']);
+	});
+
+	it('grants no Station without the claim', async () => {
+		expect((await verify(await sign())).stations.size).toBe(0);
+	});
+
+	it.each([
+		['an upper-case slug', 'station-ICU-1'],
+		['a trailing newline', 'station-icu-1\n'],
+		['a control character', 'station-icu\x011'],
+		['a C1 control', 'station-icu\x851'],
+		['an empty slug', 'station-'],
+		['a leading hyphen', 'station--icu'],
+		['a slash', 'station-icu/1'],
+		['a space', 'station-icu 1'],
+		['a 65 character slug', `station-${'a'.repeat(65)}`],
+	])('a group with %s names no Station', async (_name, group) => {
+		expect((await verify(await sign({ 'cognito:groups': [group] }))).stations.size).toBe(0);
+	});
+
+	it.each([
+		['a string', 'station-icu-1'],
+		['a list of numbers', [1]],
+		['a group over 128 characters', ['a'.repeat(129)]],
+		['more than 100 groups', Array.from({ length: 101 }, (_, i) => `g${i}`)],
+	])('rejects a groups claim that is %s', async (_name, groups) => {
+		await expect(verify(await sign({ 'cognito:groups': groups }))).rejects.toThrow(/./);
+	});
+
 	it.each([
 		['an empty subject', ''],
 		['a subject with a newline', 'abc\ndef'],

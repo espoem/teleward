@@ -396,14 +396,87 @@ describe('acknowledge over GraphQL', () => {
 	});
 
 	it('refuses an acknowledgedBy argument: the user is never client supplied', async () => {
+		const newest = await graphql(stack, doctor, 'alerts', { stationId: STATION, first: 1 });
+		const target = newest.body.data.alerts[0].id;
 		const response = await fetch(`${development.base}/graphql`, {
 			method: 'POST',
 			headers: { ...bearer(await development.token(CLINICIAN)), 'content-type': 'application/json' },
 			body: JSON.stringify({
-				query: `mutation { acknowledgeAlert(id: "${crypto.randomUUID()}", acknowledgedBy: "someone-else") { id } }`,
+				query: `mutation { acknowledgeAlert(id: "${target}", acknowledgedBy: "someone-else") { id } }`,
 			}),
 		});
-		expect(JSON.stringify(await response.json())).toContain('acknowledgedBy');
+		const body = (await response.json()) as {
+			data?: unknown;
+			errors: { message: string; extensions: { code: string } }[];
+		};
+		// A validation error: the operation never ran, so nothing acknowledged anything.
+		expect(body.errors[0]!.extensions.code).toBe('GRAPHQL_VALIDATION_FAILED');
+		expect(body.errors[0]!.message).toContain('acknowledgedBy');
+		expect(body.data).toBeUndefined();
+		const { rows } = await development.pool.query(
+			"SELECT count(*)::int AS n FROM monitoring_alerts WHERE acknowledged_by = 'someone-else'",
+		);
+		expect(rows[0].n).toBe(0);
+	});
+});
+
+const elsewhere = () => stack.token(CLINICIAN, { 'cognito:groups': ['station-icu-2'] });
+const nowhere = () => stack.token(CLINICIAN, { 'cognito:groups': [] });
+
+describe('Station membership (F1)', () => {
+	let alertId: string;
+	beforeAll(async () => {
+		const live = await connect(stack, doctor);
+		await observe(stack, patientId, 'Respiratory rate', '41');
+		alertId = JSON.parse((await live.until(2))[1]!.data).alertId;
+		live.close();
+	});
+
+	it('refuses the stream of a Station the token has no group for, and accepts the one it has', async () => {
+		for (const token of [await elsewhere(), await nowhere()]) {
+			const response = await fetch(`${stack.base}/stations/${STATION}/events`, { headers: bearer(token) });
+			expect(response.status).toBe(403);
+			expect(response.headers.get('content-type')).toContain('application/problem+json');
+		}
+		const member = await stack.token(CLINICIAN, { 'cognito:groups': ['doctor', 'station-icu-1'] });
+		const response = await fetch(`${stack.base}/stations/${STATION}/events`, { headers: bearer(member) });
+		expect(response.status).toBe(200);
+		await response.body?.cancel();
+	});
+
+	it('refuses the Alerts query of a Station the token has no group for', async () => {
+		for (const token of [await elsewhere(), await nowhere()]) {
+			const list = await graphql(stack, token, 'alerts', { stationId: STATION });
+			expect(list.body.errors[0].extensions.code).toBe('FORBIDDEN');
+			expect(JSON.stringify(list.body)).not.toContain(alertId);
+		}
+	});
+
+	it('answers NOT_FOUND, like an unknown id, when acknowledging an Alert of another Station, and changes nothing', async () => {
+		const unknown = await graphql(stack, doctor, 'acknowledge-alert', { id: crypto.randomUUID() });
+		for (const token of [await elsewhere(), await nowhere()]) {
+			const response = await graphql(stack, token, 'acknowledge-alert', { id: alertId });
+			expect(response.body.errors[0]).toEqual(unknown.body.errors[0]);
+			expect(response.body.errors[0].extensions.code).toBe('NOT_FOUND');
+		}
+		const { rows } = await stack.pool.query('SELECT acknowledged_by FROM monitoring_alerts WHERE id = $1', [alertId]);
+		expect(rows[0].acknowledged_by).toBeNull();
+	});
+});
+
+describe('a token with only user/*.write (F2)', () => {
+	it('can acknowledge an Alert of its Station but cannot read Alerts or anything else', async () => {
+		const live = await connect(stack, doctor);
+		await observe(stack, patientId, 'Respiratory rate', '42');
+		const id = JSON.parse((await live.until(2))[1]!.data).alertId;
+		live.close();
+		const writer = await stack.token('openid user/*.write', { sub: crypto.randomUUID() });
+		expect((await graphql(stack, writer, 'alerts', { stationId: STATION })).body.errors[0].extensions.code).toBe(
+			'FORBIDDEN',
+		);
+		const ack = await graphql(stack, writer, 'acknowledge-alert', { id });
+		expect(ack.status).toBe(200);
+		expect(ack.body.data.acknowledgeAlert.id).toBe(id);
 	});
 });
 

@@ -3,7 +3,11 @@ import { createExpressApp } from '../server.js';
 
 // The heartbeat bound is configuration, so it is checked where the server is built, without a database.
 const build = (sse: object) =>
-	createExpressApp({ pool: {} as pg.Pool, accessTokens: async () => ({ scopes: new Set() }), sse });
+	createExpressApp({
+		pool: {} as pg.Pool,
+		accessTokens: async () => ({ scopes: new Set(), stations: new Set() }),
+		sse,
+	});
 
 describe('SSE options', () => {
 	it('accepts the default and a faster heartbeat', () => {

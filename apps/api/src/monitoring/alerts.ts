@@ -1,4 +1,4 @@
-import { desc, eq, and, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { createDomainEvent } from '@teleward/domain';
 import type { AlertAcknowledgedPayload, AlertRaisedPayload } from '@teleward/monitoring-protocol';
 import type { Database } from '../infrastructure/persistence/database.js';
@@ -63,21 +63,25 @@ export interface AcknowledgeResult {
 /**
  * Acknowledges an Alert for `subject`. The UPDATE itself carries the "not yet acknowledged" predicate, so two
  * clinicians who press the button together cannot both win: one gets `changed: true`, the other sees who was first.
- * Resolves `undefined` when no such Alert exists.
+ * Only Alerts of the caller's `stations` are visible: an Alert of another Station is indistinguishable from one
+ * that does not exist, so its id leaks nothing. Resolves `undefined` in both cases.
  */
 export async function acknowledgeAlert(
 	db: Database,
 	alertId: string,
 	subject: string,
+	stations: ReadonlySet<string>,
 ): Promise<AcknowledgeResult | undefined> {
+	if (stations.size === 0) return undefined;
+	const visible = and(eq(monitoringAlerts.id, alertId), inArray(monitoringAlerts.stationId, [...stations]));
 	return db.transaction(async (tx) => {
 		const [updated] = await tx
 			.update(monitoringAlerts)
 			.set({ acknowledgedBy: subject, acknowledgedAt: new Date() })
-			.where(and(eq(monitoringAlerts.id, alertId), isNull(monitoringAlerts.acknowledgedAt)))
+			.where(and(visible, isNull(monitoringAlerts.acknowledgedAt)))
 			.returning();
 		if (!updated) {
-			const [existing] = await tx.select().from(monitoringAlerts).where(eq(monitoringAlerts.id, alertId));
+			const [existing] = await tx.select().from(monitoringAlerts).where(visible);
 			return existing ? { alert: existing, changed: false } : undefined;
 		}
 		const payload: AlertAcknowledgedPayload = {

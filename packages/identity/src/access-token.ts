@@ -19,6 +19,8 @@ const AccessTokenClaims = z.object({
 	scope: z.optional(z.string()),
 	// Cognito's stable user id. It names who acknowledged an Alert, so it must be a printable id of sane length.
 	sub: z.optional(z.string().check(z.minLength(1), z.maxLength(128), z.regex(/^[\x21-\x7e]+$/))),
+	// Cognito lists the user's groups in the access token. Station membership is the groups named `station-<slug>`.
+	'cognito:groups': z.optional(z.array(z.string().check(z.maxLength(128))).check(z.maxLength(100))),
 	// SMART launch context: the one Patient a patient/*.read token may read. The pre-token trigger sets it.
 	patient: z.optional(z.uuid()),
 });
@@ -28,8 +30,25 @@ export interface VerifiedAccessToken {
 	scopes: ReadonlySet<string>;
 	/** The Patient a `patient/*` token is limited to; absent when the identity provider linked none. */
 	patientId?: string;
+	/** The Stations the user may read and acknowledge (Cognito groups `station-<slug>`); empty grants none. */
+	stations: ReadonlySet<string>;
 	/** The user the token was issued to (`sub`); absent when the identity provider sent none. */
 	subject?: string;
+}
+
+/** Prefix of the Cognito group that makes a user a member of a Station. */
+export const STATION_GROUP_PREFIX = 'station-';
+const STATION_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** The Station slugs named by `station-<slug>` groups. A group with an invalid slug names no Station. */
+export function stationsOfGroups(groups: readonly string[]): ReadonlySet<string> {
+	const stations = new Set<string>();
+	for (const group of groups) {
+		if (!group.startsWith(STATION_GROUP_PREFIX)) continue;
+		const slug = group.slice(STATION_GROUP_PREFIX.length);
+		if (STATION_SLUG.test(slug)) stations.add(slug);
+	}
+	return stations;
 }
 
 export type AccessTokenVerifier = (token: string) => Promise<VerifiedAccessToken>;
@@ -59,6 +78,7 @@ export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): 
 		}
 		return {
 			scopes: scopesOfClaim(claims.scope ?? '', options.resourceServer ?? DEFAULT_RESOURCE_SERVER),
+			stations: stationsOfGroups(claims['cognito:groups'] ?? []),
 			...(claims.patient ? { patientId: claims.patient } : {}),
 			...(claims.sub ? { subject: claims.sub } : {}),
 		};

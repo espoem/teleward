@@ -60,7 +60,14 @@ export async function startClinicalStack(
 }
 
 function sign(key: CryptoKey, scope: string, claims: Record<string, unknown>): Promise<string> {
-	return new SignJWT({ token_use: 'access', client_id: clientId, scope, sub: crypto.randomUUID(), ...claims })
+	return new SignJWT({
+		token_use: 'access',
+		client_id: clientId,
+		scope,
+		sub: crypto.randomUUID(),
+		'cognito:groups': ['station-icu-1'],
+		...claims,
+	})
 		.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
 		.setIssuer(issuer)
 		.setIssuedAt()

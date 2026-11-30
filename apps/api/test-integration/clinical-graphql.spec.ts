@@ -60,9 +60,14 @@ describe('access (F1)', () => {
 		expect(JSON.stringify(response.body)).not.toContain('edges');
 	});
 
-	it('answers 401 for a bad token and 403 for a token without a read scope', async () => {
+	it('answers 401 for a bad token, 403 for a token with no clinical scope, and an error for a write-only token', async () => {
 		expect((await persistedPage(production, 'not-a-jwt', { first: 5 })).status).toBe(401);
-		expect((await persistedPage(production, await production.token(WRITE_ONLY), { first: 5 })).status).toBe(403);
+		expect((await persistedPage(production, await production.token('openid launch'), { first: 5 })).status).toBe(403);
+		// The gate lets user/*.write through so the acknowledge mutation is reachable; a read still fails closed.
+		const writeOnly = await persistedPage(production, await production.token(WRITE_ONLY), { first: 5 });
+		expect(writeOnly.status).toBe(200);
+		expect(writeOnly.body.errors[0].extensions.code).toBe('FORBIDDEN');
+		expect(writeOnly.body.data).toBeFalsy();
 	});
 
 	it('gives a patient token only its own Patient and a patient token with no link an error', async () => {

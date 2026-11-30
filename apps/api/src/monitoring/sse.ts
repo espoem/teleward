@@ -7,6 +7,7 @@ import type { AccessTokenVerifier } from '@teleward/identity';
 import { parseEventId, RESET_EVENT, StationId } from '@teleward/monitoring-protocol';
 import { createDatabase, type Database } from '../infrastructure/persistence/database.js';
 import { sendProblem } from '../interface/http/problem.js';
+import { accessTokenOf } from '../interface/http/compartment.js';
 import { requireScope } from '../interface/http/require-scope.js';
 import { latestSeq, wardEventsAfter } from './ward-events.js';
 
@@ -14,7 +15,7 @@ import { latestSeq, wardEventsAfter } from './ward-events.js';
  * Server-Sent Events for one Station (WHATWG SSE). Each message's `id` is the Ward event's sequence number in the
  * Station's durable log, so a client that reconnects with `Last-Event-ID` is replayed exactly what it missed.
  *
- * - Auth: `Authorization: Bearer` with `user/*.read`, never a URL token. The rate limiter runs before it (`preAuth`).
+ * - Auth: `Authorization: Bearer` with `user/*.read` and membership of the Station, never a URL token. The rate limiter runs before it (`preAuth`).
  * - Delivery: every stream tails the log by sequence number, so replay and live delivery are one code path, and an
  *   event committed by any api task reaches every client within one poll.
  * - Heartbeats: an SSE comment at most `heartbeatMs` apart, under the ALB's 60 s idle timeout.
@@ -57,6 +58,10 @@ export function registerSseRoutes(
 	async function handler(req: Request, res: Response): Promise<void> {
 		const station = StationId.safeParse(req.params['stationId']);
 		if (!station.success) return sendProblem(res, 404);
+		// Membership comes from the token's `station-<slug>` groups; no group, no stream.
+		if (!accessTokenOf(res).stations.has(station.data)) {
+			return sendProblem(res, 403, 'The access token grants no access to this Station.');
+		}
 		const header = req.get('last-event-id');
 		const after = header === undefined ? undefined : parseEventId(header);
 		if (header !== undefined && after === undefined) {

@@ -16,7 +16,7 @@ import { createDatabase } from '../../infrastructure/persistence/database.js';
 import { acknowledgeAlert, listAlerts, MAX_ALERTS, type AlertRow } from '../../monitoring/alerts.js';
 import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, PageSize } from '../../infrastructure/persistence/paging.js';
 import { clinicalEncounters, clinicalObservations } from '../../infrastructure/persistence/schema.js';
-import { accessTokenOf, compartmentOf, READ_SCOPES } from './compartment.js';
+import { accessTokenOf, compartmentOf, READ_SCOPES, WRITE_SCOPE } from './compartment.js';
 import { complexityLimit } from './graphql-limits.js';
 import persistedOperations from './persisted-operations.json' with { type: 'json' };
 import { requireScope } from './require-scope.js';
@@ -176,7 +176,7 @@ function compartmentFrom(context: Context): Compartment {
 }
 
 /** Alerts are ward-wide clinical data: a clinician scope reads them, a patient scope never does. */
-function requireClinician(context: Context, scope: 'user/*.read' | 'user/*.write') {
+function requireClinician(context: Context, scope: 'user/*.read' | typeof WRITE_SCOPE) {
 	const token = accessTokenOf(context.res);
 	if (!token.scopes.has(scope)) {
 		throw new GraphQLError(`The access token lacks the ${scope} scope.`, { extensions: { code: 'FORBIDDEN' } });
@@ -233,6 +233,13 @@ export function registerGraphqlRoutes(
 					requireClinician(context, 'user/*.read');
 					const parsed = AlertArgs.safeParse(args);
 					if (!parsed.success) throw invalidArgument(String(parsed.error.issues[0]?.path[0] ?? 'arguments'));
+					const { stations } = accessTokenOf(context.res);
+					// A Station is public knowledge, so a clinician outside it learns nothing but the refusal.
+					if (!stations.has(parsed.data.stationId)) {
+						throw new GraphQLError('The access token grants no access to this Station.', {
+							extensions: { code: 'FORBIDDEN' },
+						});
+					}
 					const alerts = await listAlerts(db, parsed.data.stationId, parsed.data.first ?? MAX_ALERTS);
 					return alerts.map(alertToGraphql);
 				},
@@ -240,13 +247,13 @@ export function registerGraphqlRoutes(
 			Mutation: {
 				// Who acknowledges comes from the verified token, never from an argument a client could forge.
 				acknowledgeAlert: async (_parent: unknown, args: unknown, context: Context) => {
-					const token = requireClinician(context, 'user/*.write');
+					const token = requireClinician(context, WRITE_SCOPE);
 					const parsed = AcknowledgeArgs.safeParse(args);
 					if (!parsed.success) throw invalidArgument('id');
 					if (!token.subject) {
 						throw new GraphQLError('The access token names no user.', { extensions: { code: 'FORBIDDEN' } });
 					}
-					const result = await acknowledgeAlert(db, parsed.data.id.toLowerCase(), token.subject);
+					const result = await acknowledgeAlert(db, parsed.data.id.toLowerCase(), token.subject, token.stations);
 					if (!result) throw new GraphQLError('Alert not found.', { extensions: { code: 'NOT_FOUND' } });
 					return alertToGraphql(result.alert);
 				},
@@ -275,6 +282,14 @@ export function registerGraphqlRoutes(
 		],
 	});
 
-	// Same gates as /fhir, in the same order: rate limit (in preAuth), then the verified access token, then the resolvers.
-	app.use('/graphql', ...preAuth, requireScope(accessTokens, READ_SCOPES), yoga as unknown as RequestHandler);
+	// Same gates as /fhir, in the same order: rate limit (in preAuth), then the verified access token, then the
+	// resolvers. The gate only asks for some clinical scope, so a token that holds just `user/*.write` can reach the
+	// acknowledge mutation; each resolver then enforces the exact scope its operation needs (reads fail closed in
+	// `compartmentFrom` and `requireClinician`).
+	app.use(
+		'/graphql',
+		...preAuth,
+		requireScope(accessTokens, [...READ_SCOPES, WRITE_SCOPE]),
+		yoga as unknown as RequestHandler,
+	);
 }
