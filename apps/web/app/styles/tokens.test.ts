@@ -170,4 +170,22 @@ describe('design tokens', () => {
 		const shell = readFileSync(join(import.meta.dirname, 'shell.css'), 'utf8');
 		expect(shell).toMatch(/var\(--font-figure\)[\s\S]{0,80}font-variant-numeric: tabular-nums/);
 	});
+
+	// The contrast pairs above only matter if the marks the UI draws use those very tokens.
+	it.each(['critical', 'warning', 'advisory', 'normal'] as const)(
+		'draws the %s mark with the fill and on-fill tokens whose contrast is checked',
+		(severity) => {
+			const shell = parseCss(readFileSync(join(import.meta.dirname, 'shell.css'), 'utf8'));
+			const used = new Map<string, string>();
+			shell.walkRules(`.mark-${severity}`, (rule) => {
+				rule.walkDecls((decl) => {
+					used.set(decl.prop, decl.value);
+				});
+			});
+			expect(used.get('background')).toBe(`var(--color-severity-${severity}-fill)`);
+			expect(used.get('color')).toBe(`var(--color-severity-${severity}-on-fill)`);
+			const checked = pairs.map(([foreground, background]) => `${foreground} on ${background}`);
+			expect(checked).toContain(`--color-severity-${severity}-on-fill on --color-severity-${severity}-fill`);
+		},
+	);
 });

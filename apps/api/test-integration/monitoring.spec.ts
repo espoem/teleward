@@ -206,6 +206,18 @@ describe('live vitals and Alerts', () => {
 		expect(seqs).toEqual(Array.from({ length: 25 }, (_, index) => before + index + 1));
 	});
 
+	it('writes a heartbeat within 15 seconds on a default server, so an idle stream never meets the 60 s timeout', async () => {
+		const quiet = await connect(stack, doctor);
+		const started = Date.now();
+		while (!quiet.comments.some((comment) => comment.includes('heartbeat')) && Date.now() < started + 20_000) {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		expect(quiet.comments.some((comment) => comment.includes('heartbeat'))).toBe(true);
+		// The 15 s configured maximum, with a second of slack for the poll and the scheduler.
+		expect(Date.now() - started).toBeLessThanOrEqual(16_000);
+		quiet.close();
+	}, 30_000);
+
 	it('sends heartbeats and a retry hint while the stream is quiet', async () => {
 		const token = await tight.token(CLINICIAN);
 		const quiet = await connect(tight, token);
@@ -299,6 +311,28 @@ describe('Last-Event-ID replay', () => {
 		expect(events.map((event) => event.event)).toEqual(['reset', 'observation']);
 		expect(Number(events[0]!.id)).toBe(start + 1);
 		expect(Number(events[1]!.id)).toBe(start + 2);
+	});
+});
+
+describe('the replay window on the live tail (F8)', () => {
+	it('does not deliver an event older than the window that appears behind the tail', async () => {
+		const token = await tight.token(CLINICIAN);
+		const tightPatient = await createPatient(tight);
+		const live = await connect(tight, token);
+		// The first event proves the tail is running.
+		await observe(tight, tightPatient, 'Heart rate', '80');
+		const [firstEvent] = await live.until(1);
+		// A late writer commits an event stamped two hours ago, next in sequence.
+		const { rows } = await tight.pool.query(
+			`WITH next AS (UPDATE monitoring_ward_counters SET last_seq = last_seq + 1 WHERE station_id = $1 RETURNING last_seq)
+			 INSERT INTO monitoring_ward_events (station_id, seq, event_type, payload, created_at)
+			 SELECT $1, last_seq, 'observation', '{}', now() - interval '2 hours' FROM next RETURNING seq`,
+			[STATION],
+		);
+		await observe(tight, tightPatient, 'Heart rate', '81');
+		const events = await live.until(2);
+		expect(Number(events[1]!.id)).toBe(Number(rows[0].seq) + 1);
+		expect(seqOf(events)).toEqual([Number(firstEvent!.id), Number(rows[0].seq) + 1]);
 	});
 });
 

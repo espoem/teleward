@@ -1,5 +1,5 @@
 import * as z from 'zod/mini';
-import { StationId } from '@teleward/monitoring-protocol';
+import { AlertAcknowledgedPayload, AlertRaisedPayload, StationId } from '@teleward/monitoring-protocol';
 import acknowledgeDocument from '~/graphql/acknowledge-alert.graphql?raw';
 import alertsDocument from '~/graphql/alerts.graphql?raw';
 import { persistedRequest } from '~/graphql/persisted';
@@ -9,10 +9,11 @@ const AlertRow = z.object({
 	stationId: StationId,
 	observationId: z.uuid(),
 	severity: z.enum(['warning', 'critical']),
-	code: z.string(),
-	value: z.string(),
-	unit: z.nullable(z.string()),
-	acknowledgedBy: z.nullable(z.string()),
+	// The bounds of the protocol: what the api cannot send, the page does not render.
+	code: AlertRaisedPayload.shape.code,
+	value: AlertRaisedPayload.shape.value,
+	unit: AlertRaisedPayload.shape.unit,
+	acknowledgedBy: z.nullable(AlertAcknowledgedPayload.shape.acknowledgedBy),
 	acknowledgedAt: z.nullable(z.iso.datetime()),
 	createdAt: z.iso.datetime(),
 });
@@ -21,7 +22,11 @@ export type AlertRow = z.infer<typeof AlertRow>;
 const AlertsResponse = z.object({ data: z.object({ alerts: z.array(AlertRow) }) });
 const AcknowledgeResponse = z.object({
 	data: z.object({
-		acknowledgeAlert: z.object({ id: z.uuid(), acknowledgedBy: z.string(), acknowledgedAt: z.iso.datetime() }),
+		acknowledgeAlert: z.object({
+			id: z.uuid(),
+			acknowledgedBy: AlertAcknowledgedPayload.shape.acknowledgedBy,
+			acknowledgedAt: z.iso.datetime(),
+		}),
 	}),
 });
 export type Acknowledgement = z.infer<typeof AcknowledgeResponse>['data']['acknowledgeAlert'];

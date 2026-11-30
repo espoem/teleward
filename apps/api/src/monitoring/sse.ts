@@ -126,7 +126,9 @@ async function stream(
 		after === undefined ? await latestSeq(db, stationId) : await replayStart(db, config, stationId, after, write);
 
 	while (!signal.aborted) {
-		const events = await wardEventsAfter(db, stationId, cursor, { limit: BATCH });
+		// The replay window bounds the tail too: an event stamped before it that appears late is not delivered.
+		const since = new Date(Date.now() - config.replayWindowMs);
+		const events = await wardEventsAfter(db, stationId, cursor, { limit: BATCH, since });
 		for (const event of events) {
 			await write(`id: ${event.seq}\nevent: ${event.eventType}\ndata: ${JSON.stringify(event.payload)}\n\n`);
 			cursor = event.seq;

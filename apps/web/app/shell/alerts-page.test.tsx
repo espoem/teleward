@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '~/i18n';
@@ -24,7 +24,7 @@ const row = (id: string, severity: 'warning' | 'critical', acknowledgedBy: strin
 	severity,
 	code: 'Heart rate',
 	value: severity === 'critical' ? '150' : '120',
-	unit: 'bpm',
+	unit: '/min',
 	acknowledgedBy,
 	acknowledgedAt: acknowledgedBy ? AT : null,
 	createdAt: AT,
@@ -57,8 +57,8 @@ describe('the Alerts page', () => {
 	});
 
 	it.each([
-		['en-US', 'Critical', 'Warning', 'Acknowledge: Heart rate 150 bpm'],
-		['cs-CZ', 'Kritické', 'Varování', 'Potvrdit: Heart rate 150 bpm'],
+		['en-US', 'Critical', 'Warning', 'Acknowledge: Heart rate 150 /min'],
+		['cs-CZ', 'Kritické', 'Varování', 'Potvrdit: Heart rate 150 /min'],
 	])('shows every severity as a shape, a colour and a word in %s', (language, critical, warning, label) => {
 		const { app } = setup(language);
 		act(() => {
@@ -71,12 +71,12 @@ describe('the Alerts page', () => {
 		expect(screen.getByRole('button', { name: label })).toBeTruthy();
 	});
 
-	it('acknowledges with a real, focusable button and announces the result in the status region', () => {
+	it('acknowledges with a real, focusable button and announces the result in the status region', async () => {
 		const { app, dispatched } = setup('en-US');
 		act(() => {
 			app.store.dispatch(alertsLoaded([row(IDS[1]!, 'critical')]));
 		});
-		const button = screen.getByRole('button', { name: 'Acknowledge: Heart rate 150 bpm' });
+		const button = screen.getByRole('button', { name: 'Acknowledge: Heart rate 150 /min' });
 		expect(button.tagName).toBe('BUTTON');
 		expect(button.getAttribute('type')).toBe('button');
 		expect(button.tabIndex).toBe(0);
@@ -88,7 +88,7 @@ describe('the Alerts page', () => {
 			expect.objectContaining({ type: 'monitoring/acknowledgeRequested', payload: { id: IDS[1] } }),
 		);
 		// Pending: still focusable (not `disabled`), and a second press sends nothing.
-		const busy = screen.getByRole('button', { name: 'Acknowledge: Heart rate 150 bpm' });
+		const busy = screen.getByRole('button', { name: 'Acknowledge: Heart rate 150 /min' });
 		expect(busy.textContent).toBe('Acknowledging');
 		expect(busy.getAttribute('aria-disabled')).toBe('true');
 		expect((busy as HTMLButtonElement).disabled).toBe(false);
@@ -103,10 +103,10 @@ describe('the Alerts page', () => {
 		const state = screen.getByText('Acknowledged by user-1');
 		// Focus moved to the status line, so a keyboard user is not dropped onto the page.
 		expect(document.activeElement).toBe(state);
-		expect(screen.getByRole('status').textContent).toBe('Alert acknowledged.');
+		await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Alert acknowledged.'));
 	});
 
-	it('announces a new Alert once, in the language of the page', () => {
+	it('announces a new Alert once, in the language of the page', async () => {
 		const { app } = setup('cs-CZ');
 		act(() => {
 			app.store.dispatch(
@@ -120,13 +120,67 @@ describe('the Alerts page', () => {
 						severity: 'critical',
 						code: 'Heart rate',
 						value: '150',
-						unit: 'bpm',
+						unit: '/min',
 						createdAt: AT,
 					},
 				}),
 			);
 		});
-		expect(screen.getByRole('status').textContent).toBe('Nové upozornění (kritické): Heart rate 150 bpm.');
+		await waitFor(() =>
+			expect(screen.getByRole('status').textContent).toBe('Nové upozornění (kritické): Heart rate 150 /min.'),
+		);
+	});
+
+	// F6: a live region is announced when its text changes, so the node must outlive every announcement.
+	it('keeps one live region mounted and clears it before repeating the same words', () => {
+		vi.useFakeTimers();
+		try {
+			const { app } = setup('en-US');
+			const region = screen.getByRole('status');
+			expect(screen.getAllByRole('status')).toHaveLength(1);
+			const raise = (alertId: string) =>
+				act(() => {
+					app.store.dispatch(
+						eventReceived({
+							type: 'alert.raised',
+							seq: 1,
+							data: {
+								alertId,
+								stationId: 'icu-1',
+								observationId: OBS,
+								severity: 'critical',
+								code: 'Heart rate',
+								value: '150',
+								unit: '/min',
+								createdAt: AT,
+							},
+						}),
+					);
+				});
+			const words = 'New critical Alert: Heart rate 150 /min.';
+			raise(IDS[0]!);
+			act(() => void vi.advanceTimersByTime(100));
+			expect(region.textContent).toBe(words);
+			// A second Alert that reads exactly alike: cleared at once, spoken again a moment later, same node.
+			raise(IDS[1]!);
+			expect(region.textContent).toBe('');
+			act(() => void vi.advanceTimersByTime(100));
+			expect(region.textContent).toBe(words);
+			expect(screen.getByRole('status')).toBe(region);
+			expect(screen.getAllByRole('status')).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not call the first connection a buffering video', () => {
+		const { app } = setup('en-US');
+		expect(screen.queryByText('Buffering')).toBeNull();
+		expect(screen.getByText('Connecting').className).toContain('mark-reconnecting');
+		act(() => {
+			app.store.dispatch(connectionChanged('live'));
+		});
+		expect(screen.queryByText('Connecting')).toBeNull();
 	});
 
 	it.each([
