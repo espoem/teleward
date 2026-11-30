@@ -1,0 +1,728 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f9600688-6139-4d2a-a2dd-4c1531044eb5",
+	"prevIds": ["81d87577-9f36-48b0-80c8-2cbba583da90"],
+	"footprints": [
+		{
+			"statementType": "drop_unique",
+			"statementTarget": ["table", "public", "directory_providers"],
+			"writes": [
+				"s|uq|public.directory_providers.directory_providers_source_id_key",
+				"n|uq|public.directory_providers.directory_providers_source_id_key",
+				"e|uq|public.directory_providers.directory_providers_source_id_key",
+				"n|con|public.directory_providers.directory_providers_source_id_key",
+				"n|rel|public.directory_providers_source_id_key"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "e|col|public.directory_providers.source_id"],
+			"sharedWrites": ["e|uniqueness|public.directory_providers.source_id"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "natural_key"],
+			"writes": [
+				"s|col|public.directory_providers.natural_key",
+				"n|col|public.directory_providers.natural_key",
+				"e|col|public.directory_providers.natural_key"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "version"],
+			"writes": [
+				"s|col|public.directory_providers.version",
+				"n|col|public.directory_providers.version",
+				"e|col|public.directory_providers.version"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "event_id"],
+			"writes": [
+				"s|col|public.directory_providers.event_id",
+				"n|col|public.directory_providers.event_id",
+				"e|col|public.directory_providers.event_id"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "event_time"],
+			"writes": [
+				"s|col|public.directory_providers.event_time",
+				"n|col|public.directory_providers.event_time",
+				"e|col|public.directory_providers.event_time"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "content_hash"],
+			"writes": [
+				"s|col|public.directory_providers.content_hash",
+				"n|col|public.directory_providers.content_hash",
+				"e|col|public.directory_providers.content_hash"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "ico"],
+			"writes": [
+				"s|col|public.directory_providers.ico",
+				"n|col|public.directory_providers.ico",
+				"e|col|public.directory_providers.ico"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "place_of_care_id"],
+			"writes": [
+				"s|col|public.directory_providers.place_of_care_id",
+				"n|col|public.directory_providers.place_of_care_id",
+				"e|col|public.directory_providers.place_of_care_id"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "legal_name"],
+			"writes": [
+				"s|col|public.directory_providers.legal_name",
+				"n|col|public.directory_providers.legal_name",
+				"e|col|public.directory_providers.legal_name"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "provider_type"],
+			"writes": [
+				"s|col|public.directory_providers.provider_type",
+				"n|col|public.directory_providers.provider_type",
+				"e|col|public.directory_providers.provider_type"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "specialties"],
+			"writes": [
+				"s|col|public.directory_providers.specialties",
+				"n|col|public.directory_providers.specialties",
+				"e|col|public.directory_providers.specialties"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "care_forms"],
+			"writes": [
+				"s|col|public.directory_providers.care_forms",
+				"n|col|public.directory_providers.care_forms",
+				"e|col|public.directory_providers.care_forms"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "address"],
+			"writes": [
+				"s|col|public.directory_providers.address",
+				"n|col|public.directory_providers.address",
+				"e|col|public.directory_providers.address"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "geo"],
+			"writes": [
+				"s|col|public.directory_providers.geo",
+				"n|col|public.directory_providers.geo",
+				"e|col|public.directory_providers.geo"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "contacts"],
+			"writes": [
+				"s|col|public.directory_providers.contacts",
+				"n|col|public.directory_providers.contacts",
+				"e|col|public.directory_providers.contacts"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "attribution"],
+			"writes": [
+				"s|col|public.directory_providers.attribution",
+				"n|col|public.directory_providers.attribution",
+				"e|col|public.directory_providers.attribution"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "directory_providers", "updated_at"],
+			"writes": [
+				"s|col|public.directory_providers.updated_at",
+				"n|col|public.directory_providers.updated_at",
+				"e|col|public.directory_providers.updated_at"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": ["column", "public", "directory_providers", "source_id"],
+			"writes": [
+				"s|col|public.directory_providers.source_id",
+				"n|col|public.directory_providers.source_id",
+				"e|col|public.directory_providers.source_id"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": ["column", "public", "directory_providers", "specialty"],
+			"writes": [
+				"s|col|public.directory_providers.specialty",
+				"n|col|public.directory_providers.specialty",
+				"e|col|public.directory_providers.specialty"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "add_unique",
+			"statementTarget": ["table", "public", "directory_providers"],
+			"writes": [
+				"s|uq|public.directory_providers.directory_providers_natural_key_key",
+				"n|uq|public.directory_providers.directory_providers_natural_key_key",
+				"e|uq|public.directory_providers.directory_providers_natural_key_key",
+				"n|con|public.directory_providers.directory_providers_natural_key_key",
+				"n|rel|public.directory_providers_natural_key_key"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "n|col|public.directory_providers.natural_key"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "directory_providers", "directory_providers_name_id_idx"],
+			"writes": [
+				"s|idx|public.directory_providers_name_id_idx",
+				"n|idx|public.directory_providers_name_id_idx",
+				"e|idx|public.directory_providers_name_id_idx",
+				"n|rel|public.directory_providers_name_id_idx"
+			],
+			"reads": [
+				"n|tbl|public.directory_providers",
+				"n|sch|public",
+				"n|col|public.directory_providers.name",
+				"n|col|public.directory_providers.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "directory_providers", "directory_providers_name_trgm_idx"],
+			"writes": [
+				"s|idx|public.directory_providers_name_trgm_idx",
+				"n|idx|public.directory_providers_name_trgm_idx",
+				"e|idx|public.directory_providers_name_trgm_idx",
+				"n|rel|public.directory_providers_name_trgm_idx"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "directory_providers", "directory_providers_municipality_trgm_idx"],
+			"writes": [
+				"s|idx|public.directory_providers_municipality_trgm_idx",
+				"n|idx|public.directory_providers_municipality_trgm_idx",
+				"e|idx|public.directory_providers_municipality_trgm_idx",
+				"n|rel|public.directory_providers_municipality_trgm_idx"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "directory_providers", "directory_providers_specialties_idx"],
+			"writes": [
+				"s|idx|public.directory_providers_specialties_idx",
+				"n|idx|public.directory_providers_specialties_idx",
+				"e|idx|public.directory_providers_specialties_idx",
+				"n|rel|public.directory_providers_specialties_idx"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "n|col|public.directory_providers.specialties"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "directory_providers"],
+			"writes": [
+				"s|ck|public.directory_providers.directory_providers_version_positive",
+				"n|ck|public.directory_providers.directory_providers_version_positive",
+				"e|ck|public.directory_providers.directory_providers_version_positive",
+				"n|con|public.directory_providers.directory_providers_version_positive"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "n|col|public.directory_providers.version"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "directory_providers"],
+			"writes": [
+				"s|ck|public.directory_providers.directory_providers_ico_format",
+				"n|ck|public.directory_providers.directory_providers_ico_format",
+				"e|ck|public.directory_providers.directory_providers_ico_format",
+				"n|con|public.directory_providers.directory_providers_ico_format"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "n|col|public.directory_providers.ico"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "directory_providers"],
+			"writes": [
+				"s|ck|public.directory_providers.directory_providers_content_hash_format",
+				"n|ck|public.directory_providers.directory_providers_content_hash_format",
+				"e|ck|public.directory_providers.directory_providers_content_hash_format",
+				"n|con|public.directory_providers.directory_providers_content_hash_format"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "n|col|public.directory_providers.content_hash"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "directory_providers"],
+			"writes": [
+				"s|ck|public.directory_providers.directory_providers_name_not_blank",
+				"n|ck|public.directory_providers.directory_providers_name_not_blank",
+				"e|ck|public.directory_providers.directory_providers_name_not_blank",
+				"n|con|public.directory_providers.directory_providers_name_not_blank"
+			],
+			"reads": ["n|tbl|public.directory_providers", "n|sch|public", "n|col|public.directory_providers.name"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "natural_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "version",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "event_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "event_time",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "content_hash",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "ico",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "place_of_care_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "legal_name",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "provider_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "specialties",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 1,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "care_forms",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 1,
+				"default": "'{}'",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "address",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "geo",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "contacts",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "attribution",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "updated_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_name_id_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "name",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_name_trgm_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "\"name\" gin_trgm_ops",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "gin",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_municipality_trgm_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "(\"address\"->>'municipality') gin_trgm_ops",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "gin",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_specialties_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "specialties",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "gin",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_natural_key_key",
+				"nameExplicit": false,
+				"columns": ["natural_key"],
+				"nullsNotDistinct": false,
+				"entityType": "uniques"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_version_positive",
+				"value": "\"version\" >= 1",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_ico_format",
+				"value": "\"ico\" ~ '^[0-9]{8}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_content_hash_format",
+				"value": "\"content_hash\" ~ '^sha256:[0-9a-f]{64}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "directory_providers",
+				"name": "directory_providers_name_not_blank",
+				"value": "btrim(\"name\") <> ''",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"directory_providers\",\"source_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"directory_providers\",\"specialty\"]"
+		},
+		{
+			"op": "drop",
+			"key": "uniques\u0000[\"public\",\"directory_providers\",\"directory_providers_source_id_key\"]"
+		}
+	]
+}

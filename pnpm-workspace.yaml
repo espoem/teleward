@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - infra/*
   - scripts
 
 # pnpm 12 runs no dependency build scripts unless listed here.
@@ -24,3 +25,4 @@ minimumReleaseAgeExclude:
   - '@commitlint/resolve-extends@21.3.0'
   - '@commitlint/rules@21.3.0'
   - '@commitlint/types@21.3.0'
+  - '@espoem/proxyloom-contracts@0.1.0'
