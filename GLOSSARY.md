@@ -84,7 +84,16 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 ## Vitals, Alerts and outbox (ticket 11)
 
-- **Threshold**: a zod/mini-validated rule that turns a numeric Observation into a normal, warning or critical Alert.
-- **Ward event**: a durable row in `monitoring_ward_events` carrying a per-station sequence number, used for SSE replay after reconnect.
-- **Outbox relay**: the process that reads unpublished outbox rows and publishes them to EventBridge in batches of at most 10.
-- **Notification Lambda**: the SQS-triggered consumer that sends an alert notification, idempotent by event id, using `ReportBatchItemFailures`.
+- **Station**: the unit of ward monitoring and of event ordering. Every Observation belongs to one Station; until Beds exist, that is the Station named by `MONITORING_STATION_ID`.
+- **Threshold**: typed configuration for one Observation code with up to four strictly increasing bounds (critical low, warning low, warning high, critical high). It classifies a reading as normal, warning or critical.
+- **Severity**: normal, warning or critical. Shown as a token colour, a shape and a word, never colour alone. Only warning and critical raise an Alert.
+- **Alert**: the record that a reading crossed a Threshold, with its Observation, severity and, once acknowledged, who and when.
+- **Acknowledgement**: a clinician's confirmation of an Alert. The first one wins; it is made as the signed-in user.
+- **Ward event**: a row of `monitoring_ward_events` with a gapless per-Station sequence number; the unit of SSE replay.
+- **Replay window**: the age and count limit on what a reconnecting client gets replayed. Beyond it the server sends `reset`.
+- **Reset**: the SSE event that tells a client the server cannot replay what it missed, so it reloads the Alerts and resumes from the position in the event.
+- **Outbox**: rows written in the same transaction as the change they announce, so the change and its message never disagree.
+- **Outbox relay**: the process that publishes unpublished outbox rows to EventBridge in batches of at most 10 and checks the failed entries.
+- **Notification**: the record in `monitoring_alert_notifications` that an Alert event was handled; its key is the CloudEvent id, which makes the consumer idempotent.
+- **Notifier**: the SQS-triggered Lambda that creates Notifications and reports batch item failures.
+- **Dead-letter queue**: where SQS parks a message after 3 failed receives (`maxReceiveCount`).

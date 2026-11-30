@@ -1,22 +1,60 @@
-# ADR 0009: Vitals, Alerts and the Outbox
+# ADR 0009: Vitals, Alerts and the outbox
 
 ## Status
 
-Accepted
+Accepted.
 
 ## Context
 
-Ticket 11 adds live vital-sign Observations over SSE, threshold Alerts, a GraphQL acknowledge mutation, and the outbox path to a notification Lambda.
+Ticket 11 adds the live part of Monitoring: Observations of a Station stream to the browser, a Threshold turns an out-of-range Observation into an Alert, a clinician acknowledges it, and every Alert reaches a notification Lambda through EventBridge and SQS. Three needs shape the design. A browser that reconnects must get what it missed, in order and once. An Alert and the message announcing it must never exist without each other. A notification must happen once for each Alert although every hop of the pipeline delivers at least once.
 
 ## Decision
 
-- SSE uses native Express `res.write` framing; `eventsource-parser` is used on the client. `Last-Event-ID` is read from the header and replayed from the durable `monitoring_ward_events` table keyed by `(station_id, seq)`. Heartbeats are sent every 15 seconds. Auth uses the Bearer token in the `Authorization` header, rate-limited before auth.
-- Thresholds are a zod/mini-validated typed config (`ThresholdSchema`). Severity is `normal`, `warning` or `critical`, each shown with a token colour, a shape and a text label.
-- Acknowledgement runs in a transaction that also appends an outbox row and a ward event.
-- The outbox relay publishes CloudEvents to EventBridge in batches of at most 10 and checks `FailedEntryCount`.
-- EventBridge routes to SQS with a dead-letter queue (`maxReceiveCount: 3`). The notification Lambda uses `ReportBatchItemFailures` and an idempotent consumer keyed by event id.
+### One ordered log per Station
+
+- Every change a client can see is a row in `monitoring_ward_events`, keyed by `(station_id, seq)`. The writer takes the next number from `monitoring_ward_counters` with `INSERT ... ON CONFLICT DO UPDATE SET last_seq = last_seq + 1 RETURNING`, inside its own transaction. The counter row serialises writers of one Station, so the sequence has no gaps and its order is the commit order.
+- A Station is the unit of ordering and access. Until Beds map Patients to Stations, every Observation belongs to the one Station named by `MONITORING_STATION_ID` (default `icu-1`). This is a decision to revisit when the Beds slice lands.
+- The event payload schemas live in `packages/monitoring-protocol`, one zod/mini definition shared by the api, the Lambda and the web app.
+
+### Server-Sent Events
+
+- `GET /stations/:stationId/events` writes SSE frames with `res.write`; the framing is four fixed fields, so no library is needed on the server. The client uses `eventsource-parser` over `fetch`, because the native `EventSource` cannot set an `Authorization` header and the token must never travel in a URL.
+- Order of the middleware: rate limit, then access token, then the `user/*.read` scope, then input validation. A request without a valid token is limited before it is rejected.
+- Every stream, replaying or live, tails the same table by `seq` on a short poll (500 ms by default). There is one code path, and it works unchanged when several api tasks run, because the database is the only shared state. The SSE `id` is the `seq`.
+- Heartbeats are SSE comments at most 15 s apart (the ALB idle timeout is 60 s).
+- The replay window is bounded by age (one hour) and by count (500 events). A client that asks for more, that is ahead of the log, or whose missed events aged out receives a `reset` event carrying the current position. The web app then reloads the Alerts over GraphQL and resumes from that position.
+- A stream lives at most 15 minutes, so a token cannot outlive its expiry by more than that, and the client reconnects with a fresh one. A cap of 200 concurrent streams answers 503 with `Retry-After`. Slow clients are dropped on a write timeout. Shutdown ends every stream first.
+
+### Thresholds and severity
+
+- A Threshold is typed configuration (`ThresholdsSchema`, zod/mini): four optional bounds that must strictly increase, one entry per code. The defaults are bedside adult values for heart rate, SpO2, respiratory rate, systolic blood pressure and body temperature; `MONITORING_THRESHOLDS` overrides them and a malformed value stops the api at start-up.
+- Observation codes are free text (`code.text`), so codes compare trimmed and lower-cased, and a value counts as a reading only when it is a plain decimal number. Hex, exponents and blanks are not readings.
+- Severity is `normal`, `warning` or `critical`. Only the last two raise an Alert. The UI shows each as a token colour, a shape (circle, diamond, triangle) and a word in cs and en.
+
+### Alerts and acknowledgement
+
+- Recording an Observation is one transaction: the Observation row, its ward event, its classification and, for `warning` and `critical`, the Alert row, the `alert.raised` ward event and the outbox row.
+- `acknowledgeAlert(id)` is a GraphQL mutation behind the `user/*.write` scope and a clinician role. The acknowledger is the `sub` of the verified access token, never a client-supplied name. It is a conditional `UPDATE ... WHERE acknowledged_at IS NULL`: the first caller wins, a later or concurrent call returns the stored acknowledgement and writes no event. The operation is registered in the persisted operations manifest, so the api refuses any other document text.
+
+### Outbox, relay and notifier
+
+- The outbox row carries a CloudEvent (`monitoring.alert.raised`, `monitoring.alert.acknowledged`) whose id is the row id, plus the W3C trace context of the request.
+- The relay reads unpublished rows with `FOR UPDATE SKIP LOCKED`, in one transaction per batch of at most 10 (the `PutEvents` limit). It marks a row published only when the entry has an `EventId`; an entry with an `ErrorCode`, a reply whose entry count differs, or a thrown send adds one to `attempts` instead. After 20 attempts a row stops being picked, so one permanently failing message cannot block the queue. Delivery is at least once.
+- EventBridge matches the prefix `monitoring.alert.` and forwards `$.detail` (the bare CloudEvent) to an SQS queue. The queue has a dead-letter queue with `maxReceiveCount` 3.
+- The notifier Lambda reports batch item failures. Its idempotency key is the CloudEvent id, never the EventBridge envelope id (a retried `PutEvents` gets a new envelope). The consumer inserts into `monitoring_alert_notifications` with `ON CONFLICT (event_id) DO NOTHING`; the insert is the dedupe check and the record that the notification happened, in one atomic statement, so racing consumers produce one notification. A malformed message is a batch item failure and ends in the dead-letter queue.
+- The summary a notification carries names the Station, severity and reading, and no patient data.
+
+## Alternatives considered
+
+- An in-memory broadcaster for SSE: it loses events across a restart and cannot serve a second api task.
+- Postgres `LISTEN/NOTIFY` for live delivery: a poll on an indexed primary key is simpler, needs no dedicated connection per stream, and is the same path as replay.
+- `Date.now()` or a `bigserial` as the sequence: neither orders by commit under concurrent transactions.
+- Keying the consumer on the EventBridge envelope id: it changes on a retried publish and would notify twice.
 
 ## Consequences
 
-- Replay is bounded to the most recent 1000 events per station.
-- The Lambda handler is importable for tests and keeps processed event ids in memory.
+- The ward event log grows without bound. A retention job is not part of this ticket; the replay window already ignores old rows, so pruning is safe once added.
+- A breach that repeats raises a new Alert each time. De-duplication belongs with the clinical rules for Alert fatigue and is not decided here.
+- Updating an Observation (`PUT`) does not re-evaluate Thresholds.
+- The acknowledger shown to users is the opaque Cognito `sub` until the directory can resolve names.
+- Floci does not run the Lambda event source mapping without a container socket, so the pipeline test plays the mapping (receive, call the real handler, delete or leave) and the CDK synthesis test asserts the mapping and `ReportBatchItemFailures`. Deployment belongs to ticket 17.

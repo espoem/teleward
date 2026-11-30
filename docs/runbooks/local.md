@@ -264,3 +264,28 @@ podman build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN 
 ```
 
 The consumer depends on the published `@espoem/proxyloom-contracts@0.1.0`; installing it needs the package token from section 2.
+
+## 18. Vitals and Alerts
+
+Observations that cross a Threshold raise Alerts, stream to the browser over SSE, and reach the notifier Lambda through the outbox, EventBridge and SQS ([ADR 0009](../adr/0009-vitals-alerts-and-outbox.md)). Settings of the api:
+
+| Variable                | Default                 | Meaning                                                                   |
+| ----------------------- | ----------------------- | ------------------------------------------------------------------------- |
+| `MONITORING_STATION_ID` | `icu-1`                 | The Station every Observation belongs to (lower-case slug)                |
+| `MONITORING_THRESHOLDS` | built-in adult defaults | JSON array of Thresholds; a malformed value stops the api                 |
+| `EVENT_BUS_NAME`        | unset                   | Starts the outbox relay against this bus; unset leaves rows in the outbox |
+| `OUTBOX_POLL_MS`        | `1000`                  | How often the relay looks for unpublished rows (50 to 60000)              |
+
+The relay talks to the AWS endpoint of the environment. Locally that is floci (section 6); never point it at real AWS from a laptop.
+
+Tests. The pipeline test starts its own floci and PostgreSQL through Testcontainers on free ports (set the Podman variables from section 3 first). It covers batches of 10, a failed entry, an unreachable bus, concurrent relays, duplicate delivery, poison messages and the dead-letter queue:
+
+```sh
+mise exec -- pnpm nx run api:integration         # SSE, replay, acknowledge, outbox pipeline on floci
+mise exec -- pnpm nx run functions:test          # the notifier handler
+mise exec -- pnpm nx run cdk:test                # synthesises the queue, dead-letter queue and Lambda wiring
+mise exec -- pnpm graphql:persist --check        # the persisted operations manifest is current
+mise exec -- pnpm nx run web:test                # the live feed, the Alerts page and the vitals panel
+```
+
+The stream is `GET /stations/:stationId/events` with the access token in an `Authorization: Bearer` header, never in the URL, and an optional `Last-Event-ID` header to resume. A client gets `retry:`, replayed events if any, then `: heartbeat` comments at most every 15 seconds. A `403` means the token lacks `user/*.read`, `429` means the rate limit, and `503` means 200 streams are already open. `apps/api/test-integration/support/sse-client.ts` is a ready fetch-based reader to copy for a script; the sign-in flow of section 5 gives the token.
