@@ -36,6 +36,7 @@
 		"@types/fhir": "0.0.44",
 		"@types/pg": "8.23.1",
 		"drizzle-kit": "1.0.0-rc.6",
+		"eventsource-parser": "4.1.3",
 		"testcontainers": "12.2.2"
 	},
 	"nx": {

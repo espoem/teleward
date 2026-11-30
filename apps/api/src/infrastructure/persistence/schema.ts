@@ -227,6 +227,30 @@ export const monitoringWardEvents = pgTable(
 	],
 );
 
+// 4. Monitoring bounded context: one row per notification the alert-notifier Lambda sent. The CloudEvent id is the
+// primary key, so a duplicate delivery inserts nothing: the row is both the notification and the idempotency record.
+export const monitoringAlertNotifications = pgTable(
+	'monitoring_alert_notifications',
+	{
+		eventId: uuid('event_id').primaryKey(),
+		eventType: text('event_type').notNull(),
+		alertId: uuid('alert_id').notNull(),
+		stationId: text('station_id').notNull(),
+		severity: text('severity'),
+		summary: text('summary').notNull(),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+		notifiedAt: timestamp('notified_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('monitoring_alert_notifications_alert_idx').on(table.alertId),
+		check(
+			'monitoring_alert_notifications_type_value_set',
+			inList('event_type', ['monitoring.alert.raised', 'monitoring.alert.acknowledged']),
+		),
+		check('monitoring_alert_notifications_summary_length', sql`char_length(${table.summary}) BETWEEN 1 AND 500`),
+	],
+);
+
 // 5. Directory bounded context: read model built by the directory consumer Lambda.
 // A projection of provider.upserted events; the content_hash column makes redelivery a no-op and
 // (version, event_time) orders events so an older one never overwrites a newer one.

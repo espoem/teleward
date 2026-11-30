@@ -90,3 +90,23 @@ export function decodeWardEvent(message: { id?: string; event?: string; data: st
 	const parsed = WardEvent.safeParse({ type, seq, data: json });
 	return parsed.success ? parsed.data : undefined;
 }
+
+/** The event types the outbox publishes for an Alert. They are also the EventBridge `detail-type`. */
+export const ALERT_EVENT_TYPES = ['monitoring.alert.raised', 'monitoring.alert.acknowledged'] as const;
+
+const cloudEvent = {
+	specversion: z.literal('1.0'),
+	/** The outbox row id. It stays the same however often the relay publishes the row, so consumers deduplicate on it. */
+	id: z.uuid(),
+	source: z.string().check(z.minLength(1)),
+	time: Instant,
+	/** W3C trace context of the request that raised the event (CloudEvents distributed tracing extension). */
+	traceparent: z.optional(z.string().check(z.regex(/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/))),
+};
+
+/** The CloudEvents 1.0 envelope of an Alert event, as the outbox relay publishes it and the notifier reads it. */
+export const AlertCloudEvent = z.discriminatedUnion('type', [
+	z.object({ ...cloudEvent, type: z.literal('monitoring.alert.raised'), data: AlertRaisedPayload }),
+	z.object({ ...cloudEvent, type: z.literal('monitoring.alert.acknowledged'), data: AlertAcknowledgedPayload }),
+]);
+export type AlertCloudEvent = z.infer<typeof AlertCloudEvent>;

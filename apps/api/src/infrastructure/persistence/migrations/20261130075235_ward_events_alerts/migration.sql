@@ -1,3 +1,16 @@
+CREATE TABLE "monitoring_alert_notifications" (
+	"event_id" uuid PRIMARY KEY,
+	"event_type" text NOT NULL,
+	"alert_id" uuid NOT NULL,
+	"station_id" text NOT NULL,
+	"severity" text,
+	"summary" text NOT NULL,
+	"occurred_at" timestamp with time zone NOT NULL,
+	"notified_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "monitoring_alert_notifications_type_value_set" CHECK (event_type IN ('monitoring.alert.raised', 'monitoring.alert.acknowledged')),
+	CONSTRAINT "monitoring_alert_notifications_summary_length" CHECK (char_length("summary") BETWEEN 1 AND 500)
+);
+--> statement-breakpoint
 CREATE TABLE "monitoring_alerts" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7(),
 	"station_id" text NOT NULL,
@@ -31,6 +44,7 @@ CREATE TABLE "monitoring_ward_events" (
 	CONSTRAINT "monitoring_ward_events_type_value_set" CHECK (event_type IN ('observation', 'alert.raised', 'alert.acknowledged'))
 );
 --> statement-breakpoint
+CREATE INDEX "monitoring_alert_notifications_alert_idx" ON "monitoring_alert_notifications" ("alert_id");--> statement-breakpoint
 CREATE INDEX "monitoring_alerts_station_idx" ON "monitoring_alerts" ("station_id","id");--> statement-breakpoint
 CREATE INDEX "monitoring_ward_events_created_idx" ON "monitoring_ward_events" ("created_at");--> statement-breakpoint
 CREATE INDEX "outbox_unpublished_idx" ON "outbox" ("created_at") WHERE "published_at" IS NULL;--> statement-breakpoint

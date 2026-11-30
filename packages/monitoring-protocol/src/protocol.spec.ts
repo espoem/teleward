@@ -1,4 +1,4 @@
-import { decodeWardEvent, parseEventId, StationId, wardEventsPath } from './protocol.js';
+import { AlertCloudEvent, decodeWardEvent, parseEventId, StationId, wardEventsPath } from './protocol.js';
 
 const ids = {
 	a: '0198b9a0-0000-7000-8000-000000000001',
@@ -93,4 +93,39 @@ describe('decodeWardEvent', () => {
 		],
 		['a bad station', { id: '4', event: 'alert.raised', data: JSON.stringify({ ...raised, stationId: 'ICU' }) }],
 	])('refuses %s', (_name, message) => expect(decodeWardEvent(message)).toBeUndefined());
+});
+
+describe('AlertCloudEvent', () => {
+	const event = {
+		specversion: '1.0',
+		id: '0198b9a0-0000-7000-8000-0000000000aa',
+		source: '/teleward/monitoring',
+		type: 'monitoring.alert.acknowledged',
+		time: at,
+		data: { alertId: ids.a, stationId: 'icu-1', acknowledgedBy: 'user-1', acknowledgedAt: at },
+	};
+
+	it('accepts an acknowledged event, with and without a traceparent', () => {
+		expect(AlertCloudEvent.safeParse(event).success).toBe(true);
+		const traced = { ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' };
+		expect(AlertCloudEvent.safeParse(traced).success).toBe(true);
+	});
+
+	it.each([
+		['a wrong specversion', { ...event, specversion: '0.3' }],
+		['an id that is no uuid', { ...event, id: 'abc' }],
+		['an id with a trailing newline', { ...event, id: `${event.id}\n` }],
+		['an all-blank source', { ...event, source: '' }],
+		['an unknown type', { ...event, type: 'monitoring.alert.deleted' }],
+		['data of another type', { ...event, type: 'monitoring.alert.raised' }],
+		['a bad time', { ...event, time: '2026-13-01T00:00:00Z' }],
+		[
+			'a traceparent with uppercase hex',
+			{ ...event, traceparent: '00-0AF7651916CD43DD8448EB211C80319C-B7AD6B7169203331-01' },
+		],
+		[
+			'a traceparent with a trailing newline',
+			{ ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\n' },
+		],
+	])('refuses %s', (_name, value) => expect(AlertCloudEvent.safeParse(value).success).toBe(false));
 });

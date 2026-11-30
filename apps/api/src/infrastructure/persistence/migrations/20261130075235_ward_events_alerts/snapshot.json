@@ -2,9 +2,22 @@
 	"type": "diff",
 	"version": "10",
 	"dialect": "postgres",
-	"id": "cc4124d7-7576-49c7-860b-6840af9ee608",
+	"id": "b27be07b-eddf-4414-987b-82f4fc6cc522",
 	"prevIds": ["f9600688-6139-4d2a-a2dd-4c1531044eb5", "2f4a9e7a-98ad-48d6-add7-611c14201dd1"],
 	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "monitoring_alert_notifications"],
+			"writes": [
+				"s|tbl|public.monitoring_alert_notifications",
+				"n|tbl|public.monitoring_alert_notifications",
+				"e|tbl|public.monitoring_alert_notifications",
+				"n|rel|public.monitoring_alert_notifications",
+				"n|type|public.monitoring_alert_notifications",
+				"n|rel|public.monitoring_alert_notifications_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
 		{
 			"statementType": "create_table",
 			"statementTarget": ["table", "public", "monitoring_alerts"],
@@ -43,6 +56,26 @@
 				"n|rel|public.monitoring_ward_events_pkey"
 			],
 			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"monitoring_alert_notifications",
+				"monitoring_alert_notifications_alert_idx"
+			],
+			"writes": [
+				"s|idx|public.monitoring_alert_notifications_alert_idx",
+				"n|idx|public.monitoring_alert_notifications_alert_idx",
+				"e|idx|public.monitoring_alert_notifications_alert_idx",
+				"n|rel|public.monitoring_alert_notifications_alert_idx"
+			],
+			"reads": [
+				"n|tbl|public.monitoring_alert_notifications",
+				"n|sch|public",
+				"n|col|public.monitoring_alert_notifications.alert_id"
+			]
 		},
 		{
 			"statementType": "create_index",
@@ -126,6 +159,15 @@
 			"op": "create",
 			"row": {
 				"schema": "public",
+				"name": "monitoring_alert_notifications",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
 				"name": "monitoring_alerts",
 				"isRlsEnabled": false,
 				"entityType": "tables"
@@ -147,6 +189,134 @@
 				"name": "monitoring_ward_events",
 				"isRlsEnabled": false,
 				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "event_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "event_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "alert_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "station_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "severity",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "summary",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "occurred_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "notified_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
 			}
 		},
 		{
@@ -441,6 +611,29 @@
 			"op": "create",
 			"row": {
 				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "monitoring_alert_notifications_alert_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "alert_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
 				"table": "monitoring_alerts",
 				"name": "monitoring_alerts_station_idx",
 				"nameExplicit": true,
@@ -560,6 +753,17 @@
 			"op": "create",
 			"row": {
 				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "monitoring_alert_notifications_pkey",
+				"columns": ["event_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
 				"table": "monitoring_alerts",
 				"name": "monitoring_alerts_pkey",
 				"columns": ["id"],
@@ -576,6 +780,26 @@
 				"columns": ["station_id"],
 				"nameExplicit": false,
 				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "monitoring_alert_notifications_type_value_set",
+				"value": "event_type IN ('monitoring.alert.raised', 'monitoring.alert.acknowledged')",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_notifications",
+				"name": "monitoring_alert_notifications_summary_length",
+				"value": "char_length(\"summary\") BETWEEN 1 AND 500",
+				"entityType": "checks"
 			}
 		},
 		{

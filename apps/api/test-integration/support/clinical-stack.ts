@@ -21,7 +21,7 @@ export interface ClinicalStack {
 
 /** PostgreSQL 18.7 in a container, all migrations applied, and the api listening with a local signing key. */
 export async function startClinicalStack(
-	options: Pick<ApiServerOptions, 'development' | 'monitoring' | 'sse'> = {},
+	options: Pick<ApiServerOptions, 'development' | 'monitoring' | 'sse' | 'rateLimitPerMinute'> = {},
 ): Promise<ClinicalStack> {
 	const container: StartedPostgreSqlContainer = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine')
 		.withDatabase('teleward')
@@ -35,7 +35,12 @@ export async function startClinicalStack(
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
 	const accessTokens = createAccessTokenVerifier({ issuer, clientId, getKey: createLocalJWKSet({ keys: [jwk] }) });
-	const server = createApiServer({ pool, accessTokens, rateLimitPerMinute: 100_000, ...options });
+	const server = createApiServer({
+		pool,
+		accessTokens,
+		rateLimitPerMinute: 1e5,
+		...options,
+	});
 	// Open SSE streams hold `server.close` open: end them first, as the real shutdown does.
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 
