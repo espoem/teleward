@@ -1,8 +1,6 @@
-mutation AcknowledgeAlert($id: ID!, $acknowledgedBy: String) {
-	acknowledgeAlert(id: $id, acknowledgedBy: $acknowledgedBy) {
+mutation AcknowledgeAlert($id: ID!) {
+	acknowledgeAlert(id: $id) {
 		id
-		stationId
-		severity
 		acknowledgedBy
 		acknowledgedAt
 	}

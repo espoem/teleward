@@ -35,10 +35,8 @@ import {
 	ResourceId,
 } from './fhir-schemas.js';
 import { etagOf, parseIfMatch } from './if-match.js';
+import { recordObservation, type MonitoringConfig } from '../../monitoring/observation-intake.js';
 import { requireScope } from './require-scope.js';
-import { raiseAlert as raiseAlertTx } from '../../infrastructure/persistence/monitoring-store.js';
-import { evaluateThreshold, parseObservationValue, DEFAULT_THRESHOLDS } from '../../monitoring/thresholds.js';
-import { broadcast } from '../../monitoring/broadcaster.js';
 
 /** PostgreSQL error codes this api turns into a 400 instead of a 500. */
 const FOREIGN_KEY_VIOLATION = '23503';
@@ -65,14 +63,18 @@ interface Resource<Row extends { id: string; version: number }, Body extends { i
 	filters(search: Search): SQL | undefined;
 	/** Extra checks a body must pass before it is stored; returns the failing element paths. */
 	check?(body: Body, compartment: Compartment): Promise<string[]>;
-	/** Called after a successful create, for side effects such as threshold evaluation. */
-	onCreated?(row: Row): void | Promise<void>;
 }
 
 const patientReferenceId = (value: string): string => value.slice(value.indexOf('/') + 1).toLowerCase();
 
-export function registerFhirRoutes(app: Express, pool: pg.Pool, accessTokens: AccessTokenVerifier): void {
-	const stores = clinicalStores(createDatabase(pool));
+export function registerFhirRoutes(
+	app: Express,
+	pool: pg.Pool,
+	accessTokens: AccessTokenVerifier,
+	monitoring: MonitoringConfig,
+): void {
+	const db = createDatabase(pool);
+	const stores = clinicalStores(db);
 	const guard = (scopes: string | readonly string[]) => requireScope(accessTokens, scopes, sendOutcome);
 	const read = guard(READ_SCOPES);
 	const write = guard(WRITE_SCOPE);
@@ -103,7 +105,11 @@ export function registerFhirRoutes(app: Express, pool: pg.Pool, accessTokens: Ac
 	};
 	const observations: Resource<ObservationRow, z.output<typeof ObservationBody>, z.output<typeof ObservationSearch>> = {
 		type: 'Observation',
-		store: stores.observations,
+		// A new Observation is also a Ward event and may raise an Alert, all in one transaction.
+		store: {
+			...stores.observations,
+			insert: (values) => recordObservation(db, monitoring, values as typeof clinicalObservations.$inferInsert),
+		},
 		body: ObservationBody,
 		search: ObservationSearch,
 		searchParams: ['patient', 'code'],
@@ -114,59 +120,6 @@ export function registerFhirRoutes(app: Express, pool: pg.Pool, accessTokens: Ac
 				search.patient ? eq(clinicalObservations.patientId, patientReferenceId(search.patient)) : undefined,
 				search.code ? eq(clinicalObservations.code, search.code) : undefined,
 			),
-		onCreated: async (row) => {
-			const db = createDatabase(pool);
-			// Durable per-ward sequence for SSE replay of the Observation.
-			await db.transaction(async (tx: any) => {
-				const { monitoringWardEvents } = await import('../../infrastructure/persistence/schema.js');
-				const { eq: eqFn, sql } = await import('drizzle-orm');
-				const [max] = await tx
-					.select({ max: sql`coalesce(max(${monitoringWardEvents.seq}),0)` })
-					.from(monitoringWardEvents)
-					.where(eqFn(monitoringWardEvents.stationId, 'default'));
-				const seq = Number(max?.max ?? 0) + 1;
-				await tx.insert(monitoringWardEvents).values({
-					stationId: 'default',
-					seq,
-					eventType: 'observation',
-					payload: {
-						id: row.id,
-						type: 'observation',
-						code: row.code,
-						value: row.value,
-						unit: row.unit,
-						patientId: row.patientId,
-						createdAt: row.createdAt,
-					},
-				});
-				broadcast('default', 'observation', String(seq), {
-					id: row.id,
-					type: 'observation',
-					code: row.code,
-					value: row.value,
-					unit: row.unit,
-					patientId: row.patientId,
-					createdAt: row.createdAt,
-				});
-				const numeric = parseObservationValue(row.value);
-				const severity = numeric === null ? null : evaluateThreshold(DEFAULT_THRESHOLDS, row.code, numeric);
-				if (severity) {
-					const alert = await raiseAlertTx(tx, {
-						stationId: 'default',
-						severity,
-						message: `${row.code} ${row.value}${row.unit ? ' ' + row.unit : ''}`,
-					});
-					broadcast('default', 'alert', String(alert.seq ?? seq + 1), {
-						id: alert.id,
-						type: 'alert',
-						severity: alert.severity,
-						message: alert.message,
-						stationId: alert.stationId,
-						bedId: alert.bedId,
-					});
-				}
-			});
-		},
 		// An Observation of an Encounter belongs to that Encounter's Patient.
 		async check(body) {
 			if (!body.encounter) return [];
@@ -292,7 +245,6 @@ function registerResource<
 		}
 		try {
 			const row = await resource.store.insert(resource.values(body.data));
-			await resource.onCreated?.(row);
 			sendFhir(res, 201, resource.toFhir(row), { Location: `${path}/${row.id}`, ETag: etagOf(row.version) });
 		} catch (error) {
 			if (!rejectBadWrite(res, resource.type, error)) throw error;

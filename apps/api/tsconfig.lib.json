@@ -16,6 +16,9 @@
 		},
 		{
 			"path": "../../packages/identity/tsconfig.lib.json"
+		},
+		{
+			"path": "../../packages/monitoring-protocol/tsconfig.lib.json"
 		}
 	],
 	"exclude": [

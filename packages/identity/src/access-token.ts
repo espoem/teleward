@@ -17,6 +17,8 @@ const AccessTokenClaims = z.object({
 	// Cognito access tokens normally carry no `aud`; when one is present it must name this client too.
 	aud: z.optional(z.union([z.string(), z.array(z.string())])),
 	scope: z.optional(z.string()),
+	// Cognito's stable user id. It names who acknowledged an Alert, so it must be a printable id of sane length.
+	sub: z.optional(z.string().check(z.minLength(1), z.maxLength(128), z.regex(/^[\x21-\x7e]+$/))),
 	// SMART launch context: the one Patient a patient/*.read token may read. The pre-token trigger sets it.
 	patient: z.optional(z.uuid()),
 });
@@ -26,6 +28,8 @@ export interface VerifiedAccessToken {
 	scopes: ReadonlySet<string>;
 	/** The Patient a `patient/*` token is limited to; absent when the identity provider linked none. */
 	patientId?: string;
+	/** The user the token was issued to (`sub`); absent when the identity provider sent none. */
+	subject?: string;
 }
 
 export type AccessTokenVerifier = (token: string) => Promise<VerifiedAccessToken>;
@@ -56,6 +60,7 @@ export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): 
 		return {
 			scopes: scopesOfClaim(claims.scope ?? '', options.resourceServer ?? DEFAULT_RESOURCE_SERVER),
 			...(claims.patient ? { patientId: claims.patient } : {}),
+			...(claims.sub ? { subject: claims.sub } : {}),
 		};
 	};
 }

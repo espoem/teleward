@@ -9,7 +9,9 @@ import { openApiDocument } from './interface/http/openapi.js';
 import type { SendError } from './interface/http/require-scope.js';
 import { registerFhirRoutes } from './interface/http/fhir.js';
 import { registerGraphqlRoutes } from './interface/http/graphql.js';
-import { registerSseRoutes } from './monitoring/sse.js';
+import type { MonitoringConfig } from './monitoring/observation-intake.js';
+import { registerSseRoutes, type SseOptions, type WardStreams } from './monitoring/sse.js';
+import { DEFAULT_THRESHOLDS } from './monitoring/thresholds.js';
 
 export interface ApiServerOptions {
 	pool: pg.Pool;
@@ -21,6 +23,18 @@ export interface ApiServerOptions {
 	trustProxyHops?: number;
 	/** Development only: GraphQL accepts arbitrary operations and introspection. Default false. */
 	development?: boolean;
+	/** The Station Observations belong to and the Thresholds that raise Alerts. Defaults to `icu-1` and the bedside defaults. */
+	monitoring?: MonitoringConfig;
+	/** Tuning of the SSE streams (heartbeat, poll, replay window). The defaults suit production. */
+	sse?: SseOptions;
+}
+
+/** The Station Observations belong to until Beds map Patients to Stations. */
+const DEFAULT_STATION_ID = 'icu-1';
+
+export interface ApiServer extends Server {
+	/** Ends the open SSE streams so a graceful shutdown is not held open by them. */
+	endStreams(): void;
 }
 
 export function createExpressApp(options: ApiServerOptions): Express {
@@ -28,7 +42,14 @@ export function createExpressApp(options: ApiServerOptions): Express {
 	// FHIR clients send application/fhir+json; both types carry JSON.
 	app.use(express.json({ type: ['application/json', 'application/fhir+json'] }));
 
-	const { pool, accessTokens, rateLimitPerMinute = 300, trustProxyHops = 0, development = false } = options;
+	const {
+		pool,
+		accessTokens,
+		rateLimitPerMinute = 300,
+		trustProxyHops = 0,
+		development = false,
+		monitoring = { stationId: DEFAULT_STATION_ID, thresholds: DEFAULT_THRESHOLDS },
+	} = options;
 	// Off unless set, so a client cannot choose its rate-limit identity with a forged X-Forwarded-For.
 	if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
@@ -61,10 +82,10 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		app.use('/fhir', limiter(sendOutcome));
 		// Clinicians read with user/*.read and write with user/*.write; patients hold patient/*.read and see only
 		// their own Patient (see compartment.ts).
-		registerFhirRoutes(app, pool, accessTokens);
+		registerFhirRoutes(app, pool, accessTokens, monitoring);
 		registerGraphqlRoutes(app, pool, accessTokens, [limiter(sendProblem)], { development });
-		// SSE streams for Alerts and live Observations: rate-limit before auth, auth via Authorization header.
-		registerSseRoutes(app, pool, accessTokens, [limiter(sendProblem)]);
+		// SSE for live Observations and Alerts: rate limit first, then the Authorization header, never a URL token.
+		app.locals['wardStreams'] = registerSseRoutes(app, pool, accessTokens, [limiter(sendProblem)], options.sse);
 	}
 
 	// OpenAPI 3.1 description of every surface (RFC 9457 errors for REST, OperationOutcome under /fhir).
@@ -79,7 +100,8 @@ export function createExpressApp(options: ApiServerOptions): Express {
 	return app;
 }
 
-export function createApiServer(options: ApiServerOptions): Server {
+export function createApiServer(options: ApiServerOptions): ApiServer {
 	const app = createExpressApp(options);
-	return createServer(app);
+	const server = createServer(app);
+	return Object.assign(server, { endStreams: () => (app.locals['wardStreams'] as WardStreams | undefined)?.endAll() });
 }

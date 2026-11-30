@@ -236,6 +236,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@aws-sdk/client-eventbridge':
+        specifier: 3.1179.0
+        version: 3.1179.0
       '@graphql-yoga/plugin-persisted-operations':
         specifier: 4.1.1
         version: 4.1.1(graphql-yoga@6.1.1(graphql@17.1.0)(pino@10.4.0))(graphql@17.1.0)
@@ -263,6 +266,9 @@ importers:
       '@teleward/identity':
         specifier: workspace:*
         version: link:../../packages/identity
+      '@teleward/monitoring-protocol':
+        specifier: workspace:*
+        version: link:../../packages/monitoring-protocol
       drizzle-orm:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)(valibot@1.5.0(@typescript/typescript6@6.0.2))(zod@4.6.7)
@@ -291,9 +297,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@aws-sdk/client-eventbridge':
-        specifier: 3.1179.0
-        version: 3.1179.0
       '@aws-sdk/client-sqs':
         specifier: 3.1179.0
         version: 3.1179.0
@@ -500,6 +503,15 @@ importers:
         version: 4.6.7
 
   packages/media-protocol:
+    dependencies:
+      tslib:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/monitoring-protocol:
     dependencies:
       tslib:
         specifier: 2.9.1

@@ -8,9 +8,9 @@ import {
 	jsonb,
 	pgEnum,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
-	unique,
 	uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -155,7 +155,7 @@ export const clinicalObservations = pgTable(
 	],
 );
 
-// 4. Monitoring bounded context: beds
+// 4. Monitoring bounded context: minimal table to prove migrations
 export const monitoringBeds = pgTable('monitoring_beds', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	stationId: text('station_id').notNull(),
@@ -164,7 +164,12 @@ export const monitoringBeds = pgTable('monitoring_beds', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-// 4. Monitoring bounded context: threshold alerts raised for a Bed
+// Station ids are short slugs: they key the Ward events and travel in SSE query strings.
+export const STATION_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,63}$';
+export const ALERT_SEVERITIES = ['normal', 'warning', 'critical'] as const;
+export const WARD_EVENT_TYPES = ['observation', 'alert.raised', 'alert.acknowledged'] as const;
+
+// 4. Monitoring bounded context: threshold Alerts raised from an Observation
 export const monitoringAlerts = pgTable(
 	'monitoring_alerts',
 	{
@@ -173,25 +178,41 @@ export const monitoringAlerts = pgTable(
 			.default(sql`uuidv7()`),
 		stationId: text('station_id').notNull(),
 		bedId: uuid('bed_id').references(() => monitoringBeds.id),
-		severity: text('severity').notNull().default('normal'),
-		message: text('message'),
+		observationId: uuid('observation_id')
+			.notNull()
+			.references(() => clinicalObservations.id),
+		severity: text('severity').notNull(),
+		code: text('code').notNull(),
+		value: text('value').notNull(),
+		unit: text('unit'),
 		acknowledgedBy: text('acknowledged_by'),
 		acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 	},
 	(table) => [
 		index('monitoring_alerts_station_idx').on(table.stationId, table.id),
-		check('monitoring_alerts_severity_value_set', inList('severity', ['normal', 'warning', 'critical'])),
+		check('monitoring_alerts_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
+		check('monitoring_alerts_severity_value_set', inList('severity', ALERT_SEVERITIES)),
+		// An Alert is acknowledged by someone at some time, or by no one at no time.
+		check(
+			'monitoring_alerts_acknowledged_pair',
+			sql`(${table.acknowledgedBy} IS NULL) = (${table.acknowledgedAt} IS NULL)`,
+		),
 	],
 );
 
-// 4. Monitoring bounded context: durable per-ward event log for SSE replay (Last-Event-ID)
+// 4. Monitoring bounded context: the per-station sequence counter. Every Ward event takes its number by
+// incrementing this row inside its own transaction, so the row lock orders sequence numbers like commits and a
+// reconnecting client never skips a number that commits late.
+export const monitoringWardCounters = pgTable('monitoring_ward_counters', {
+	stationId: text('station_id').primaryKey(),
+	lastSeq: bigint('last_seq', { mode: 'number' }).notNull(),
+});
+
+// 4. Monitoring bounded context: the durable per-station event log that SSE replays after `Last-Event-ID`
 export const monitoringWardEvents = pgTable(
 	'monitoring_ward_events',
 	{
-		id: uuid('id')
-			.primaryKey()
-			.default(sql`uuidv7()`),
 		stationId: text('station_id').notNull(),
 		seq: bigint('seq', { mode: 'number' }).notNull(),
 		eventType: text('event_type').notNull(),
@@ -199,8 +220,10 @@ export const monitoringWardEvents = pgTable(
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 	},
 	(table) => [
-		index('monitoring_ward_events_station_seq_idx').on(table.stationId, table.seq),
-		unique('monitoring_ward_events_station_seq_unique').on(table.stationId, table.seq),
+		primaryKey({ columns: [table.stationId, table.seq] }),
+		index('monitoring_ward_events_created_idx').on(table.createdAt),
+		check('monitoring_ward_events_seq_positive', sql`${table.seq} > 0`),
+		check('monitoring_ward_events_type_value_set', inList('event_type', WARD_EVENT_TYPES)),
 	],
 );
 
@@ -214,14 +237,23 @@ export const directoryProviders = pgTable('directory_providers', {
 });
 
 // 6. Outbox table
-export const outbox = pgTable('outbox', {
-	id: uuid('id').primaryKey(),
-	aggregateType: text('aggregate_type').notNull(),
-	aggregateId: text('aggregate_id').notNull(),
-	eventType: text('event_type').notNull(),
-	payload: jsonb('payload').notNull(),
-	traceContext: jsonb('trace_context'),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-	publishedAt: timestamp('published_at', { withTimezone: true }),
-	attempts: integer('attempts').default(0).notNull(),
-});
+export const outbox = pgTable(
+	'outbox',
+	{
+		id: uuid('id').primaryKey(),
+		aggregateType: text('aggregate_type').notNull(),
+		aggregateId: text('aggregate_id').notNull(),
+		eventType: text('event_type').notNull(),
+		payload: jsonb('payload').notNull(),
+		traceContext: jsonb('trace_context'),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		publishedAt: timestamp('published_at', { withTimezone: true }),
+		attempts: integer('attempts').default(0).notNull(),
+	},
+	// The relay scans only the rows nobody published yet, oldest first.
+	(table) => [
+		index('outbox_unpublished_idx')
+			.on(table.createdAt)
+			.where(sql`${table.publishedAt} IS NULL`),
+	],
+);

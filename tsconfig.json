@@ -16,6 +16,9 @@
 			"path": "./packages/media-protocol"
 		},
 		{
+			"path": "./packages/monitoring-protocol"
+		},
+		{
 			"path": "./apps/stream-sim"
 		},
 		{

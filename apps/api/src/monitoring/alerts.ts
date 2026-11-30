@@ -1,86 +1,106 @@
-import { eq } from 'drizzle-orm';
-import type { Database } from '../infrastructure/persistence/database.js';
-import { monitoringAlerts, monitoringWardEvents } from '../infrastructure/persistence/schema.js';
-import { appendToOutbox } from '../infrastructure/persistence/outbox.js';
+import { desc, eq, and, isNull } from 'drizzle-orm';
 import { createDomainEvent } from '@teleward/domain';
-import { broadcast } from './broadcaster.js';
-import type { Severity } from './thresholds.js';
+import type { AlertAcknowledgedPayload, AlertRaisedPayload } from '@teleward/monitoring-protocol';
+import type { Database } from '../infrastructure/persistence/database.js';
+import { appendToOutbox } from '../infrastructure/persistence/outbox.js';
+import { monitoringAlerts } from '../infrastructure/persistence/schema.js';
+import { appendWardEvent, type Executor } from './ward-events.js';
+import type { AlertSeverity } from './thresholds.js';
+
+export type AlertRow = typeof monitoringAlerts.$inferSelect;
 
 export interface RaiseAlertInput {
 	stationId: string;
-	bedId?: string | null;
-	severity: Severity;
-	message: string;
-	observationId?: string | null;
+	severity: AlertSeverity;
+	observation: { id: string; code: string; value: string; unit: string | null };
 }
 
-export async function raiseAlert(db: Database, input: RaiseAlertInput): Promise<string> {
-	let alertId = '';
-	let seq = 0;
-	await db.transaction(async (tx) => {
-		const [row] = await tx
-			.insert(monitoringAlerts)
-			.values({
-				stationId: input.stationId,
-				bedId: input.bedId ?? null,
-				severity: input.severity,
-				message: input.message,
-			})
-			.returning({ id: monitoringAlerts.id });
-		alertId = row!.id;
+/** The most Alerts one list call returns. */
+export const MAX_ALERTS = 100;
 
-		const event = createDomainEvent('monitoring.alert.raised', {
-			alertId,
-			stationId: input.stationId,
-			bedId: input.bedId ?? null,
-			severity: input.severity,
-			message: input.message,
-			observationId: input.observationId ?? null,
-		});
-
-		await appendToOutbox(tx, event, {
-			aggregateType: 'alert',
-			aggregateId: alertId,
-		});
-
-		// Durable per-ward sequence for SSE replay.
-		const [max] = await tx
-			.select({ max: monitoringWardEvents.seq })
-			.from(monitoringWardEvents)
-			.where(eq(monitoringWardEvents.stationId, input.stationId));
-		seq = Number(max?.max ?? 0) + 1;
-		await tx.insert(monitoringWardEvents).values({
-			stationId: input.stationId,
-			seq,
-			eventType: 'alert',
-			payload: {
-				id: alertId,
-				type: 'alert',
-				severity: input.severity,
-				message: input.message,
-				stationId: input.stationId,
-				bedId: input.bedId ?? null,
-				createdAt: new Date().toISOString(),
-			},
-		});
+/**
+ * Raises an Alert in the caller's transaction: the Alert row, its Ward event for SSE and its outbox row for the
+ * notification path commit together or not at all.
+ */
+export async function raiseAlert(tx: Executor, input: RaiseAlertInput): Promise<AlertRow> {
+	const { stationId, severity, observation } = input;
+	const [alert] = await tx
+		.insert(monitoringAlerts)
+		.values({
+			stationId,
+			severity,
+			observationId: observation.id,
+			code: observation.code,
+			value: observation.value,
+			unit: observation.unit,
+		})
+		.returning();
+	const row = alert!;
+	const payload: AlertRaisedPayload = {
+		alertId: row.id,
+		stationId,
+		observationId: row.observationId,
+		severity,
+		code: row.code,
+		value: row.value,
+		unit: row.unit,
+		createdAt: row.createdAt.toISOString(),
+	};
+	await appendWardEvent(tx, stationId, 'alert.raised', payload);
+	await appendToOutbox(tx, createDomainEvent('monitoring.alert.raised', payload), {
+		aggregateType: 'monitoring',
+		aggregateId: row.id,
 	});
-
-	broadcast(input.stationId, 'alert', String(seq), {
-		id: alertId,
-		type: 'alert',
-		severity: input.severity,
-		message: input.message,
-		stationId: input.stationId,
-		bedId: input.bedId ?? null,
-	});
-	return alertId;
+	return row;
 }
 
-export async function acknowledgeAlert(db: Database, alertId: string, acknowledgedBy: string): Promise<boolean> {
-	const result = await db
-		.update(monitoringAlerts)
-		.set({ acknowledgedBy, acknowledgedAt: new Date() })
-		.where(eq(monitoringAlerts.id, alertId))
-		.returning({ id: monitoringAlerts.id });
-	return result.length > 0;
+export interface AcknowledgeResult {
+	alert: AlertRow;
+	/** `false` when someone had already acknowledged: the first acknowledger stays, nothing is written. */
+	changed: boolean;
+}
+
+/**
+ * Acknowledges an Alert for `subject`. The UPDATE itself carries the "not yet acknowledged" predicate, so two
+ * clinicians who press the button together cannot both win: one gets `changed: true`, the other sees who was first.
+ * Resolves `undefined` when no such Alert exists.
+ */
+export async function acknowledgeAlert(
+	db: Database,
+	alertId: string,
+	subject: string,
+): Promise<AcknowledgeResult | undefined> {
+	return db.transaction(async (tx) => {
+		const [updated] = await tx
+			.update(monitoringAlerts)
+			.set({ acknowledgedBy: subject, acknowledgedAt: new Date() })
+			.where(and(eq(monitoringAlerts.id, alertId), isNull(monitoringAlerts.acknowledgedAt)))
+			.returning();
+		if (!updated) {
+			const [existing] = await tx.select().from(monitoringAlerts).where(eq(monitoringAlerts.id, alertId));
+			return existing ? { alert: existing, changed: false } : undefined;
+		}
+		const payload: AlertAcknowledgedPayload = {
+			alertId: updated.id,
+			stationId: updated.stationId,
+			acknowledgedBy: subject,
+			acknowledgedAt: updated.acknowledgedAt!.toISOString(),
+		};
+		await appendWardEvent(tx, updated.stationId, 'alert.acknowledged', payload);
+		await appendToOutbox(tx, createDomainEvent('monitoring.alert.acknowledged', payload), {
+			aggregateType: 'monitoring',
+			aggregateId: updated.id,
+		});
+		return { alert: updated, changed: true };
+	});
+}
+
+/** The newest Alerts of a Station, newest first (ids are uuidv7, so id order is creation order). */
+export function listAlerts(db: Database, stationId: string, limit: number = MAX_ALERTS): Promise<AlertRow[]> {
+	return db
+		.select()
+		.from(monitoringAlerts)
+		.where(eq(monitoringAlerts.stationId, stationId))
+		.orderBy(desc(monitoringAlerts.id))
+		.limit(Math.min(limit, MAX_ALERTS));
 }

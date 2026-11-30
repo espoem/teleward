@@ -34,6 +34,28 @@ describe('createAccessTokenVerifier', () => {
 		expect([...scopes].toSorted()).toEqual(['launch', 'openid', 'user/*.read']);
 	});
 
+	it('returns the subject of the token', async () => {
+		const { subject } = await verify(await sign({ sub: 'c1f0a7de-0000-4000-8000-000000000001' }));
+		expect(subject).toBe('c1f0a7de-0000-4000-8000-000000000001');
+	});
+
+	it('returns no subject when the token has none', async () => {
+		expect((await verify(await sign())).subject).toBeUndefined();
+	});
+
+	it.each([
+		['an empty subject', ''],
+		['a subject with a newline', 'abc\ndef'],
+		['a subject with a NUL', 'abc\x00'],
+		['a subject with a C1 control', 'abc\x85'],
+		['a subject with DEL', 'abc\x7f'],
+		['a whitespace-only subject', '   '],
+		['a subject over 128 characters', 'a'.repeat(129)],
+		['a numeric subject', 7],
+	])('rejects %s', async (_name, sub) => {
+		await expect(verify(await sign({ sub }))).rejects.toThrow(/./);
+	});
+
 	it.each([
 		['an expired token', () => sign({}, { expires: '-1m' })],
 		['a token signed by another key', () => sign({}, { key: foreignKey })],

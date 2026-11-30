@@ -1,3 +1,4 @@
+import { context as activeContext, propagation } from '@opentelemetry/api';
 import type { DomainEvent } from '@teleward/domain';
 import { outbox } from './schema.js';
 
@@ -11,6 +12,13 @@ export interface OutboxOptions {
 	aggregateType: string;
 	aggregateId: string;
 	traceContext?: Record<string, unknown> | null;
+}
+
+/** The W3C trace context of the active span (`traceparent`, `tracestate`), or `null` outside a trace. */
+export function currentTraceContext(): Record<string, string> | null {
+	const carrier: Record<string, string> = {};
+	propagation.inject(activeContext.active(), carrier);
+	return Object.keys(carrier).length > 0 ? carrier : null;
 }
 
 /**
@@ -35,7 +43,7 @@ export async function appendToOutbox(
 			time: event.occurredAt,
 			data: event.data,
 		},
-		traceContext: options.traceContext ?? null,
+		traceContext: options.traceContext === undefined ? currentTraceContext() : options.traceContext,
 		createdAt: new Date(event.occurredAt),
 		publishedAt: null,
 		attempts: 0,
