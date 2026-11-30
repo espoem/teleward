@@ -1,15 +1,34 @@
-import type { ObservationPayload } from '@teleward/monitoring-protocol';
+import type { ObservationPayload, Severity } from '@teleward/monitoring-protocol';
 import type { ObservationRow } from '../infrastructure/persistence/clinical-store.js';
 import type { Database } from '../infrastructure/persistence/database.js';
 import { clinicalObservations } from '../infrastructure/persistence/schema.js';
 import { raiseAlert } from './alerts.js';
-import { classify, readingOf, type Thresholds } from './thresholds.js';
+import { evaluate, type Thresholds } from './thresholds.js';
 import { appendWardEvent } from './ward-events.js';
 
 export interface MonitoringConfig {
 	/** The Station every Observation belongs to until Beds map Patients to Stations. */
 	stationId: string;
 	thresholds: Thresholds;
+}
+
+/**
+ * The severity of a stored Observation, or `undefined` when none can be given. A quantity is stored as the text of
+ * its number, so `Number` restores exactly the value the client sent, whatever its magnitude. Free text (a
+ * `valueString`) is no reading. An unknown unit is logged and left unclassified.
+ */
+function severityOf(thresholds: Thresholds, observation: ObservationRow): Severity | undefined {
+	if (observation.unit === null) return undefined;
+	const value = Number(observation.value);
+	if (!Number.isFinite(value)) return undefined;
+	const result = evaluate(thresholds, observation.code, value, observation.unit);
+	if (result.outcome === 'unknown-unit') {
+		console.warn('An Observation has a unit no Threshold can convert; it gets no severity.', {
+			code: observation.code,
+			unit: result.unit,
+		});
+	}
+	return result.outcome === 'classified' ? result.severity : undefined;
 }
 
 /**
@@ -25,8 +44,7 @@ export function recordObservation(
 	return db.transaction(async (tx) => {
 		const [row] = await tx.insert(clinicalObservations).values(values).returning();
 		const observation = row!;
-		const reading = readingOf(observation.value);
-		const severity = reading === undefined ? undefined : classify(config.thresholds, observation.code, reading);
+		const severity = severityOf(config.thresholds, observation);
 		const payload: ObservationPayload = {
 			stationId: config.stationId,
 			observationId: observation.id,

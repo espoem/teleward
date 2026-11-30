@@ -6,6 +6,7 @@ import { MAX_ATTEMPTS, MAX_BATCH, relayOnce, startOutboxRelay } from '../src/mon
 import { createDatabase } from '../src/infrastructure/persistence/database.js';
 import { createAlertNotifier } from '../../functions/src/alert-notifier/handler.js';
 import { type ClinicalStack, CLINICIAN, startClinicalStack } from './support/clinical-stack.js';
+import { observationBody } from './support/observation-body.js';
 import {
 	acknowledge,
 	drain,
@@ -71,18 +72,11 @@ async function emptyQueues() {
 	}
 }
 
-async function observe(code: string, value: string) {
+async function observe(code: string, value: string, unit?: string) {
 	const response = await fetch(`${stack.base}/fhir/Observation`, {
 		method: 'POST',
 		headers: { authorization: `Bearer ${await stack.token(CLINICIAN)}`, 'content-type': 'application/fhir+json' },
-		body: JSON.stringify({
-			resourceType: 'Observation',
-			status: 'final',
-			code: { text: code },
-			subject: { reference: `Patient/${patientId}` },
-			effectiveDateTime: new Date().toISOString(),
-			valueString: value,
-		}),
+		body: JSON.stringify(observationBody(patientId, code, value, unit)),
 	});
 	return response.status;
 }

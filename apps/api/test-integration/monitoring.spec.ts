@@ -7,6 +7,7 @@ import {
 	READ_ONLY_CLINICIAN,
 	startClinicalStack,
 } from './support/clinical-stack.js';
+import { observationBody } from './support/observation-body.js';
 import { openStream, type SseStream } from './support/sse-client.js';
 
 const graphqlDocument = (name: string) =>
@@ -57,18 +58,11 @@ async function createPatient(target: ClinicalStack): Promise<string> {
 }
 
 /** Posts an Observation the way a device gateway would; resolves with the FHIR response. */
-async function observe(target: ClinicalStack, patient: string, code: string, value: string) {
+async function observe(target: ClinicalStack, patient: string, code: string, value: string, unit?: string) {
 	const response = await fetch(`${target.base}/fhir/Observation`, {
 		method: 'POST',
 		headers: { ...bearer(await target.token(CLINICIAN)), 'content-type': 'application/fhir+json' },
-		body: JSON.stringify({
-			resourceType: 'Observation',
-			status: 'final',
-			code: { text: code },
-			subject: { reference: `Patient/${patient}` },
-			effectiveDateTime: new Date().toISOString(),
-			valueString: value,
-		}),
+		body: JSON.stringify(observationBody(patient, code, value, unit)),
 	});
 	return { status: response.status, body: (await response.json()) as { id: string } };
 }
@@ -417,6 +411,55 @@ describe('acknowledge over GraphQL', () => {
 			"SELECT count(*)::int AS n FROM monitoring_alerts WHERE acknowledged_by = 'someone-else'",
 		);
 		expect(rows[0].n).toBe(0);
+	});
+});
+
+const alertCount = async () =>
+	Number((await stack.pool.query('SELECT count(*)::int AS n FROM monitoring_alerts')).rows[0].n);
+
+const severities = async (post: () => Promise<unknown>) => {
+	const live = await connect(stack, doctor);
+	const before = await alertCount();
+	await post();
+	const [event] = await live.until(1);
+	live.close();
+	return { severity: JSON.parse(event!.data).severity as string | undefined, raised: (await alertCount()) - before };
+};
+
+describe('classification over HTTP (F3, F4)', () => {
+	it.each([
+		['98.6 degF is a normal temperature', 'Body temperature', '98.6', '[degF]', 'normal', 0],
+		['98.6 degC is critical', 'Body temperature', '98.6', 'Cel', 'critical', 1],
+		['12 kPa systolic is normal', 'Systolic blood pressure', '12', 'kPa', 'normal', 0],
+		['a unit with no conversion gets no severity', 'Body temperature', '310', 'K', undefined, 0],
+		['a heart rate of 1e7 is critical', 'Heart rate', '10000000', '/min', 'critical', 1],
+		['a heart rate of 1e21 is critical', 'Heart rate', '1e21', '/min', 'critical', 1],
+		['a heart rate of exactly 40 is critical', 'Heart rate', '40', '/min', 'critical', 1],
+		['a heart rate of exactly 130 is critical', 'Heart rate', '130', '/min', 'critical', 1],
+		['text with no unit is no reading', 'Heart rate', '150', undefined, undefined, 0],
+	] as const)('%s', async (_name, code, value, unit, severity, raised) => {
+		const posted = unit === undefined ? { valueString: value } : { valueQuantity: { value: Number(value), unit } };
+		const result = await severities(async () => {
+			const response = await fetch(`${stack.base}/fhir/Observation`, {
+				method: 'POST',
+				headers: { ...bearer(await stack.token(CLINICIAN)), 'content-type': 'application/fhir+json' },
+				body: JSON.stringify({ ...observationBody(patientId, code, 'text'), valueString: undefined, ...posted }),
+			});
+			expect(response.status).toBe(201);
+		});
+		expect(result).toEqual({ severity, raised });
+	});
+
+	it('rejects a non-finite quantity at the boundary instead of storing it', async () => {
+		const raw = JSON.stringify(observationBody(patientId, 'Heart rate', '1')).replace('"value":1', '"value":1e999');
+		for (const body of [raw, raw.replace('1e999', '-1e999')]) {
+			const response = await fetch(`${stack.base}/fhir/Observation`, {
+				method: 'POST',
+				headers: { ...bearer(await stack.token(CLINICIAN)), 'content-type': 'application/fhir+json' },
+				body,
+			});
+			expect(response.status).toBe(400);
+		}
 	});
 });
 
