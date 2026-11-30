@@ -107,13 +107,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: read # GITHUB_TOKEN reads @espoem/proxyloom-contracts during the image build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build api image locally
         env:
-          NODE_AUTH_TOKEN: ''
+          # Reaches the build only as a BuildKit secret in the install step; empty for fork pull requests.
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets; gated to same-repo events
         run: |
           docker build -f deploy/api.Dockerfile \
             --secret id=npm_token,env=NODE_AUTH_TOKEN \

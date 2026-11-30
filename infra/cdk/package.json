@@ -1,0 +1,46 @@
+{
+	"name": "@teleward/cdk",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "oxlint --deny-warnings lib test",
+		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"test": "vitest run --config vitest.config.mts"
+	},
+	"dependencies": {
+		"aws-cdk-lib": "2.278.0",
+		"constructs": "10.8.1"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.11",
+		"typescript": "npm:@typescript/typescript6@6.0.2",
+		"vitest": "5.1.2"
+	},
+	"nx": {
+		"name": "cdk",
+		"targets": {
+			"lint": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "oxlint --deny-warnings lib test",
+					"cwd": "infra/cdk"
+				}
+			},
+			"typecheck": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "tsc --noEmit -p tsconfig.json",
+					"cwd": "infra/cdk"
+				}
+			},
+			"test": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "vitest run --config vitest.config.mts",
+					"cwd": "infra/cdk"
+				}
+			}
+		}
+	}
+}

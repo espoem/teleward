@@ -46,6 +46,13 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 - **Provider**: a registered healthcare practitioner or medical organization indexed for public search and care coordination.
 
+## Directory (ticket 16)
+
+- **Directory**: the public, server-rendered, bilingual (cs/en) search over healthcare providers.
+- **Provider read model**: the `directory_providers` table built by the consumer Lambda from `provider.upserted` events.
+- **Consumer Lambda**: the Lambda that validates `provider.upserted` events and upserts the read model.
+- **NRPZS**: National Register of Healthcare Providers, the upstream CC BY 4.0 source.
+
 ## Media path
 
 - **Stream**: the live video of one Bed, a fragmented MP4 pushed by one producer and watched by many viewers. Its id is a lowercase slug such as `bed-1`.

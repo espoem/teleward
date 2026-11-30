@@ -12,6 +12,20 @@ export default defineConfig({
 	envDir: '../..',
 	plugins: [reactRouter()],
 	resolve: { tsconfigPaths: true },
+	// With server rendering, the dev server finds these browser-only dependencies when the first page loads, then
+	// re-optimizes and drops that page's module requests (504 Outdated Optimize Dep), so a cold first load never
+	// hydrates. Listing them up front makes the first optimization complete.
+	optimizeDeps: {
+		include: [
+			'@reduxjs/toolkit',
+			'cockatiel',
+			'oauth4webapi',
+			'react-redux',
+			'redux-saga',
+			'redux-saga/effects',
+			'zod/mini',
+		],
+	},
 	// The browser calls the api on its own origin (no CORS); in production the load balancer routes /graphql to the
 	// api, and the dev server does the same here (docs/adr/0007).
 	server: {
