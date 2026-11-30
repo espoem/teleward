@@ -1,0 +1,377 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "1b24b68d-e5c0-43cf-b912-2c18a9c7af46",
+	"prevIds": ["b27be07b-eddf-4414-987b-82f4fc6cc522"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "monitoring_alert_versions"],
+			"writes": [
+				"s|tbl|public.monitoring_alert_versions",
+				"n|tbl|public.monitoring_alert_versions",
+				"e|tbl|public.monitoring_alert_versions",
+				"n|rel|public.monitoring_alert_versions",
+				"n|type|public.monitoring_alert_versions",
+				"n|rel|public.monitoring_alert_versions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "outbox_aggregate_versions"],
+			"writes": [
+				"s|tbl|public.outbox_aggregate_versions",
+				"n|tbl|public.outbox_aggregate_versions",
+				"e|tbl|public.outbox_aggregate_versions",
+				"n|rel|public.outbox_aggregate_versions",
+				"n|type|public.outbox_aggregate_versions",
+				"n|rel|public.outbox_aggregate_versions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "outbox", "aggregate_version"],
+			"writes": [
+				"s|col|public.outbox.aggregate_version",
+				"n|col|public.outbox.aggregate_version",
+				"e|col|public.outbox.aggregate_version"
+			],
+			"reads": ["n|tbl|public.outbox", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "outbox", "outbox_aggregate_version_uq"],
+			"writes": [
+				"s|idx|public.outbox_aggregate_version_uq",
+				"n|idx|public.outbox_aggregate_version_uq",
+				"e|idx|public.outbox_aggregate_version_uq",
+				"n|rel|public.outbox_aggregate_version_uq"
+			],
+			"reads": [
+				"n|tbl|public.outbox",
+				"n|sch|public",
+				"n|col|public.outbox.aggregate_type",
+				"n|col|public.outbox.aggregate_id",
+				"n|col|public.outbox.aggregate_version"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "monitoring_alerts"],
+			"writes": [
+				"s|ck|public.monitoring_alerts.monitoring_alerts_code_length",
+				"n|ck|public.monitoring_alerts.monitoring_alerts_code_length",
+				"e|ck|public.monitoring_alerts.monitoring_alerts_code_length",
+				"n|con|public.monitoring_alerts.monitoring_alerts_code_length"
+			],
+			"reads": ["n|tbl|public.monitoring_alerts", "n|sch|public", "n|col|public.monitoring_alerts.code"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "monitoring_alerts"],
+			"writes": [
+				"s|ck|public.monitoring_alerts.monitoring_alerts_value_length",
+				"n|ck|public.monitoring_alerts.monitoring_alerts_value_length",
+				"e|ck|public.monitoring_alerts.monitoring_alerts_value_length",
+				"n|con|public.monitoring_alerts.monitoring_alerts_value_length"
+			],
+			"reads": ["n|tbl|public.monitoring_alerts", "n|sch|public", "n|col|public.monitoring_alerts.value"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "monitoring_alerts"],
+			"writes": [
+				"s|ck|public.monitoring_alerts.monitoring_alerts_unit_length",
+				"n|ck|public.monitoring_alerts.monitoring_alerts_unit_length",
+				"e|ck|public.monitoring_alerts.monitoring_alerts_unit_length",
+				"n|con|public.monitoring_alerts.monitoring_alerts_unit_length"
+			],
+			"reads": ["n|tbl|public.monitoring_alerts", "n|sch|public", "n|col|public.monitoring_alerts.unit"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "monitoring_ward_counters"],
+			"writes": [
+				"s|ck|public.monitoring_ward_counters.monitoring_ward_counters_station_slug",
+				"n|ck|public.monitoring_ward_counters.monitoring_ward_counters_station_slug",
+				"e|ck|public.monitoring_ward_counters.monitoring_ward_counters_station_slug",
+				"n|con|public.monitoring_ward_counters.monitoring_ward_counters_station_slug"
+			],
+			"reads": [
+				"n|tbl|public.monitoring_ward_counters",
+				"n|sch|public",
+				"n|col|public.monitoring_ward_counters.station_id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "monitoring_ward_events"],
+			"writes": [
+				"s|ck|public.monitoring_ward_events.monitoring_ward_events_station_slug",
+				"n|ck|public.monitoring_ward_events.monitoring_ward_events_station_slug",
+				"e|ck|public.monitoring_ward_events.monitoring_ward_events_station_slug",
+				"n|con|public.monitoring_ward_events.monitoring_ward_events_station_slug"
+			],
+			"reads": ["n|tbl|public.monitoring_ward_events", "n|sch|public", "n|col|public.monitoring_ward_events.station_id"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "outbox"],
+			"writes": [
+				"s|ck|public.outbox.outbox_aggregate_version_positive",
+				"n|ck|public.outbox.outbox_aggregate_version_positive",
+				"e|ck|public.outbox.outbox_aggregate_version_positive",
+				"n|con|public.outbox.outbox_aggregate_version_positive"
+			],
+			"reads": ["n|tbl|public.outbox", "n|sch|public", "n|col|public.outbox.aggregate_version"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "monitoring_alert_versions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "outbox_aggregate_versions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_versions",
+				"name": "alert_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_versions",
+				"name": "version",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox",
+				"name": "aggregate_version",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox_aggregate_versions",
+				"name": "aggregate_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox_aggregate_versions",
+				"name": "aggregate_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox_aggregate_versions",
+				"name": "last_version",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox",
+				"name": "outbox_aggregate_version_uq",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "aggregate_type",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "aggregate_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "aggregate_version",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox_aggregate_versions",
+				"name": "outbox_aggregate_versions_pkey",
+				"columns": ["aggregate_type", "aggregate_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_versions",
+				"name": "monitoring_alert_versions_pkey",
+				"columns": ["alert_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alert_versions",
+				"name": "monitoring_alert_versions_positive",
+				"value": "\"version\" >= 1",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_code_length",
+				"value": "char_length(\"code\") BETWEEN 1 AND 200",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_value_length",
+				"value": "char_length(\"value\") BETWEEN 1 AND 32",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_alerts",
+				"name": "monitoring_alerts_unit_length",
+				"value": "\"unit\" IS NULL OR char_length(\"unit\") BETWEEN 1 AND 50",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_counters",
+				"name": "monitoring_ward_counters_station_slug",
+				"value": "\"station_id\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "monitoring_ward_events",
+				"name": "monitoring_ward_events_station_slug",
+				"value": "\"station_id\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox",
+				"name": "outbox_aggregate_version_positive",
+				"value": "\"aggregate_version\" >= 1",
+				"entityType": "checks"
+			}
+		}
+	]
+}

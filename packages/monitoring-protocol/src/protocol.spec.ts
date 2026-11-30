@@ -102,6 +102,7 @@ describe('AlertCloudEvent', () => {
 		source: '/teleward/monitoring',
 		type: 'monitoring.alert.acknowledged',
 		time: at,
+		aggregateversion: 2,
 		data: { alertId: ids.a, stationId: 'icu-1', acknowledgedBy: 'user-1', acknowledgedAt: at },
 	};
 
@@ -119,6 +120,15 @@ describe('AlertCloudEvent', () => {
 		['an unknown type', { ...event, type: 'monitoring.alert.deleted' }],
 		['data of another type', { ...event, type: 'monitoring.alert.raised' }],
 		['a bad time', { ...event, time: '2026-13-01T00:00:00Z' }],
+		['no aggregate version', { ...event, aggregateversion: undefined }],
+		['aggregate version 0', { ...event, aggregateversion: 0 }],
+		['a negative aggregate version', { ...event, aggregateversion: -1 }],
+		['a fractional aggregate version', { ...event, aggregateversion: 1.5 }],
+		['an aggregate version over int4', { ...event, aggregateversion: 2_147_483_648 }],
+		['an aggregate version as text', { ...event, aggregateversion: '2' }],
+		['an acknowledger with a newline', { ...event, data: { ...event.data, acknowledgedBy: 'user\n1' } }],
+		['an empty acknowledger', { ...event, data: { ...event.data, acknowledgedBy: '' } }],
+		['an acknowledger over 128 characters', { ...event, data: { ...event.data, acknowledgedBy: 'a'.repeat(129) } }],
 		[
 			'a traceparent with uppercase hex',
 			{ ...event, traceparent: '00-0AF7651916CD43DD8448EB211C80319C-B7AD6B7169203331-01' },
@@ -128,4 +138,63 @@ describe('AlertCloudEvent', () => {
 			{ ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\n' },
 		],
 	])('refuses %s', (_name, value) => expect(AlertCloudEvent.safeParse(value).success).toBe(false));
+});
+
+describe('the bounds of an Alert event (F9)', () => {
+	const raised = {
+		alertId: ids.a,
+		stationId: 'icu-1',
+		observationId: ids.o,
+		severity: 'critical',
+		code: 'Heart rate',
+		value: '150',
+		unit: '/min',
+		createdAt: at,
+	};
+	const envelope = (data: object) => ({
+		specversion: '1.0',
+		id: '0198b9a0-0000-7000-8000-0000000000aa',
+		source: '/teleward/monitoring',
+		type: 'monitoring.alert.raised',
+		time: at,
+		aggregateversion: 1,
+		data,
+	});
+	const accepts = (data: object) => AlertCloudEvent.safeParse(envelope(data)).success;
+
+	it.each([
+		['the longest code', { code: 'c'.repeat(200) }],
+		['the longest value', { value: '9'.repeat(32) }],
+		['the longest unit', { unit: 'u'.repeat(50) }],
+		['no unit', { unit: null }],
+	])('accepts %s', (_name, change) => expect(accepts({ ...raised, ...change })).toBe(true));
+
+	it.each([
+		['a code over 200 characters', { code: 'c'.repeat(201) }],
+		['an empty code', { code: '' }],
+		['a code with a newline', { code: 'Heart\nrate' }],
+		['a code with a C0 control', { code: 'Heart\x01rate' }],
+		['a code with DEL', { code: 'Heart\x7frate' }],
+		['a code with a C1 control', { code: 'Heart\x85rate' }],
+		['a value over 32 characters', { value: '9'.repeat(33) }],
+		['an empty value', { value: '' }],
+		['a value with a control character', { value: '15\x000' }],
+		['a unit over 50 characters', { unit: 'u'.repeat(51) }],
+		['an empty unit', { unit: '' }],
+		['a unit with a newline', { unit: '/min\n' }],
+	])('refuses %s', (_name, change) => expect(accepts({ ...raised, ...change })).toBe(false));
+
+	it('keeps the longest accepted Alert inside the 500 characters of a notification summary', () => {
+		const longest = {
+			...raised,
+			stationId: 'a'.repeat(64),
+			code: 'c'.repeat(200),
+			value: '9'.repeat(32),
+			unit: 'u'.repeat(50),
+		};
+		expect(accepts(longest)).toBe(true);
+		// The wording of `summaryOf` in apps/functions: SEVERITY Alert at <station>: <code> <value> <unit>.
+		const summary = `${longest.severity.toUpperCase()} Alert at ${longest.stationId}: ${longest.code} ${longest.value} ${longest.unit}`;
+		expect(summary.length).toBeLessThan(500);
+	});
 });

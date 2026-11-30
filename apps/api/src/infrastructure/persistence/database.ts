@@ -15,6 +15,7 @@ import {
 	monitoringWardCounters,
 	monitoringWardEvents,
 	outbox,
+	outboxAggregateVersions,
 	users,
 } from './schema.js';
 
@@ -29,6 +30,7 @@ const schema = {
 	monitoringWardCounters,
 	monitoringWardEvents,
 	outbox,
+	outboxAggregateVersions,
 	users,
 };
 

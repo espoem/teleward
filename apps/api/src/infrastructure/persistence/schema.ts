@@ -11,6 +11,7 @@ import {
 	primaryKey,
 	text,
 	timestamp,
+	uniqueIndex,
 	uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -192,6 +193,11 @@ export const monitoringAlerts = pgTable(
 	(table) => [
 		index('monitoring_alerts_station_idx').on(table.stationId, table.id),
 		check('monitoring_alerts_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
+		// The bounds of the protocol schema (`AlertRaisedPayload`), so a row that bypasses the api cannot produce an
+		// event the notifier rejects.
+		check('monitoring_alerts_code_length', sql`char_length(${table.code}) BETWEEN 1 AND 200`),
+		check('monitoring_alerts_value_length', sql`char_length(${table.value}) BETWEEN 1 AND 32`),
+		check('monitoring_alerts_unit_length', sql`${table.unit} IS NULL OR char_length(${table.unit}) BETWEEN 1 AND 50`),
 		check('monitoring_alerts_severity_value_set', inList('severity', ALERT_SEVERITIES)),
 		// An Alert is acknowledged by someone at some time, or by no one at no time.
 		check(
@@ -204,10 +210,14 @@ export const monitoringAlerts = pgTable(
 // 4. Monitoring bounded context: the per-station sequence counter. Every Ward event takes its number by
 // incrementing this row inside its own transaction, so the row lock orders sequence numbers like commits and a
 // reconnecting client never skips a number that commits late.
-export const monitoringWardCounters = pgTable('monitoring_ward_counters', {
-	stationId: text('station_id').primaryKey(),
-	lastSeq: bigint('last_seq', { mode: 'number' }).notNull(),
-});
+export const monitoringWardCounters = pgTable(
+	'monitoring_ward_counters',
+	{
+		stationId: text('station_id').primaryKey(),
+		lastSeq: bigint('last_seq', { mode: 'number' }).notNull(),
+	},
+	(table) => [check('monitoring_ward_counters_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`)],
+);
 
 // 4. Monitoring bounded context: the durable per-station event log that SSE replays after `Last-Event-ID`
 export const monitoringWardEvents = pgTable(
@@ -222,6 +232,7 @@ export const monitoringWardEvents = pgTable(
 	(table) => [
 		primaryKey({ columns: [table.stationId, table.seq] }),
 		index('monitoring_ward_events_created_idx').on(table.createdAt),
+		check('monitoring_ward_events_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
 		check('monitoring_ward_events_seq_positive', sql`${table.seq} > 0`),
 		check('monitoring_ward_events_type_value_set', inList('event_type', WARD_EVENT_TYPES)),
 	],
@@ -249,6 +260,17 @@ export const monitoringAlertNotifications = pgTable(
 		),
 		check('monitoring_alert_notifications_summary_length', sql`char_length(${table.summary}) BETWEEN 1 AND 500`),
 	],
+);
+
+// 4. Monitoring bounded context: the newest outbox version of each Alert the notifier applied. An event is applied
+// only when its version is newer than the stored one, so a late or duplicate delivery never undoes a newer state.
+export const monitoringAlertVersions = pgTable(
+	'monitoring_alert_versions',
+	{
+		alertId: uuid('alert_id').primaryKey(),
+		version: integer('version').notNull(),
+	},
+	(table) => [check('monitoring_alert_versions_positive', sql`${table.version} >= 1`)],
 );
 
 // 5. Directory bounded context: read model built by the directory consumer Lambda.
@@ -301,6 +323,8 @@ export const outbox = pgTable(
 		id: uuid('id').primaryKey(),
 		aggregateType: text('aggregate_type').notNull(),
 		aggregateId: text('aggregate_id').notNull(),
+		// 1, 2, 3 ... per aggregate, allocated in the writing transaction (see `outbox_aggregate_versions`).
+		aggregateVersion: integer('aggregate_version').notNull(),
 		eventType: text('event_type').notNull(),
 		payload: jsonb('payload').notNull(),
 		traceContext: jsonb('trace_context'),
@@ -313,5 +337,20 @@ export const outbox = pgTable(
 		index('outbox_unpublished_idx')
 			.on(table.createdAt)
 			.where(sql`${table.publishedAt} IS NULL`),
+		// One row per version of an aggregate: the relay publishes them in this order, a consumer applies the newest.
+		uniqueIndex('outbox_aggregate_version_uq').on(table.aggregateType, table.aggregateId, table.aggregateVersion),
+		check('outbox_aggregate_version_positive', sql`${table.aggregateVersion} >= 1`),
 	],
+);
+
+// 6. Outbox: the last version given to each aggregate. Writers increment their aggregate's row inside their own
+// transaction, so the row lock queues concurrent writers and version order is commit order.
+export const outboxAggregateVersions = pgTable(
+	'outbox_aggregate_versions',
+	{
+		aggregateType: text('aggregate_type').notNull(),
+		aggregateId: text('aggregate_id').notNull(),
+		lastVersion: integer('last_version').notNull(),
+	},
+	(table) => [primaryKey({ columns: [table.aggregateType, table.aggregateId] })],
 );

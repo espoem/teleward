@@ -523,6 +523,44 @@ describe('a token with only user/*.write (F2)', () => {
 	});
 });
 
+describe('the database refuses what the protocol schemas refuse (F9)', () => {
+	it.each([
+		[
+			'a ward event for station ICU',
+			"INSERT INTO monitoring_ward_events (station_id, seq, event_type, payload) VALUES ('ICU', 1, 'observation', '{}')",
+			/station_slug/,
+		],
+		[
+			'a ward event for a station with a newline',
+			"INSERT INTO monitoring_ward_events (station_id, seq, event_type, payload) VALUES (E'icu\\n', 1, 'observation', '{}')",
+			/station_slug/,
+		],
+		[
+			'a ward counter for station -icu',
+			"INSERT INTO monitoring_ward_counters (station_id, last_seq) VALUES ('-icu', 1)",
+			/station_slug/,
+		],
+	])('refuses %s', async (_name, statement, constraint) => {
+		await expect(stack.pool.query(statement)).rejects.toThrow(constraint);
+	});
+
+	it.each([
+		['a 201 character code', { code: 'c'.repeat(201), value: '1', unit: null }, /code_length/],
+		['an empty code', { code: '', value: '1', unit: null }, /code_length/],
+		['a 33 character value', { code: 'x', value: '9'.repeat(33), unit: null }, /value_length/],
+		['a 51 character unit', { code: 'x', value: '1', unit: 'u'.repeat(51) }, /unit_length/],
+		['an empty unit', { code: 'x', value: '1', unit: '' }, /unit_length/],
+	])('refuses an Alert with %s', async (_name, row, constraint) => {
+		const { rows } = await stack.pool.query('SELECT id FROM clinical_observations LIMIT 1');
+		await expect(
+			stack.pool.query(
+				"INSERT INTO monitoring_alerts (station_id, observation_id, severity, code, value, unit) VALUES ('icu-1', $1, 'critical', $2, $3, $4)",
+				[rows[0].id, row.code, row.value, row.unit],
+			),
+		).rejects.toThrow(constraint);
+	});
+});
+
 describe('one transaction (checklist F)', () => {
 	it('rolls back the Observation, its Ward event and its Alert when the outbox write fails', async () => {
 		await stack.pool.query(`

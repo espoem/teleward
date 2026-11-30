@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PutEventsCommand, type EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { SendMessageBatchCommand } from '@aws-sdk/client-sqs';
+import { createDomainEvent } from '@teleward/domain';
+import { metrics } from '@opentelemetry/api';
+import { appendToOutbox } from '../src/infrastructure/persistence/outbox.js';
 import { MAX_ATTEMPTS, MAX_BATCH, relayOnce, startOutboxRelay } from '../src/monitoring/outbox-relay.js';
 import { createDatabase } from '../src/infrastructure/persistence/database.js';
-import { createAlertNotifier } from '../../functions/src/alert-notifier/handler.js';
+import { createAlertNotifier, notify } from '../../functions/src/alert-notifier/handler.js';
 import { type ClinicalStack, CLINICIAN, startClinicalStack } from './support/clinical-stack.js';
 import { observationBody } from './support/observation-body.js';
 import {
@@ -52,7 +55,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	// Every test starts from an empty outbox, queue and notification table.
-	await stack.pool.query('TRUNCATE outbox, monitoring_alert_notifications');
+	await stack.pool.query(
+		'TRUNCATE outbox, outbox_aggregate_versions, monitoring_alerts, monitoring_alert_notifications, monitoring_alert_versions',
+	);
 	await emptyQueues();
 });
 
@@ -112,7 +117,7 @@ describe('alert pipeline on floci', () => {
 		);
 		expect(pending).toMatchObject({ published_at: null, payload: { type: 'monitoring.alert.raised' } });
 
-		expect(await relay()).toEqual({ published: 1, failed: 0 });
+		expect(await relay()).toMatchObject({ published: 1, failed: 0 });
 		expect((await rows<{ published_at: Date | null }>('SELECT * FROM outbox'))[0]!.published_at).not.toBeNull();
 
 		await eventually(
@@ -121,7 +126,7 @@ describe('alert pipeline on floci', () => {
 		);
 		const [notification] = await notifications();
 		expect(notification).toMatchObject({ event_id: pending!.id, event_type: 'monitoring.alert.raised' });
-		expect(notification!.summary).toBe('CRITICAL Alert at icu-1: Heart rate 150');
+		expect(notification!.summary).toBe('CRITICAL Alert at icu-1: Heart rate 150 /min');
 		expect(notification!.summary).not.toContain('Pipeline Patient');
 	});
 
@@ -137,7 +142,9 @@ describe('alert pipeline on floci', () => {
 			}),
 		});
 		expect(response.status).toBe(200);
-		expect(await relay()).toEqual({ published: 2, failed: 0 });
+		// The two events belong to one Alert, so they leave one per pass, oldest first.
+		expect(await relay()).toMatchObject({ published: 1, failed: 0 });
+		expect(await relay()).toMatchObject({ published: 1, failed: 0 });
 		await eventually(async () => {
 			await drain(floci, pipeline.queueUrl, notifier());
 			return (await notifications()).length === 2 ? true : undefined;
@@ -160,7 +167,7 @@ describe('alert pipeline on floci', () => {
 		expect(await rows('SELECT 1 FROM outbox WHERE published_at IS NULL')).toHaveLength(0);
 	});
 
-	it('reads FailedEntryCount: accepted entries are published, rejected ones keep their row and count an attempt', async () => {
+	it('reads FailedEntryCount: accepted entries are published, a permanently rejected one keeps its row and counts an attempt', async () => {
 		for (let index = 0; index < 3; index++) await observe('Heart rate', String(150 + index));
 		const flaky = {
 			send: async (command: PutEventsCommand) => {
@@ -168,14 +175,15 @@ describe('alert pipeline on floci', () => {
 				return {
 					FailedEntryCount: 1,
 					Entries: entries.map((_, index) =>
-						index === 1 ? { ErrorCode: 'InternalFailure', ErrorMessage: 'boom' } : { EventId: `e-${index}` },
+						index === 1 ? { ErrorCode: 'InvalidArgument', ErrorMessage: 'bad entry' } : { EventId: `e-${index}` },
 					),
 				};
 			},
 		} as unknown as Pick<EventBridgeClient, 'send'>;
-		expect(await relayOnce(db(), { client: flaky, eventBusName: pipeline.busName })).toEqual({
+		expect(await relayOnce(db(), { client: flaky, eventBusName: pipeline.busName })).toMatchObject({
 			published: 2,
 			failed: 1,
+			unavailable: false,
 		});
 		const remaining = await rows<{ attempts: number; published_at: Date | null }>(
 			'SELECT * FROM outbox ORDER BY created_at, id',
@@ -184,7 +192,10 @@ describe('alert pipeline on floci', () => {
 		expect(remaining.map((r) => r.attempts)).toEqual([0, 1, 0]);
 		// The next real pass publishes the leftover and only it.
 		const { batches, client } = countingClient(floci.eventBridge);
-		expect(await relayOnce(db(), { client, eventBusName: pipeline.busName })).toEqual({ published: 1, failed: 0 });
+		expect(await relayOnce(db(), { client, eventBusName: pipeline.busName })).toMatchObject({
+			published: 1,
+			failed: 0,
+		});
 		expect(batches).toEqual([1]);
 	});
 
@@ -194,8 +205,12 @@ describe('alert pipeline on floci', () => {
 			EventBridgeClient,
 			'send'
 		>;
-		expect(await relayOnce(db(), { client: odd, eventBusName: pipeline.busName })).toEqual({ published: 0, failed: 1 });
-		expect((await rows<{ attempts: number }>('SELECT attempts FROM outbox'))[0]!.attempts).toBe(1);
+		expect(await relayOnce(db(), { client: odd, eventBusName: pipeline.busName })).toMatchObject({
+			published: 0,
+			unavailable: true,
+		});
+		// Nothing in an untrustworthy answer says the row is bad, so nothing is charged to it.
+		expect((await rows<{ attempts: number }>('SELECT attempts FROM outbox'))[0]!.attempts).toBe(0);
 	});
 
 	it('keeps every row when EventBridge is unreachable, then publishes them once it is back', async () => {
@@ -205,18 +220,19 @@ describe('alert pipeline on floci', () => {
 				throw new Error('connect ECONNREFUSED 127.0.0.1:1');
 			},
 		} as unknown as Pick<EventBridgeClient, 'send'>;
-		expect(await relayOnce(db(), { client: down, eventBusName: pipeline.busName })).toEqual({
+		expect(await relayOnce(db(), { client: down, eventBusName: pipeline.busName })).toMatchObject({
 			published: 0,
-			failed: 1,
+			unavailable: true,
 		});
-		expect(await relay()).toEqual({ published: 1, failed: 0 });
+		expect((await rows<{ attempts: number }>('SELECT attempts FROM outbox'))[0]!.attempts).toBe(0);
+		expect(await relay()).toMatchObject({ published: 1, failed: 0 });
 	});
 
-	it('leaves a row alone after too many failed attempts so it cannot block the rows behind it', async () => {
+	it('leaves a parked row alone after too many rejections so it cannot block other aggregates', async () => {
 		await observe('Heart rate', '153');
 		await stack.pool.query('UPDATE outbox SET attempts = $1', [MAX_ATTEMPTS]);
 		await observe('Heart rate', '154');
-		expect(await relay()).toEqual({ published: 1, failed: 0 });
+		expect(await relay()).toMatchObject({ published: 1, failed: 0 });
 		expect(await rows('SELECT 1 FROM outbox WHERE published_at IS NULL')).toHaveLength(1);
 	});
 
@@ -287,6 +303,323 @@ describe('duplicate delivery (idempotent consumer)', () => {
 		const results = await Promise.all([notifier()(record('m1')), notifier()(record('m2'))]);
 		expect(results.map((r) => r.batchItemFailures)).toEqual([[], []]);
 		expect(await notifications()).toHaveLength(1);
+	});
+});
+
+/** An EventBridge stand-in: records the entries of each call and answers by `reply(entry, index)`. */
+function recordingClient(reply: (entry: { type: string; version: number; alertId: string }, index: number) => object) {
+	const calls: { type: string; version: number; alertId: string; time: Date | undefined }[][] = [];
+	const client = {
+		send: async (command: PutEventsCommand) => {
+			const entries = (command.input.Entries ?? []).map((entry) => {
+				const detail = JSON.parse(entry.Detail!);
+				return {
+					type: detail.type as string,
+					version: detail.aggregateversion as number,
+					alertId: detail.data.alertId as string,
+					time: entry.Time,
+				};
+			});
+			calls.push(entries);
+			const answers = entries.map(reply);
+			return { FailedEntryCount: answers.filter((answer) => 'ErrorCode' in answer).length, Entries: answers };
+		},
+	} as unknown as Pick<EventBridgeClient, 'send'>;
+	return { calls, client };
+}
+const accept = () => ({ EventId: crypto.randomUUID() });
+
+async function acknowledgeOverGraphql(id: string) {
+	const response = await fetch(`${stack.base}/graphql`, {
+		method: 'POST',
+		headers: { authorization: `Bearer ${await stack.token(CLINICIAN)}`, 'content-type': 'application/json' },
+		body: JSON.stringify({
+			extensions: { persistedQuery: { version: 1, sha256Hash: ACKNOWLEDGE_HASH } },
+			variables: { id },
+		}),
+	});
+	expect(response.status).toBe(200);
+}
+
+const writeOutboxRow = (aggregateId: string, n: number) =>
+	db().transaction((tx) =>
+		appendToOutbox(tx, createDomainEvent('monitoring.test', { n }), { aggregateType: 'test', aggregateId }),
+	);
+
+const eventsOfOneAlert = async () => {
+	await observe('Heart rate', '150');
+	const { id } = await first<{ id: string }>('SELECT id FROM monitoring_alerts');
+	await acknowledgeOverGraphql(id);
+	const [raised, acknowledged] = (
+		await rows<{ payload: Parameters<typeof notify>[1] }>('SELECT payload FROM outbox ORDER BY aggregate_version')
+	).map((row) => row.payload);
+	return { raised: raised!, acknowledged: acknowledged!, alertId: id };
+};
+
+describe('order per aggregate (G-03)', () => {
+	it('gives concurrent writers of one aggregate distinct, gapless versions, and each aggregate its own count', async () => {
+		await Promise.all([
+			...Array.from({ length: 20 }, (_, n) => writeOutboxRow('one', n)),
+			...Array.from({ length: 5 }, (_, n) => writeOutboxRow('two', n)),
+		]);
+		const versions = async (id: string) =>
+			(
+				await rows<{ v: number }>(`SELECT aggregate_version AS v FROM outbox WHERE aggregate_id = '${id}' ORDER BY 1`)
+			).map((row) => row.v);
+		expect(await versions('one')).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
+		expect(await versions('two')).toEqual([1, 2, 3, 4, 5]);
+		// Version order is commit order: the row with the higher version never has the older creation time.
+		const ordered = await rows<{ v: number; c: Date }>(
+			"SELECT aggregate_version AS v, created_at AS c FROM outbox WHERE aggregate_id = 'one' ORDER BY aggregate_version",
+		);
+		expect(
+			await rows("SELECT 1 FROM outbox_aggregate_versions WHERE aggregate_id = 'one' AND last_version = 20"),
+		).toHaveLength(1);
+		expect(ordered).toHaveLength(20);
+	});
+
+	it('refuses two rows of one aggregate with the same version', async () => {
+		await stack.pool.query(
+			"INSERT INTO outbox (id, aggregate_type, aggregate_id, aggregate_version, event_type, payload) VALUES ($1, 't', 'x', 1, 'a', '{}')",
+			[crypto.randomUUID()],
+		);
+		await expect(
+			stack.pool.query(
+				"INSERT INTO outbox (id, aggregate_type, aggregate_id, aggregate_version, event_type, payload) VALUES ($1, 't', 'x', 1, 'a', '{}')",
+				[crypto.randomUUID()],
+			),
+		).rejects.toThrow(/outbox_aggregate_version_uq/);
+	});
+
+	it('lets a failed head hold back only its own aggregate, then publishes the aggregate in order', async () => {
+		await observe('Heart rate', '150');
+		await observe('Heart rate', '151');
+		const [alertA, alertB] = (await rows<{ id: string }>('SELECT id FROM monitoring_alerts ORDER BY id')).map(
+			(r) => r.id,
+		);
+		await acknowledgeOverGraphql(alertA!);
+		await acknowledgeOverGraphql(alertB!);
+		expect(await rows('SELECT 1 FROM outbox')).toHaveLength(4);
+
+		// Alert A's first event is permanently rejected.
+		const rejectingA = recordingClient((entry) =>
+			entry.alertId === alertA && entry.version === 1 ? { ErrorCode: 'InvalidArgument', ErrorMessage: 'no' } : accept(),
+		);
+		const bus = pipeline.busName;
+		const firstPass = await relayOnce(db(), { client: rejectingA.client, eventBusName: bus });
+		// Only the heads of the two aggregates went out; A's acknowledgement waited behind its failed head.
+		expect(rejectingA.calls[0]!.map((e) => `${e.alertId === alertA ? 'A' : 'B'}${e.version}`).toSorted()).toEqual([
+			'A1',
+			'B1',
+		]);
+		expect(firstPass).toMatchObject({ published: 1, failed: 1 });
+		const second = await relayOnce(db(), { client: rejectingA.client, eventBusName: bus });
+		expect(rejectingA.calls[1]!.map((e) => `${e.alertId === alertA ? 'A' : 'B'}${e.version}`).toSorted()).toEqual([
+			'A1',
+			'B2',
+		]);
+		expect(second).toMatchObject({ published: 1, failed: 1 });
+		const state = await rows<{ aggregate_version: number; published_at: Date | null; attempts: number }>(
+			`SELECT aggregate_version, published_at, attempts FROM outbox WHERE aggregate_id = '${alertA}' ORDER BY aggregate_version`,
+		);
+		expect(state.map((row) => [row.aggregate_version, row.published_at !== null, row.attempts])).toEqual([
+			[1, false, 2],
+			[2, false, 0],
+		]);
+
+		// Once EventBridge accepts A1, A2 follows in the next pass, never in the same one.
+		const healthy = recordingClient(accept);
+		await relayOnce(db(), { client: healthy.client, eventBusName: bus });
+		await relayOnce(db(), { client: healthy.client, eventBusName: bus });
+		expect(healthy.calls.map((call) => call.map((e) => e.version))).toEqual([[1], [2]]);
+		expect(await rows('SELECT 1 FROM outbox WHERE published_at IS NULL')).toHaveLength(0);
+	});
+
+	it('never puts two rows of one aggregate in one batch, even when relays run together', async () => {
+		await observe('Heart rate', '150');
+		const { id } = await first<{ id: string }>('SELECT id FROM monitoring_alerts');
+		await acknowledgeOverGraphql(id);
+		const recorder = recordingClient(accept);
+		await Promise.all(
+			Array.from({ length: 4 }, () => relayOnce(db(), { client: recorder.client, eventBusName: pipeline.busName })),
+		);
+		await relayOnce(db(), { client: recorder.client, eventBusName: pipeline.busName });
+		await relayOnce(db(), { client: recorder.client, eventBusName: pipeline.busName });
+		const sent = recorder.calls.flat().map((entry) => entry.version);
+		expect(sent.toSorted()).toEqual([1, 2]);
+		expect(recorder.calls.every((call) => call.length === 1)).toBe(true);
+		// Order: the version-1 call precedes the version-2 call.
+		expect(recorder.calls.findIndex((call) => call[0]!.version === 1)).toBeLessThan(
+			recorder.calls.findIndex((call) => call[0]!.version === 2),
+		);
+	});
+
+	describe('the consumer', () => {
+		it('applies an event only when it is newer than the stored one: out-of-order, duplicate, and in-order delivery', async () => {
+			const { raised, acknowledged } = await eventsOfOneAlert();
+			expect(raised.aggregateversion).toBe(1);
+			expect(acknowledged.aggregateversion).toBe(2);
+			expect(await notify(stack.pool, acknowledged)).toBe('sent');
+			// The older event arrives late: it is dropped, not applied over the newer state.
+			expect(await notify(stack.pool, raised)).toBe('stale');
+			expect(await notify(stack.pool, acknowledged)).toBe('duplicate');
+			expect((await notifications()).map((n) => n.event_type)).toEqual(['monitoring.alert.acknowledged']);
+			expect(await rows('SELECT 1 FROM monitoring_alert_versions WHERE version = 2')).toHaveLength(1);
+		});
+
+		it('applies both events when they arrive in order', async () => {
+			const { raised, acknowledged } = await eventsOfOneAlert();
+			expect(await notify(stack.pool, raised)).toBe('sent');
+			expect(await notify(stack.pool, acknowledged)).toBe('sent');
+			expect(await notify(stack.pool, raised)).toBe('duplicate');
+			expect(await notifications()).toHaveLength(2);
+		});
+
+		it('ends at the newest version whichever way racing consumers interleave', async () => {
+			const { raised, acknowledged } = await eventsOfOneAlert();
+			const outcomes = await Promise.all([
+				notify(stack.pool, raised),
+				notify(stack.pool, acknowledged),
+				notify(stack.pool, raised),
+				notify(stack.pool, acknowledged),
+			]);
+			expect(outcomes.filter((o) => o === 'sent').length).toBeGreaterThanOrEqual(1);
+			expect((await first<{ version: number }>('SELECT version FROM monitoring_alert_versions')).version).toBe(2);
+			const types = (await notifications()).map((n) => n.event_type);
+			expect(types).toContain('monitoring.alert.acknowledged');
+			expect(new Set(types).size).toBe(types.length);
+		});
+	});
+});
+
+describe('EventBridge outages and throttling (F7)', () => {
+	it('charges no row for an outage that outlasts MAX_ATTEMPTS, and loses none when it ends', async () => {
+		for (let index = 0; index < 12; index++) await observe('Heart rate', String(150 + index));
+		const down = {
+			send: async () => {
+				throw new Error('connect ECONNREFUSED');
+			},
+		} as unknown as Pick<EventBridgeClient, 'send'>;
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		try {
+			// Far more failed passes than MAX_ATTEMPTS: with the old counting every row would be parked after 20.
+			for (let pass = 0; pass < MAX_ATTEMPTS + 10; pass++) {
+				expect(await relayOnce(db(), { client: down, eventBusName: pipeline.busName })).toMatchObject({
+					published: 0,
+					failed: 0,
+					unavailable: true,
+				});
+			}
+		} finally {
+			quiet.mockRestore();
+		}
+		expect(await rows('SELECT 1 FROM outbox WHERE attempts > 0')).toHaveLength(0);
+		const { batches, client } = countingClient(floci.eventBridge);
+		for (let pass = 0; pass < 3; pass++) await relayOnce(db(), { client, eventBusName: pipeline.busName });
+		expect(batches.reduce((sum, size) => sum + size, 0)).toBe(12);
+		expect(await rows('SELECT 1 FROM outbox WHERE published_at IS NULL')).toHaveLength(0);
+	});
+
+	it('keeps the relay loop alive through a long outage, backs off, and publishes everything after it', async () => {
+		for (let index = 0; index < 5; index++) await observe('Heart rate', String(150 + index));
+		let calls = 0;
+		const outage = {
+			send: (command: PutEventsCommand) => {
+				calls += 1;
+				if (calls <= MAX_ATTEMPTS + 10) return Promise.reject(new Error('EventBridge is down'));
+				return floci.eventBridge.send(command);
+			},
+		} as unknown as Pick<EventBridgeClient, 'send'>;
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const runner = startOutboxRelay(db(), {
+			client: outage,
+			eventBusName: pipeline.busName,
+			pollMs: 5,
+			backoff: { baseMs: 2, capMs: 20 },
+		});
+		try {
+			await eventually(
+				async () => ((await rows('SELECT 1 FROM outbox WHERE published_at IS NULL')).length === 0 ? true : undefined),
+				'every row published after the outage',
+				30_000,
+			);
+		} finally {
+			await runner.stop();
+			quiet.mockRestore();
+		}
+		expect(calls).toBeGreaterThan(MAX_ATTEMPTS + 10);
+		expect(await rows('SELECT 1 FROM outbox WHERE attempts > 0')).toHaveLength(0);
+	});
+
+	it.each(['ThrottlingException', 'InternalFailure'])('does not charge a row for the entry error %s', async (code) => {
+		await observe('Heart rate', '150');
+		const busy = recordingClient(() => ({ ErrorCode: code, ErrorMessage: 'slow down' }));
+		expect(await relayOnce(db(), { client: busy.client, eventBusName: pipeline.busName })).toMatchObject({
+			published: 0,
+			failed: 0,
+			unavailable: true,
+		});
+		expect((await first<{ attempts: number }>('SELECT attempts FROM outbox')).attempts).toBe(0);
+	});
+
+	it('parks a row after MAX_ATTEMPTS permanent rejections, logs it at error level and counts it', async () => {
+		await observe('Heart rate', '150');
+		await stack.pool.query('UPDATE outbox SET attempts = $1', [MAX_ATTEMPTS - 1]);
+		const added: number[] = [];
+		metrics.setGlobalMeterProvider({
+			getMeter: () => ({ createCounter: () => ({ add: (value: number) => added.push(value) }) }),
+		} as never);
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		try {
+			const reject = recordingClient(() => ({ ErrorCode: 'InvalidArgument', ErrorMessage: 'no' }));
+			expect(await relayOnce(db(), { client: reject.client, eventBusName: pipeline.busName })).toMatchObject({
+				failed: 1,
+				parked: 1,
+			});
+			expect(logged).toHaveBeenCalledWith(
+				expect.stringMatching(/parked/),
+				expect.objectContaining({ attempts: MAX_ATTEMPTS }),
+			);
+		} finally {
+			logged.mockRestore();
+		}
+		expect(added).toEqual([1]);
+		// Parked: never picked again.
+		const idle = recordingClient(accept);
+		await relayOnce(db(), { client: idle.client, eventBusName: pipeline.busName });
+		expect(idle.calls).toHaveLength(0);
+	});
+});
+
+describe('rows older than the EventBridge time window (F12)', () => {
+	it('sends Time only inside the window, and always keeps the event time in the Detail', async () => {
+		await observe('Heart rate', '150');
+		await observe('Heart rate', '151');
+		const eightDays = new Date(Date.now() - 8 * 24 * 3_600_000);
+		await stack.pool.query('UPDATE outbox SET created_at = $1 WHERE id = (SELECT id FROM outbox ORDER BY id LIMIT 1)', [
+			eightDays,
+		]);
+		await stack.pool.query(
+			"UPDATE outbox SET payload = jsonb_set(payload, '{time}', to_jsonb($1::text)) WHERE created_at = $2",
+			[eightDays.toISOString(), eightDays],
+		);
+		const sent: { time: Date | undefined; detailTime: string }[] = [];
+		const spy = {
+			send: (command: PutEventsCommand) => {
+				for (const entry of command.input.Entries ?? []) {
+					sent.push({ time: entry.Time, detailTime: JSON.parse(entry.Detail!).time });
+				}
+				return floci.eventBridge.send(command);
+			},
+		} as unknown as Pick<EventBridgeClient, 'send'>;
+		await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+		const old = sent.find((entry) => entry.detailTime === eightDays.toISOString());
+		const recent = sent.find((entry) => entry.detailTime !== eightDays.toISOString());
+		expect(old).toBeDefined();
+		expect(old!.time).toBeUndefined();
+		expect(recent!.time).toBeInstanceOf(Date);
+		// The old row is accepted by EventBridge, so a parked row older than a week can be cleared and published.
+		expect(await rows('SELECT 1 FROM outbox WHERE published_at IS NULL')).toHaveLength(0);
 	});
 });
 

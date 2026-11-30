@@ -16,29 +16,48 @@ const consoleLogger: NotifierLogger = {
 	error: (message, fields) => console.error(message, JSON.stringify(fields)),
 };
 
+export type NotifyOutcome = 'sent' | 'duplicate' | 'stale';
+
 /**
- * Records the notification of one Alert event, once. The CloudEvent id is the primary key, so the INSERT is the
- * idempotency check and the delivery in one atomic statement: a duplicate delivery inserts nothing and reports
- * `duplicate`. The id is the outbox row id, which stays the same however often the relay publishes the row; the
- * id EventBridge assigns to each PutEvents entry does not, and is never used.
+ * Records the notification of one Alert event, once, and only if the event is the newest of its Alert that this
+ * consumer has seen. One statement does both checks: the version row of the Alert moves forward only when the
+ * event's `aggregateversion` is higher, and only then is the notification inserted. The CloudEvent id is also the
+ * primary key of the notification, so a duplicate delivery inserts nothing. Two consumers racing on one Alert queue
+ * on the version row's lock; the loser sees the winner's version and applies nothing.
+ *
+ * The id is the outbox row id, which stays the same however often the relay publishes the row; the id EventBridge
+ * assigns to each PutEvents entry does not, and is never used.
+ *
+ * - `sent`: applied.
+ * - `duplicate`: this event was applied before.
+ * - `stale`: a newer event of the same Alert was applied first; this older one is dropped, never applied over it.
  */
-export async function notify(db: Queryable, event: AlertCloudEvent): Promise<'sent' | 'duplicate'> {
+export async function notify(db: Queryable, event: AlertCloudEvent): Promise<NotifyOutcome> {
 	const { data } = event;
 	const result = await db.query(
-		`INSERT INTO monitoring_alert_notifications (event_id, event_type, alert_id, station_id, severity, summary, occurred_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`WITH applied AS (
+		   INSERT INTO monitoring_alert_versions (alert_id, version) VALUES ($1::uuid, $2::integer)
+		   ON CONFLICT (alert_id) DO UPDATE SET version = EXCLUDED.version
+		   WHERE monitoring_alert_versions.version < EXCLUDED.version
+		   RETURNING alert_id
+		 )
+		 INSERT INTO monitoring_alert_notifications (event_id, event_type, alert_id, station_id, severity, summary, occurred_at)
+		 SELECT $3::uuid, $4::text, alert_id, $5::text, $6::text, $7::text, $8::timestamptz FROM applied
 		 ON CONFLICT (event_id) DO NOTHING`,
 		[
+			data.alertId,
+			event.aggregateversion,
 			event.id,
 			event.type,
-			data.alertId,
 			data.stationId,
 			'severity' in data ? data.severity : null,
 			summaryOf(event),
 			event.time,
 		],
 	);
-	return result.rowCount === 1 ? 'sent' : 'duplicate';
+	if (result.rowCount === 1) return 'sent';
+	const known = await db.query('SELECT 1 FROM monitoring_alert_notifications WHERE event_id = $1', [event.id]);
+	return known.rowCount === 1 ? 'duplicate' : 'stale';
 }
 
 /**
