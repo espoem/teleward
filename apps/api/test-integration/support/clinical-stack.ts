@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import type pg from 'pg';
-import { createAccessTokenVerifier } from '../../src/infrastructure/identity/access-token.js';
+import { createAccessTokenVerifier } from '@teleward/identity';
 import { createDatabasePool, runMigrations } from '../../src/infrastructure/persistence/database.js';
 import { createApiServer } from '../../src/server.js';
 

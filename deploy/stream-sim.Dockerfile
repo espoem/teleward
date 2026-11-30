@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+# The stream-sim image: Node plus the pinned static ffmpeg. Every FROM is a multi-arch index digest
+# (linux/amd64 and linux/arm64); the tag lets Renovate track updates. The node:26-slim digest matches
+# deploy/api.Dockerfile, and the ffmpeg digest matches FFMPEG_IMAGE in apps/stream-sim/src/ffmpeg.ts
+# (ffmpeg.spec.ts fails when they drift apart).
+FROM docker.io/mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
+
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+# The GitHub Packages token enters as a BuildKit secret, never as ARG or ENV (see deploy/api.Dockerfile).
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm fetch --ignore-scripts'
+COPY . .
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm install --frozen-lockfile && \
+      pnpm exec nx build stream-sim && \
+      pnpm deploy --filter @teleward/stream-sim --prod /app/deployed'
+
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+WORKDIR /app
+ENV NODE_ENV=production FFMPEG_MODE=binary
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
+    groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=builder --chown=1001:1001 /app/deployed/node_modules ./node_modules
+COPY --from=builder --chown=1001:1001 /app/deployed/dist ./dist
+COPY --from=builder --chown=1001:1001 /app/deployed/package.json ./
+USER 1001:1001
+CMD ["node", "dist/main.js"]

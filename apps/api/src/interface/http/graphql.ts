@@ -5,7 +5,7 @@ import type { Express, Request, RequestHandler, Response } from 'express';
 import { createSchema, createYoga, type Plugin } from 'graphql-yoga';
 import type pg from 'pg';
 import * as z from 'zod/mini';
-import type { AccessTokenVerifier } from '../../infrastructure/identity/access-token.js';
+import type { AccessTokenVerifier } from '@teleward/identity';
 import {
 	clinicalStores,
 	type ClinicalStore,

@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import express, { type Express, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type pg from 'pg';
-import type { AccessTokenVerifier } from './infrastructure/identity/access-token.js';
+import type { AccessTokenVerifier } from '@teleward/identity';
 import { errorHandler, sendProblem } from './interface/http/problem.js';
 import { sendOutcome } from './interface/http/fhir-outcome.js';
 import { openApiDocument } from './interface/http/openapi.js';

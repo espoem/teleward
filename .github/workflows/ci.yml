@@ -216,6 +216,61 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --min-severity low --persona regular .github/workflows
 
+  media-e2e:
+    name: live tile in Chromium, Firefox and WebKit (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Least privilege: read the repository and the @espoem packages the install step fetches.
+    permissions:
+      contents: read # checkout the repository
+      packages: read # fetch @espoem packages during install
+    env:
+      DO_NOT_TRACK: "1"
+      DISABLE_TELEMETRY: "1"
+      CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets, so an environment would break them; the token is gated to same-repo events and scoped to this install step
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      # Only floci: the live tile needs Cognito for sign-in, not PostgreSQL or the api.
+      - name: Start floci
+        env:
+          PODMAN_SOCKET_PATH: /var/run/docker.sock
+        run: docker compose up -d --wait floci
+      - name: Bootstrap identity
+        run: pnpm identity:bootstrap
+      - name: Install Playwright browsers
+        run: pnpm -C apps/web-e2e exec playwright install --with-deps chromium firefox webkit
+      # Builds the gateway and stream-sim, then Playwright starts them and the web dev server itself.
+      - name: Run the live tile e2e
+        run: pnpm nx run web-e2e:e2e-media
+      # Traces are off in CI and test-results holds none: no token-bearing file leaves the runner.
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-media-report
+          path: apps/web-e2e/playwright-report/
+          retention-days: 7
+      - name: Local stack logs
+        if: failure()
+        run: docker compose logs
+
   fhir-validate:
     name: HL7 FHIR validator on sample resources
     runs-on: ubuntu-latest

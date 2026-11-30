@@ -6,7 +6,12 @@ const SEVERITIES = {
 	advisory: 'severityAdvisory',
 	normal: 'severityNormal',
 } as const;
-const TILE_STATES = { live: 'stateLive', reconnecting: 'stateReconnecting', offline: 'stateOffline' } as const;
+const TILE_STATES = {
+	live: 'stateLive',
+	buffering: 'stateBuffering',
+	reconnecting: 'stateReconnecting',
+	offline: 'stateOffline',
+} as const;
 const VITALS = {
 	hr: 'vitalHr',
 	spo2: 'vitalSpo2',
@@ -25,7 +30,7 @@ export function SeverityMark({ severity }: { severity: Severity }) {
 	return <span className={`mark mark-severity mark-${severity}`}>{t[SEVERITIES[severity]]}</span>;
 }
 
-/** A tile state: a shape (dot, dashed ring, hatched square) and a text label. */
+/** A tile state: a shape (dot, dashed ring, hatched square) and a text label. Buffering shares the reconnecting ring. */
 export function TileStateMark({ state }: { state: TileState }) {
 	const { t } = useLocale();
 	return <span className={`mark mark-${state}`}>{t[TILE_STATES[state]]}</span>;

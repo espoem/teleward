@@ -46,6 +46,22 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 - **Provider**: a registered healthcare practitioner or medical organization indexed for public search and care coordination.
 
+## Media path
+
+- **Stream**: the live video of one Bed, a fragmented MP4 pushed by one producer and watched by many viewers. Its id is a lowercase slug such as `bed-1`.
+- **Rendition**: one encoding of a Stream. The grid uses 360p (640x360 at 25 fps); a 720p Rendition for Focus arrives with the grid slice.
+- **GOP**: a Group of Pictures, the frames from one keyframe up to the next. Here one GOP is one second, and one fragment.
+- **Init segment**: the `ftyp` and `moov` boxes that describe a Stream's codec. A player must append it before any fragment.
+- **Fragment**: one `moof` and `mdat` pair holding one GOP. It always starts at a keyframe, so a viewer can start decoding at any fragment.
+- **Last GOP**: the newest complete fragment, which the media-gateway keeps so that a late joiner starts at once.
+- **Late joiner**: a viewer that connects while a Stream is already running. It receives the init segment and the last GOP first.
+- **media-gateway**: the Node WebSocket service that accepts a Stream from a producer and fans it out to viewers. It pings every socket under the ALB's 60-second idle timeout.
+- **stream-sim**: the producer of synthetic Streams. It runs ffmpeg from a pinned container image and pushes the output to the media-gateway.
+- **Producer**: a client that pushes a Stream to the media-gateway, authenticated by the ingest secret.
+- **Viewer**: a clinician's browser that reads a Stream, authenticated by an access token with the `user/*.read` scope.
+- **MSE**: Media Source Extensions, the browser API (`MediaSource`, or `ManagedMediaSource` on WebKit) that plays media the page appends itself.
+- **Buffering**: a Tile state shown while the first image has not arrived or playback stalled. It draws the reconnecting ring with its own label.
+
 ## Clinical records and FHIR (ticket 12)
 
 - **Encounter**: a clinical visit or consultation between a Patient and a clinician, with a status, a class, a period, and an optional reason.

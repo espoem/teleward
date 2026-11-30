@@ -14,5 +14,10 @@
 		"types": ["vite/client"],
 		"paths": { "~/*": ["./app/*"] }
 	},
-	"include": [".react-router/types/**/*", "app/**/*", "react-router.config.ts", "vite.config.ts"]
+	"include": [".react-router/types/**/*", "app/**/*", "react-router.config.ts", "vite.config.ts"],
+	"references": [
+		{
+			"path": "../../packages/media-protocol"
+		}
+	]
 }
