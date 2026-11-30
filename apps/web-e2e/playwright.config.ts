@@ -67,14 +67,16 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 export default defineConfig({
 	testDir: './tests',
 	workers: 1,
-	// The hosted-login round trip against the Vite dev server fails now and then in WebKit ("Sign-in failed" on the
-	// callback); one retry in CI keeps that from failing a run that proves something else.
+	// The hosted-login round trip against the Vite dev server failed twice in WebKit ("Sign-in failed" on the
+	// callback) during development and has not reproduced since (96 WebKit sign-ins with full traces, no failure), so
+	// its cause is open. One retry in CI keeps that from failing a run that proves something else; the first retry
+	// records a trace, and the github reporter annotates every retried (flaky) test so a retry is never silent.
 	retries: process.env.CI ? 1 : 0,
 	forbidOnly: Boolean(process.env.CI),
-	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+	reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
 	outputDir: 'test-results',
-	// Traces record token endpoint responses, so CI keeps none; the artifact is the HTML report only.
-	use: { baseURL: webOrigin, trace: process.env.CI ? 'off' : 'retain-on-failure' },
+	// The seeded users and tokens in a trace belong to the throwaway floci stack, so a CI trace exposes nothing real.
+	use: { baseURL: webOrigin, trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure' },
 	projects: media
 		? [
 				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
