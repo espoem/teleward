@@ -382,7 +382,11 @@ test('a full SourceBuffer is trimmed and retried: playback goes on and nothing r
 	});
 	await openGrid(page);
 	// Let some video play so there is played video to trim.
-	await page.waitForTimeout(4000);
+	for (const number of BEDS) {
+		await expect
+			.poll(() => decodedFrames(tile(page, number).locator('video').first()), { timeout: 30_000 })
+			.toBeGreaterThan(90);
+	}
 	const socketsBefore = viewerSockets.length;
 	const framesBefore = await Promise.all(
 		BEDS.map((number) => decodedFrames(tile(page, number).locator('video').first())),
@@ -396,12 +400,15 @@ test('a full SourceBuffer is trimmed and retried: playback goes on and nothing r
 			timeout: 15_000,
 		})
 		.toBe(1);
-	await page.waitForTimeout(4000);
 
+	// Wait for the frames themselves, not a fixed time: playback must go on past the trimmed append.
 	for (const [index, number] of BEDS.entries()) {
 		await expect(tile(page, number).getByText('Live', { exact: true })).toBeVisible();
-		const frames = await decodedFrames(tile(page, number).locator('video').first());
-		expect(frames - framesBefore[index]!).toBeGreaterThan(60);
+		await expect
+			.poll(async () => (await decodedFrames(tile(page, number).locator('video').first())) - framesBefore[index]!, {
+				timeout: 30_000,
+			})
+			.toBeGreaterThan(60);
 	}
 	// Handled in place: no Bed had to reconnect.
 	expect(viewerSockets.length).toBe(socketsBefore);
