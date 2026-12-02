@@ -1,4 +1,9 @@
-import { PutEventsCommand, type EventBridgeClient, type PutEventsRequestEntry } from '@aws-sdk/client-eventbridge';
+import {
+	EventBridgeClient,
+	PutEventsCommand,
+	type EventBridgeClientConfig,
+	type PutEventsRequestEntry,
+} from '@aws-sdk/client-eventbridge';
 import { metrics } from '@opentelemetry/api';
 import { and, asc, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -21,9 +26,33 @@ const MAX_EVENT_TIME_AGE_MS = 7 * 24 * 3_600_000 - 3_600_000;
 /** The EventBridge `source` of every event this api publishes; rules match on it. */
 export const EVENT_SOURCE = 'teleward.monitoring';
 
+/**
+ * The EventBridge client of the relay. Its socket timeouts bound every PutEvents call, so a blackholed connection
+ * ends the batch instead of holding the transaction (and a graceful shutdown) forever.
+ */
+export function createRelayClient(
+	config: EventBridgeClientConfig = {},
+	timeouts: { connectionTimeoutMs: number; requestTimeoutMs: number } = {
+		connectionTimeoutMs: 3_000,
+		requestTimeoutMs: 10_000,
+	},
+): EventBridgeClient {
+	return new EventBridgeClient({
+		// Without `throwOnRequestTimeout` the SDK only logs a warning when the request timeout passes.
+		requestHandler: {
+			connectionTimeout: timeouts.connectionTimeoutMs,
+			requestTimeout: timeouts.requestTimeoutMs,
+			throwOnRequestTimeout: true,
+		},
+		...config,
+	});
+}
+
 export interface RelayOptions {
 	client: Pick<EventBridgeClient, 'send'>;
 	eventBusName: string;
+	/** Aborts the PutEvents call in flight; the batch then counts as unavailable and charges nothing. */
+	signal?: AbortSignal;
 }
 
 export interface RelayResult {
@@ -49,7 +78,13 @@ function toEntry(row: OutboxRow, eventBusName: string, now: number): PutEventsRe
 		EventBusName: eventBusName,
 		Source: EVENT_SOURCE,
 		DetailType: row.eventType,
-		Detail: JSON.stringify({ ...(row.payload as object), ...(traceparent ? { traceparent } : {}) }),
+		// The column is the single source of truth for the version: a row written before the column existed has no
+		// `aggregateversion` in its payload, and the notifier rejects a CloudEvent without it.
+		Detail: JSON.stringify({
+			...(row.payload as object),
+			aggregateversion: row.aggregateVersion,
+			...(traceparent ? { traceparent } : {}),
+		}),
 		...(now - row.createdAt.getTime() < MAX_EVENT_TIME_AGE_MS ? { Time: row.createdAt } : {}),
 	};
 }
@@ -106,6 +141,7 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 		try {
 			const response = await options.client.send(
 				new PutEventsCommand({ Entries: rows.map((row) => toEntry(row, options.eventBusName, now)) }),
+				options.signal ? { abortSignal: options.signal } : undefined,
 			);
 			const results = response.Entries ?? [];
 			// A response that does not line up with the request cannot be trusted: nothing in it settles a row.
@@ -115,7 +151,8 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 				rows.forEach((row, index) => {
 					const result = results[index]!;
 					if (result.EventId && !result.ErrorCode) accepted.add(row.id);
-					else if (result.ErrorCode && TRANSIENT_ENTRY_ERRORS.has(result.ErrorCode)) unavailable = true;
+					// An entry with an ErrorCode is a verdict on the row; one with neither field is an odd reply, not a verdict.
+					else if (!result.ErrorCode || TRANSIENT_ENTRY_ERRORS.has(result.ErrorCode)) unavailable = true;
 					else rejected.add(row.id);
 				});
 				// FailedEntryCount is the authority: a response that reports failures never marks the whole batch published.
@@ -156,7 +193,7 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 }
 
 export interface RelayRunner {
-	/** Stops polling and resolves once the batch in flight has settled. */
+	/** Stops polling and resolves once the batch in flight has settled, or after `stopTimeoutMs` at most. */
 	stop(): Promise<void>;
 }
 
@@ -187,10 +224,13 @@ export function backoffDelay(
  */
 export function startOutboxRelay(
 	db: Database,
-	options: RelayOptions & { pollMs: number; backoff?: RelayBackoff },
+	options: RelayOptions & { pollMs: number; backoff?: RelayBackoff; stopTimeoutMs?: number },
 ): RelayRunner {
 	const controller = new AbortController();
 	const { signal } = controller;
+	// Aborts the PutEvents in flight when a graceful stop runs out of time.
+	const sendController = new AbortController();
+	const stopTimeoutMs = options.stopTimeoutMs ?? 5_000;
 	const backoff = options.backoff ?? { baseMs: options.pollMs, capMs: 60_000 };
 	const loop = (async () => {
 		let failures = 0;
@@ -198,7 +238,7 @@ export function startOutboxRelay(
 			let result: RelayResult = { published: 0, failed: 0, unavailable: false, parked: 0 };
 			let broken = false;
 			try {
-				result = await relayOnce(db, options);
+				result = await relayOnce(db, { ...options, signal: sendController.signal });
 			} catch (error) {
 				broken = true;
 				console.error('The outbox relay failed; retrying.', error);
@@ -215,7 +255,12 @@ export function startOutboxRelay(
 	return {
 		async stop() {
 			controller.abort();
-			await loop;
+			// Let the batch in flight finish; if it hangs (a blackholed connection), abort the send so the
+			// transaction ends without charging any row, then wait once more and give up.
+			const settled = await Promise.race([loop.then(() => true), sleep(stopTimeoutMs).then(() => false)]);
+			if (settled) return;
+			sendController.abort();
+			await Promise.race([loop, sleep(stopTimeoutMs)]);
 		},
 	};
 }

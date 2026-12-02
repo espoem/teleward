@@ -5,7 +5,14 @@ import { SendMessageBatchCommand } from '@aws-sdk/client-sqs';
 import { createDomainEvent } from '@teleward/domain';
 import { metrics } from '@opentelemetry/api';
 import { appendToOutbox } from '../src/infrastructure/persistence/outbox.js';
-import { MAX_ATTEMPTS, MAX_BATCH, relayOnce, startOutboxRelay } from '../src/monitoring/outbox-relay.js';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import {
+	MAX_ATTEMPTS,
+	MAX_BATCH,
+	createRelayClient,
+	relayOnce,
+	startOutboxRelay,
+} from '../src/monitoring/outbox-relay.js';
 import { createDatabase } from '../src/infrastructure/persistence/database.js';
 import { createAlertNotifier, notify } from '../../functions/src/alert-notifier/handler.js';
 import { type ClinicalStack, CLINICIAN, startClinicalStack } from './support/clinical-stack.js';
@@ -708,5 +715,128 @@ describe('relay runner', () => {
 		const started = Date.now();
 		await runner.stop();
 		expect(Date.now() - started).toBeLessThan(2000);
+	});
+});
+
+describe('rows written before the version existed in the payload', () => {
+	it('publishes a pre-migration row with its column version, and the notifier accepts it', async () => {
+		await observe('Heart rate', '150');
+		// The shape a row had before ticket 11 added `aggregateversion` to the payload.
+		await stack.pool.query("UPDATE outbox SET payload = payload - 'aggregateversion'");
+		const [legacy] = await rows<{ payload: object; aggregate_version: number }>('SELECT * FROM outbox');
+		expect(legacy!.payload).not.toHaveProperty('aggregateversion');
+
+		const recorder = recordingClient(accept);
+		await relayOnce(db(), { client: recorder.client, eventBusName: pipeline.busName });
+		expect(recorder.calls[0]![0]!.version).toBe(legacy!.aggregate_version);
+
+		await stack.pool.query('UPDATE outbox SET published_at = NULL');
+		expect(await relay()).toMatchObject({ published: 1, failed: 0 });
+		await eventually(
+			async () => ((await drain(floci, pipeline.queueUrl, notifier())) > 0 ? true : undefined),
+			'the legacy message on the queue',
+		);
+		expect(await notifications()).toHaveLength(1);
+		expect(await rows('SELECT 1 FROM monitoring_alert_versions WHERE version = 1')).toHaveLength(1);
+	});
+
+	it('overrides a stale aggregateversion in the payload with the column', async () => {
+		await observe('Heart rate', '150');
+		await stack.pool.query("UPDATE outbox SET payload = jsonb_set(payload, '{aggregateversion}', '99')");
+		const recorder = recordingClient(accept);
+		await relayOnce(db(), { client: recorder.client, eventBusName: pipeline.busName });
+		expect(recorder.calls[0]![0]!.version).toBe(1);
+	});
+});
+
+describe('a reply that settles no row (item 3)', () => {
+	it('charges nothing for an entry with neither EventId nor ErrorCode', async () => {
+		await observe('Heart rate', '150');
+		const odd = recordingClient(() => ({}));
+		expect(await relayOnce(db(), { client: odd.client, eventBusName: pipeline.busName })).toMatchObject({
+			published: 0,
+			failed: 0,
+			unavailable: true,
+			parked: 0,
+		});
+		expect((await rows<{ attempts: number }>('SELECT attempts FROM outbox'))[0]!.attempts).toBe(0);
+	});
+});
+
+describe('a hung EventBridge (item 11)', () => {
+	let hole: Server | undefined;
+	const sockets = new Set<Socket>();
+	afterEach(async () => {
+		sockets.forEach((socket) => socket.destroy());
+		sockets.clear();
+		await new Promise<void>((resolve) => (hole ? hole.close(() => resolve()) : resolve()));
+		hole = undefined;
+	});
+	/** A TCP server that accepts connections and never answers: the blackholed endpoint. */
+	async function blackhole() {
+		hole = createServer((socket) => {
+			sockets.add(socket);
+			socket.on('error', () => undefined);
+		});
+		await new Promise<void>((resolve) => hole!.listen(0, '127.0.0.1', resolve));
+		const { port } = hole.address() as AddressInfo;
+		return `http://127.0.0.1:${port}`;
+	}
+
+	it('gives up on a connection that never answers, and charges no row', async () => {
+		await observe('Heart rate', '150');
+		const client = createRelayClient(
+			{
+				endpoint: await blackhole(),
+				region: 'eu-north-1',
+				credentials: { accessKeyId: 'x', secretAccessKey: 'x' },
+				maxAttempts: 1,
+			},
+			{ connectionTimeoutMs: 300, requestTimeoutMs: 300 },
+		);
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const started = Date.now();
+		try {
+			expect(await relayOnce(db(), { client, eventBusName: pipeline.busName })).toMatchObject({
+				published: 0,
+				unavailable: true,
+			});
+		} finally {
+			quiet.mockRestore();
+		}
+		expect(Date.now() - started).toBeLessThan(5_000);
+		expect((await rows<{ attempts: number }>('SELECT attempts FROM outbox'))[0]!.attempts).toBe(0);
+	});
+
+	it('stop() returns within its bound while a batch is in flight, and the row stays unpublished', async () => {
+		await observe('Heart rate', '150');
+		let abortSignal: AbortSignal | undefined;
+		const hung = {
+			send: (_command: PutEventsCommand, options?: { abortSignal?: AbortSignal }) => {
+				abortSignal = options?.abortSignal;
+				// Settles only when the relay aborts the call.
+				return new Promise((_resolve, reject) =>
+					abortSignal?.addEventListener('abort', () => reject(new Error('aborted'))),
+				);
+			},
+		} as unknown as Pick<EventBridgeClient, 'send'>;
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const runner = startOutboxRelay(db(), {
+			client: hung,
+			eventBusName: pipeline.busName,
+			pollMs: 5,
+			stopTimeoutMs: 200,
+		});
+		try {
+			await eventually(async () => (abortSignal ? true : undefined), 'the batch in flight');
+			const started = Date.now();
+			await runner.stop();
+			expect(Date.now() - started).toBeLessThan(3_000);
+			expect(abortSignal?.aborted).toBe(true);
+		} finally {
+			quiet.mockRestore();
+		}
+		const [row] = await rows<{ published_at: Date | null; attempts: number }>('SELECT * FROM outbox');
+		expect(row).toMatchObject({ published_at: null, attempts: 0 });
 	});
 });

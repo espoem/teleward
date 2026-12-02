@@ -1,7 +1,6 @@
-import { EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { createDatabase, createDatabasePool, runMigrations } from './infrastructure/persistence/database.js';
 import { loadHttpConfig, loadMonitoringConfig, loadRelayConfig } from './config.js';
-import { startOutboxRelay, type RelayRunner } from './monitoring/outbox-relay.js';
+import { createRelayClient, startOutboxRelay, type RelayRunner } from './monitoring/outbox-relay.js';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { createApiServer } from './server.js';
 import { createShutdown } from './shutdown.js';
@@ -32,7 +31,7 @@ async function start(): Promise<void> {
 	const relayConfig = loadRelayConfig();
 	// The relay needs EventBridge: without EVENT_BUS_NAME (a stack with no AWS) rows wait in the outbox.
 	if (relayConfig) {
-		relay = startOutboxRelay(createDatabase(pool), { client: new EventBridgeClient({}), ...relayConfig });
+		relay = startOutboxRelay(createDatabase(pool), { client: createRelayClient(), ...relayConfig });
 		console.log(`outbox relay publishing to ${relayConfig.eventBusName}`);
 	}
 	server.listen(port, () => console.log(`api listening on :${port}`));
