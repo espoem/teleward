@@ -22,6 +22,8 @@ export interface StreamDeps {
 	createPlayer: CreatePlayer;
 	/** Reconnect delays in milliseconds: the first and the largest. */
 	backoff: { initialDelay: number; maxDelay: number };
+	/** A session that played at least this long (milliseconds) was healthy: only then does the backoff start over. */
+	healthyAfterMs: number;
 }
 
 export const defaultStreamDeps: StreamDeps = {
@@ -29,6 +31,7 @@ export const defaultStreamDeps: StreamDeps = {
 	accessToken: () => getSession()?.accessToken,
 	createPlayer: createMsePlayer,
 	backoff: { initialDelay: 500, maxDelay: 10_000 },
+	healthyAfterMs: 5000,
 };
 
 type SocketEvent =
@@ -66,8 +69,8 @@ function connect(
 }
 
 /**
- * One connection to the gateway for one Stream. Sets `outcome.played` as soon as the Stream plays, so the caller knows
- * whether the connection was healthy even when the session ends with an error.
+ * One connection to the gateway for one Stream. Sets `outcome.playedAt` when the Stream first plays, so the caller
+ * knows how long the connection was healthy even when the session ends with an error.
  */
 function* viewSession(
 	deps: StreamDeps,
@@ -75,7 +78,7 @@ function* viewSession(
 	token: string,
 	video: HTMLVideoElement,
 	attempt: number,
-	outcome: { played: boolean },
+	outcome: { playedAt?: number },
 ) {
 	const report = (status: StreamStatus) => put(statusChanged({ ...feed, status, attempt }));
 	let player: Player | undefined;
@@ -93,7 +96,7 @@ function* viewSession(
 				yield report('buffering');
 			} else if (event.kind === 'message') yield report('offline');
 			else if (event.event === 'playing') {
-				outcome.played = true;
+				outcome.playedAt ??= Date.now();
 				yield report('live');
 			} else if (event.event === 'waiting') yield report('buffering');
 			// The buffer cannot take more video: end the session so the loop reconnects at the live edge.
@@ -121,14 +124,15 @@ function* keepStreamPlaying(deps: StreamDeps, feed: FeedRef) {
 		}
 		// A failure inside one session (a rejected append, a player that cannot be created) ends that session only.
 		// The loop below still backs off and reconnects. Cancelling the watch is not an exception and passes through.
-		const outcome = { played: false };
+		const outcome: { playedAt?: number } = {};
 		try {
 			yield call(viewSession, deps, feed, token, video, attempt, outcome);
 		} catch (error) {
 			console.error('The Stream session failed; reconnecting.', error);
 		}
-		// A Stream that played before its session failed was healthy, so the backoff starts over.
-		if (outcome.played) {
+		// A Stream that played for a while before its session failed was healthy, so the backoff starts over. One that
+		// plays a moment and fails again (a cached GOP that decodes once and then errors) keeps backing off.
+		if (outcome.playedAt !== undefined && Date.now() - outcome.playedAt >= deps.healthyAfterMs) {
 			attempt = 0;
 			backoff = retry.next();
 		}

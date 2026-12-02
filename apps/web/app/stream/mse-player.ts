@@ -41,6 +41,9 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 	const url = URL.createObjectURL(source);
 	let pump: ReturnType<typeof createBufferPump> | undefined;
 	let started = false;
+	// Listeners on this pipeline's SourceBuffer end with it: a late `error` or `updateend` from a buffer that `reset` left
+	// behind must not fail or seek the pipeline that replaced it.
+	const lifetime = new AbortController();
 
 	function keepNearLive(buffer: SourceBuffer): void {
 		const range = rangeOf(buffer.buffered);
@@ -69,12 +72,16 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 				onFailed: () => emit('failed'),
 			});
 			pump = created;
-			buffer.addEventListener('updateend', () => {
-				keepNearLive(buffer);
-				created.pump();
-			});
+			buffer.addEventListener(
+				'updateend',
+				() => {
+					keepNearLive(buffer);
+					created.pump();
+				},
+				{ signal: lifetime.signal },
+			);
 			// A SourceBuffer error (a decode error, a failed removal) ends the session instead of stalling it.
-			buffer.addEventListener('error', created.fail);
+			buffer.addEventListener('error', created.fail, { signal: lifetime.signal });
 			for (const bytes of early.splice(0)) created.push(bytes as Uint8Array<ArrayBuffer>);
 			created.pump();
 		},
@@ -90,7 +97,8 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 			else if (early.push(bytes) > MAX_EARLY_FRAGMENTS) emit('failed');
 		},
 		destroy() {
-			pump?.clear();
+			lifetime.abort();
+			pump?.dispose();
 			early.length = 0;
 			video.removeAttribute('src');
 			video.load();

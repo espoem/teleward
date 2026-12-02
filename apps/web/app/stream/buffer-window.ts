@@ -9,11 +9,6 @@ export interface Span {
 	end: number;
 }
 
-export interface BufferedRange extends Span {
-	/** Seconds actually buffered: the sum of the ranges, which is less than `end - start` when there are gaps. */
-	seconds: number;
-}
-
 /** The part of `TimeRanges` the rules read, so tests need no browser. */
 export interface TimeRangesLike {
 	readonly length: number;
@@ -21,15 +16,22 @@ export interface TimeRangesLike {
 	end(index: number): number;
 }
 
-/**
- * The buffered video as one range. `start` and `end` are the outer bounds (what trimming and `remove` are measured
- * against) and `seconds` is the real amount held: with discontinuous ranges `end - start` would overstate it.
- */
-export function rangeOf(ranges: TimeRangesLike): BufferedRange | undefined {
+/** The outer bounds of the buffered video, or `undefined` when nothing is buffered. Gaps inside are ignored. */
+export function rangeOf(ranges: TimeRangesLike): Span | undefined {
 	if (ranges.length === 0) return undefined;
+	return { start: ranges.start(0), end: ranges.end(ranges.length - 1) };
+}
+
+/**
+ * Seconds of buffered video before `time`: the sum over the ranges, so a gap is not counted as video. With
+ * ranges `[0,2]` and `[20,26]` and `time` 8, the outer bounds would claim 8 s behind the playhead; there are 2.
+ */
+export function bufferedBefore(ranges: TimeRangesLike, time: number): number {
 	let seconds = 0;
-	for (let index = 0; index < ranges.length; index += 1) seconds += ranges.end(index) - ranges.start(index);
-	return { start: ranges.start(0), end: ranges.end(ranges.length - 1), seconds };
+	for (let index = 0; index < ranges.length; index += 1) {
+		seconds += Math.max(0, Math.min(ranges.end(index), time) - ranges.start(index));
+	}
+	return seconds;
 }
 
 /**
@@ -54,23 +56,24 @@ export const QUOTA_KEEP_BEHIND_SECONDS = 0.5;
 export const MAX_QUEUED_FRAGMENTS = 8;
 
 /**
- * Where `SourceBuffer.remove(range.start, end)` should end to keep the played part bounded, or `undefined` when the
- * buffer is within bounds. `remove` throws a TypeError when `end <= start`, so an empty span is never returned.
+ * Where `SourceBuffer.remove(start, end)` should end to keep the played part bounded, or `undefined` when the buffer
+ * is within bounds. The bound counts buffered seconds, not the distance from the first range to the playhead, so a
+ * gap does not trigger a trim. `remove` throws a TypeError when `end <= start`, so an empty span is never returned.
  */
-export function trimEnd(range: Span | undefined, currentTime: number): number | undefined {
-	if (!range || currentTime - range.start <= MAX_BEHIND_SECONDS) return undefined;
+export function trimEnd(ranges: TimeRangesLike, currentTime: number): number | undefined {
+	const range = rangeOf(ranges);
+	if (!range || bufferedBefore(ranges, currentTime) <= MAX_BEHIND_SECONDS) return undefined;
 	const end = currentTime - KEEP_BEHIND_SECONDS;
 	return end > range.start ? end : undefined;
 }
 
 /**
- * The end of the span to drop so a rejected append can be retried, or `undefined` when nothing behind the playhead
+ * The end of the span to drop so a rejected append can be retried, or `undefined` when no video behind the playhead
  * can go. The caller then restarts the session at the live edge instead of looping on a full buffer.
  */
-export function quotaReliefEnd(range: Span | undefined, currentTime: number): number | undefined {
-	if (!range) return undefined;
+export function quotaReliefEnd(ranges: TimeRangesLike, currentTime: number): number | undefined {
 	const end = currentTime - QUOTA_KEEP_BEHIND_SECONDS;
-	return end > range.start ? end : undefined;
+	return bufferedBefore(ranges, end) > 0 ? end : undefined;
 }
 
 /** Whether `error` is the browser saying the SourceBuffer is full. */

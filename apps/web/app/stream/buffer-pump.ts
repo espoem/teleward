@@ -48,9 +48,10 @@ export function createBufferPump({
 	let removeFailures = 0;
 	let retry: ReturnType<typeof setTimeout> | undefined;
 	let failed = false;
+	let disposed = false;
 
 	function fail(): void {
-		if (failed) return;
+		if (failed || disposed) return;
 		failed = true;
 		clearTimeout(retry);
 		queue.length = 0;
@@ -77,9 +78,9 @@ export function createBufferPump({
 	}
 
 	function pump(): void {
-		if (failed || buffer.updating || !isOpen()) return;
+		if (failed || disposed || buffer.updating || !isOpen()) return;
 		const range = rangeOf(buffer.buffered);
-		const trim = trimEnd(range, currentTime());
+		const trim = trimEnd(buffer.buffered, currentTime());
 		if (range && trim !== undefined && remove(range.start, trim)) return;
 		const next = queue.shift();
 		if (!next) return;
@@ -88,7 +89,7 @@ export function createBufferPump({
 		} catch (error) {
 			if (!isQuotaExceeded(error)) return fail();
 			// A full buffer is not fatal while played video can go: drop it, then retry the same bytes.
-			const relief = quotaReliefEnd(range, currentTime());
+			const relief = quotaReliefEnd(buffer.buffered, currentTime());
 			queue.unshift(next);
 			if (!range || relief === undefined || !remove(range.start, relief)) fail();
 		}
@@ -96,7 +97,7 @@ export function createBufferPump({
 
 	return {
 		push(bytes: Uint8Array<ArrayBuffer>): void {
-			if (failed) return;
+			if (failed || disposed) return;
 			queue.push(bytes);
 			// Appends that cannot run (a closed MediaSource, a stuck buffer) must not pile up without bound.
 			if (queue.length > MAX_QUEUED_FRAGMENTS) return fail();
@@ -104,7 +105,9 @@ export function createBufferPump({
 		},
 		pump,
 		fail,
-		clear(): void {
+		/** Ends the pump for good: the pipeline it served is gone, so late buffer events must change nothing. */
+		dispose(): void {
+			disposed = true;
 			clearTimeout(retry);
 			queue.length = 0;
 		},

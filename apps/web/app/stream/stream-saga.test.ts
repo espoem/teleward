@@ -58,7 +58,11 @@ const deps = (): StreamDeps => ({
 		return player;
 	},
 	backoff: { initialDelay: 10, maxDelay: 20 },
+	healthyAfterMs: 100,
 });
+
+const HEALTHY_MS = 130;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const status = () => selectStream(app.store.getState(), 'bed-1');
 
@@ -162,6 +166,7 @@ describe('the stream saga', () => {
 		await until(() => players[0]!.resets.length === 1, 'the first stream');
 		players[0]!.fire('playing');
 		await until(() => status().status === 'live', 'live');
+		await sleep(HEALTHY_MS);
 
 		sockets[0]!.terminate();
 		await until(() => status().status === 'reconnecting', 'reconnecting');
@@ -175,6 +180,7 @@ describe('the stream saga', () => {
 		await until(() => players[1]!.resets.length === 1, 'the new stream');
 		players[1]!.fire('playing');
 		await until(() => status().status === 'live' && status().attempt === 1, 'live again');
+		await sleep(HEALTHY_MS);
 
 		sockets[1]!.terminate();
 		await until(() => sockets.length === 3, 'the third connection');
@@ -241,12 +247,29 @@ describe('the stream saga', () => {
 		await until(() => players[1]!.resets.length === 1, 'the stream message');
 		players[1]!.fire('playing');
 		await until(() => status().status === 'live', 'live');
+		await sleep(HEALTHY_MS);
 		appendFails = true;
 		sockets[1]!.send(Buffer.alloc(40));
 		await until(() => players[1]!.destroyed, 'the session to end');
-		// It played, so the count starts over at 1. Without the reset it would continue from 1 to 2.
+		// It played for a while, so the count starts over at 1. Without the reset it would continue from 1 to 2.
 		expect(status().attempt).toBe(1);
 		logged.mockRestore();
+	});
+
+	it('keeps backing off when every session plays for a moment and then fails', async () => {
+		await watch();
+		for (let round = 0; round < 4; round += 1) {
+			const socket = sockets[round]!;
+			socket.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+			await until(() => players[round]!.resets.length === 1, 'the stream message');
+			players[round]!.fire('playing');
+			await until(() => status().status === 'live', 'live');
+			// It fails well inside the healthy time, as a cached GOP that decodes once and then errors does.
+			players[round]!.fire('failed');
+			await until(() => sockets.length === round + 2, 'the reconnect');
+		}
+		// Every round played, yet the count kept growing: a reset on each round would leave it at 1.
+		expect(status().attempt).toBeGreaterThanOrEqual(4);
 	});
 
 	it('destroys the player when connecting throws, and reconnects', async () => {

@@ -200,16 +200,26 @@ describe('the buffer pump', () => {
 		expect(pump.queued).toBe(0);
 	});
 
-	it('does nothing after a failure, and clear drops the queue and a pending retry', () => {
+	it('does nothing after a failure, and dispose drops the queue and a pending retry', () => {
 		buffer.ranges = [[100, 120]];
 		currentTime = 112;
 		buffer.removeError = new DOMException('detached', 'InvalidStateError');
 		const pump = make();
 		pump.push(bytes(10));
-		pump.clear();
+		pump.dispose();
 		buffer.removeError = undefined;
 		vi.advanceTimersByTime(100);
 		expect(buffer.removed).toEqual([]);
 		expect(pump.queued).toBe(0);
+	});
+
+	it('ignores everything after dispose: a late failure, a late pump and a late push', () => {
+		const pump = make();
+		pump.dispose();
+		pump.fail();
+		pump.push(bytes(10));
+		pump.pump();
+		expect(failed).toBe(0);
+		expect(buffer.appended).toEqual([]);
 	});
 });
