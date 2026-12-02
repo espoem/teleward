@@ -376,11 +376,12 @@ test('a full SourceBuffer is trimmed and retried: playback goes on and nothing r
 	// The browser raises QuotaExceededError itself only after minutes; this makes the next append raise it once.
 	await page.addInitScript(() => {
 		// Counts what the player does around the failure, in the page: the removals after arming, and whether the fragment
-		// that was refused is appended again (identified by its length and a sample of its bytes).
+		// that was refused is appended again to the same buffer (identified by its length and a sample of its bytes).
 		const state = {
 			armed: false,
 			thrown: 0,
 			failed: undefined as string | undefined,
+			failedOn: undefined as SourceBuffer | undefined,
 			removals: [] as { start: number; end: number }[],
 			reappended: 0,
 		};
@@ -398,10 +399,12 @@ test('a full SourceBuffer is trimmed and retried: playback goes on and nothing r
 				state.armed = false;
 				state.thrown += 1;
 				state.failed = key;
+				state.failedOn = this;
 				throw new DOMException('The SourceBuffer is full.', 'QuotaExceededError');
 			}
 			const result = append.call(this, data);
-			if (state.failed === key) state.reappended += 1;
+			// The four Beds carry the same picture, so the bytes alone could match another tile's append.
+			if (state.failed === key && state.failedOn === this) state.reappended += 1;
 			return result;
 		};
 		const remove = SourceBuffer.prototype.remove;
