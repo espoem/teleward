@@ -71,10 +71,11 @@ export function BedTile({ streamId, number, focused = false, focusedAt, preload 
 		return afterNextFrame(element, (now) => completeFocusSwitch(streamId, now));
 	}, [hdShown, hd.ref, streamId]);
 
-	// A 720p feed that is reconnecting is said so, while the 360p picture stays up; otherwise the 360p state shows.
+	// A 720p feed that is reconnecting is said so only while the 360p picture really is up underneath. When the 360p feed
+	// is offline or reconnecting too, its own state shows: the note must never claim a picture the well does not have.
 	const shownStatus: StreamStatus = hdShown
 		? 'live'
-		: focused && hd.status === 'reconnecting'
+		: focused && hd.status === 'reconnecting' && status === 'live'
 			? 'reconnecting'
 			: status;
 	const note = hdShown ? t.tileNoteLiveHd : shownStatus !== status ? t.tileNoteReconnectingHd : t[NOTES[status]];

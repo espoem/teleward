@@ -209,8 +209,25 @@ describe('the swap from 360p to 720p', () => {
 		expect(within(tile(1)).getByText('Live, 720p.')).toBeTruthy();
 	});
 
+	it('shows the Bed as offline, not "Showing 360p", when 720p reconnects while the 360p feed is offline', () => {
+		const { app } = renderGrid();
+		fireEvent.click(focusButton(1));
+		hdPlays(app, 1);
+		act(() => {
+			app.store.dispatch(statusChanged({ streamId: 'bed-1', status: 'offline', attempt: 0 }));
+			app.store.dispatch(statusChanged({ streamId: 'bed-1', rendition: '720p', status: 'reconnecting', attempt: 1 }));
+		});
+		expect(tile(1).dataset.status).toBe('offline');
+		expect(within(tile(1)).getByText('Offline', { exact: true }).className).toContain('mark-offline');
+		expect(within(tile(1)).getByText('No camera signal for this Bed.')).toBeTruthy();
+		expect(within(tile(1)).queryByText('Reconnecting 720p. Showing 360p.')).toBeNull();
+	});
+
 	it('goes back to 360p the moment 720p stalls or reconnects, and says so', () => {
 		const { app } = renderGrid();
+		act(() => {
+			app.store.dispatch(statusChanged({ streamId: 'bed-1', status: 'live', attempt: 0 }));
+		});
 		fireEvent.click(focusButton(1));
 		hdPlays(app, 1);
 		expect(tile(1).dataset.hd).toBe('shown');
