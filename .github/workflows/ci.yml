@@ -181,11 +181,6 @@ jobs:
         run: docker compose up -d --wait
       - name: Bootstrap identity
         run: pnpm identity:bootstrap
-      # A pool update must restate the pool settings (real Cognito resets the rest); floci must accept that input.
-      - name: Pool update against floci
-        env:
-          FLOCI_ENDPOINT: http://localhost:4566
-        run: pnpm -C scripts exec vitest run user-pool-update.floci
       - name: Install Playwright browser
         run: pnpm -C apps/web-e2e exec playwright install --with-deps chromium
       # Builds the api, then Playwright starts the api and the web dev server itself.

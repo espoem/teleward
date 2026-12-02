@@ -1,4 +1,5 @@
-// Runs only against a local floci: `FLOCI_ENDPOINT=http://localhost:4566 pnpm exec vitest run user-pool-update.floci`.
+// Runs only against a local floci (the bootstrap in CI sends the same update to floci on every run):
+// `FLOCI_ENDPOINT=http://localhost:4566 pnpm -C scripts exec vitest run user-pool-update.floci`.
 import * as cognito from '@aws-sdk/client-cognito-identity-provider';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
 import { poolUpdateInput } from './user-pool-update.ts';

@@ -26,7 +26,11 @@ const RESTATED = [
 
 /**
  * The full UpdateUserPool input for `current` with the pre-token trigger set to `preTokenArn`, or removed when it is
- * undefined. Every other Lambda trigger of the pool is kept.
+ * undefined. Every other Lambda trigger of the pool is kept. Two details for real Cognito:
+ * - the trigger exists as the legacy `PreTokenGeneration` ARN and as `PreTokenGenerationConfig`, and Cognito wants them
+ *   identical, so the update replaces both with the one ARN (or drops both);
+ * - DescribeUserPool returns the retired `UnusedAccountValidityDays`, which must not be sent back next to the
+ *   password policy's `TemporaryPasswordValidityDays`.
  */
 export function poolUpdateInput(
 	poolId: string,
@@ -36,9 +40,15 @@ export function poolUpdateInput(
 	const restated = Object.fromEntries(
 		RESTATED.filter((key) => current[key] !== undefined).map((key) => [key, current[key]]),
 	);
-	const { PreTokenGeneration: _replaced, ...otherTriggers } = current.LambdaConfig ?? {};
+	const {
+		PreTokenGeneration: _legacy,
+		PreTokenGenerationConfig: _config,
+		...otherTriggers
+	} = current.LambdaConfig ?? {};
+	const { UnusedAccountValidityDays: _retired, ...adminCreateUser } = current.AdminCreateUserConfig ?? {};
 	return {
 		...restated,
+		...(current.AdminCreateUserConfig ? { AdminCreateUserConfig: adminCreateUser } : {}),
 		UserPoolId: poolId,
 		...(current.Name ? { PoolName: current.Name } : {}),
 		LambdaConfig: preTokenArn ? { ...otherTriggers, PreTokenGeneration: preTokenArn } : otherTriggers,

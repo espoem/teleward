@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Client } from 'pg';
-import { seedDemoPatient } from '../../../scripts/seed-demo-patient.ts';
 import { apiUrl, loadEnv } from '../support/env.ts';
+import { linkDemoPatient } from '../support/seed.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
 
 // Booking and the WaitingRoom through the real stack: hosted login, the api on PostgreSQL, the web app in a browser.
 // One patient account (linked to the demo Patient by the api's own `sub` link) books and waits; a clinician of the Station
 // calls the next patient from a second browser context.
-const { accounts, env } = loadEnv();
+const { accounts } = loadEnv();
 const patientAccount = accounts.find((account) => account.role === 'patient')!;
 const doctor = accounts.find((account) => account.role === 'doctor')!;
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -44,7 +44,7 @@ async function withDatabase<T>(run: (client: Client) => Promise<T>): Promise<T> 
 test.beforeAll(async () => {
 	if (!DATABASE_URL) throw new Error('DATABASE_URL must point at the database the api uses');
 	// Links the seeded patient account (by its `sub`) to the demo Patient; the api migrated the database when it started.
-	await seedDemoPatient(DATABASE_URL, env.E2E_PATIENT_SUB);
+	await linkDemoPatient();
 	// The database outlives a run: close what earlier runs left open, so the queue starts empty and Slots are free.
 	await withDatabase((client) =>
 		client.query(

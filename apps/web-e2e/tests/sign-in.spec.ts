@@ -1,9 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { linkDemoPatient } from '../support/seed.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
 import { apiUrl, loadEnv } from '../support/env.ts';
 import { scopesOf } from '../support/hosted-login.ts';
 
 const { accounts } = loadEnv();
+
+// The patient account reads through the api's `sub` link.
+test.beforeAll(linkDemoPatient);
 
 const storageLengths = (page: Page) =>
 	page.evaluate(() => ({ local: window.localStorage.length, session: window.sessionStorage.length }));

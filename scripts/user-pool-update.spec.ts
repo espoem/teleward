@@ -11,7 +11,12 @@ const current: UserPoolType = {
 	AccountRecoverySetting: { RecoveryMechanisms: [{ Priority: 1, Name: 'verified_email' }] },
 	DeletionProtection: 'ACTIVE',
 	UserPoolTags: { env: 'local' },
-	LambdaConfig: { PostConfirmation: 'arn:post', PreTokenGeneration: 'arn:old' },
+	LambdaConfig: {
+		PostConfirmation: 'arn:post',
+		PreTokenGeneration: 'arn:old',
+		PreTokenGenerationConfig: { LambdaArn: 'arn:old', LambdaVersion: 'V1_0' },
+	},
+	AdminCreateUserConfig: { AllowAdminCreateUserOnly: true, UnusedAccountValidityDays: 7 },
 };
 
 describe('poolUpdateInput', () => {
@@ -35,8 +40,12 @@ describe('poolUpdateInput', () => {
 		});
 	});
 
-	it('detaches only the pre-token trigger', () => {
+	it('detaches only the pre-token trigger, in both of its spellings', () => {
 		expect(poolUpdateInput('p', current, undefined).LambdaConfig).toEqual({ PostConfirmation: 'arn:post' });
+	});
+
+	it('does not send the retired UnusedAccountValidityDays back, and keeps the rest of AdminCreateUserConfig', () => {
+		expect(poolUpdateInput('p', current, 'arn:new').AdminCreateUserConfig).toEqual({ AllowAdminCreateUserOnly: true });
 	});
 
 	it('sends no setting the pool does not have', () => {
