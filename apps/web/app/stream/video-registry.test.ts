@@ -19,6 +19,18 @@ describe('the video registry', () => {
 		expect(videoOf('bed-1')).toBeUndefined();
 	});
 
+	it('keeps the 360p and the 720p element of one Bed apart', () => {
+		const sd = mounted();
+		const hd = mounted();
+		registerVideo('bed-4', sd);
+		registerVideo('bed-4', hd, '720p');
+		expect(videoOf('bed-4')).toBe(sd);
+		expect(videoOf('bed-4', '720p')).toBe(hd);
+		unregisterVideo('bed-4', hd, '720p');
+		expect(videoOf('bed-4', '720p')).toBeUndefined();
+		expect(videoOf('bed-4')).toBe(sd);
+	});
+
 	it('forgets an element that left the document without unregistering', () => {
 		const element = mounted();
 		registerVideo('bed-2', element);

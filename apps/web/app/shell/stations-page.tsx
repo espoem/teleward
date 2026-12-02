@@ -1,11 +1,11 @@
 import { useLocale } from '~/i18n';
-import { BedTile } from '~/stream/bed-tile';
-import { DEMO_BED } from '~/stream/beds';
+import { BedGrid } from '~/stream/bed-grid';
+import { DEMO_BEDS } from '~/stream/beds';
 import { SeverityMark, TileStateMark, VitalMark, severities, tileStates, vitals } from './status-mark';
 import { VitalsPanel } from './vitals-panel';
 
 /**
- * The Stations page until the monitoring slices land: the heading, the rack with the one live Bed tile (no invented
+ * The Stations page until the monitoring slices land: the heading, the rack with the live Bed grid (no invented
  * readings) and the status key that teaches the shapes and labels the rack and tiles use.
  */
 export function StationsPage() {
@@ -17,7 +17,7 @@ export function StationsPage() {
 			</header>
 			<section className="rack" aria-labelledby="rack-title">
 				<h2 id="rack-title">{t.rackTitle}</h2>
-				<BedTile streamId={DEMO_BED.streamId} number={DEMO_BED.number} />
+				<BedGrid beds={DEMO_BEDS} />
 			</section>
 			<VitalsPanel />
 			<section className="panel legend" aria-labelledby="legend-title">

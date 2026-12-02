@@ -19,6 +19,11 @@
 	text-transform: uppercase;
 }
 
+/* The well holds the warm 360p video and, over it, the 720p video. */
+.tile-well {
+	position: relative;
+}
+
 /* The well stays dark in both themes. A stale tile is never dimmed: the mark and the note carry the state. */
 .tile-video {
 	display: block;
@@ -33,4 +38,68 @@
 .tile-note {
 	color: var(--color-ink-2);
 	font-size: var(--text-sm);
+}
+
+/*
+ * The 720p video lies over the 360p one, transparent and without its own well colour, so a half-faded frame never
+ * dims the 360p picture beneath it. It is shown only once it has presented a frame (data-hd='shown'); until then, and
+ * whenever 720p stalls or reconnects, the 360p video is the picture. The fade is movement: 0s under reduced motion.
+ */
+.tile-video-hd {
+	position: absolute;
+	inset: 0;
+	border-color: transparent;
+	background: transparent;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--duration-move) var(--ease-out);
+}
+
+.tile[data-hd='shown'] .tile-video-hd {
+	opacity: 1;
+}
+
+/* The Station grid: equal tiles; the Bed in Focus takes the first row, the others stay live below it. */
+.bed-grid {
+	display: grid;
+	flex-basis: 100%;
+	grid-template-columns: repeat(auto-fit, minmax(var(--size-column), 1fr));
+	gap: var(--space-4);
+	min-width: 0;
+}
+
+.bed-cell {
+	min-width: 0;
+}
+
+.bed-cell .tile {
+	max-width: none;
+}
+
+.bed-cell[data-focused] {
+	grid-column: 1 / -1;
+	grid-row: 1;
+}
+
+.grid-hint {
+	grid-column: 1 / -1;
+	color: var(--color-ink-2);
+	font-size: var(--text-sm);
+}
+
+/* The Focus toggle: a quiet text button in the tile head, a full-size target. */
+.tile-focus {
+	min-height: var(--size-target);
+	padding: 0 var(--space-3);
+	border: var(--border-width) solid var(--color-line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	cursor: pointer;
+	transition:
+		background-color var(--duration-color) var(--ease-out),
+		border-color var(--duration-color) var(--ease-out);
+}
+
+.tile-focus:hover {
+	background: var(--color-ground);
 }

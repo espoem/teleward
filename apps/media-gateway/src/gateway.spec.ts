@@ -96,6 +96,71 @@ describe('late joiner', () => {
 	});
 });
 
+describe('Renditions', () => {
+	it('keeps one cache per Rendition: a 720p viewer never receives 360p bytes, and the reverse', async () => {
+		const sd = track(await openProducer(harness, 'bed-1', INGEST_TOKEN, '360p'));
+		const hd = track(await openProducer(harness, 'bed-1', INGEST_TOKEN, '720p'));
+		sd.socket.send(Buffer.concat([init, gop1]));
+		// A 720p producer needs its own init segment; the fixture is 360p, so only the routing is under test here.
+		hd.socket.send(Buffer.concat([init, gop2]));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		const sdViewer = await viewer('bed-1');
+		const hdViewer = track(await openViewer(harness, 'bed-1', {}, '720p'));
+		await sdViewer.waitFor(() => sdViewer.messages.length >= 3, 'the 360p Stream');
+		await hdViewer.waitFor(() => hdViewer.messages.length >= 3, 'the 720p Stream');
+		expect(sdViewer.trace).toEqual([text(STREAM), bin(init), bin(gop1)]);
+		expect(hdViewer.trace).toEqual([text(STREAM), bin(init), bin(gop2)]);
+	});
+
+	it('shows a 720p viewer as offline while only the 360p producer is live', async () => {
+		const sd = await producer();
+		sd.socket.send(Buffer.concat([init, gop1]));
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		const hd = track(await openViewer(harness, 'bed-1', {}, '720p'));
+		await hd.waitFor(() => hd.messages.length >= 1, 'the offline message');
+		expect(hd.trace).toEqual([text({ type: 'offline' })]);
+
+		// The 720p producer arriving later reaches the waiting 720p viewer and nobody else.
+		const sdWatcher = await viewer();
+		await sdWatcher.waitFor(() => sdWatcher.messages.length >= 3, 'the 360p Stream');
+		const hdSource = track(await openProducer(harness, 'bed-1', INGEST_TOKEN, '720p'));
+		hdSource.socket.send(Buffer.concat([init, gop3]));
+		await hd.waitFor(() => hd.messages.length >= 4, 'the 720p Stream');
+		expect(hd.trace).toEqual([text({ type: 'offline' }), text(STREAM), bin(init), bin(gop3)]);
+		expect(sdWatcher.trace).toEqual([text(STREAM), bin(init), bin(gop1)]);
+	});
+
+	it('does not let a 720p producer replace the 360p one', async () => {
+		const sd = await producer();
+		track(await openProducer(harness, 'bed-1', INGEST_TOKEN, '720p'));
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(sd.closed).toBeUndefined();
+		expect(sd.socket.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it.each([
+		'/streams/bed-1/360p',
+		'/streams/bed-1/1080p',
+		'/streams/bed-1/720p/',
+		'/streams/bed-1/720P',
+		'/streams/bed-1/%37%32%30p',
+		'/ingest/bed-1/360p',
+	])('answers 404 for the unknown Rendition path %s', async (path) => {
+		const token = await harness.token();
+		const viewerRejected = await rejectedUpgrade(`${harness.url}${path}`, [
+			VIEWER_SUBPROTOCOL,
+			`${BEARER_SUBPROTOCOL_PREFIX}${token}`,
+		]);
+		expect(viewerRejected.status).toBe(404);
+		expect(viewerRejected.body).toBe('');
+		const producerRejected = await rejectedUpgrade(`${harness.url}${path}`, undefined, {
+			headers: { authorization: `Bearer ${INGEST_TOKEN}` },
+		});
+		expect(producerRejected.status).toBe(404);
+	});
+});
+
 describe('Stream lifecycle', () => {
 	it('tells a waiting viewer when a producer arrives and when it leaves', async () => {
 		const waiting = await viewer();

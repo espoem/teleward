@@ -20,7 +20,7 @@ test('the doctor sees one live Bed tile that decodes frames', async ({ page }) =
 	const joinedAt = Date.now();
 
 	const tile = page.getByRole('article', { name: 'Bed 1' });
-	const video = tile.locator('video');
+	const video = tile.locator('video:not([data-rendition])');
 	const decodedFrames = () =>
 		video.evaluate((element: HTMLVideoElement) => element.getVideoPlaybackQuality().totalVideoFrames);
 
@@ -38,12 +38,13 @@ test('the doctor sees one live Bed tile that decodes frames', async ({ page }) =
 	await expect(tile.locator('.mark-live')).toHaveText('Live');
 	await expect(tile.getByText('Live, 360p.')).toBeVisible();
 
-	// Every viewer socket goes to the gateway's viewer path, and the access token is in none of the URLs. (The dev
-	// server's own hot-reload socket is not one of them; development mounts the tile twice, so there may be two.)
+	// Every viewer socket goes to the gateway's viewer path of a Bed in the grid, at 360p (nobody asked for Focus, so
+	// no 720p feed is open), and the access token is in none of the URLs. (The dev server's own hot-reload socket is
+	// not one of them; development mounts each tile twice, so there may be two sockets per Bed.)
 	const viewerUrls = sockets.map((socket) => new URL(socket)).filter((url) => url.port === '8090');
 	expect(viewerUrls.length).toBeGreaterThan(0);
 	for (const url of viewerUrls) {
-		expect(url.pathname).toBe('/streams/bed-1');
+		expect(url.pathname).toMatch(/^\/streams\/bed-[1-4]$/);
 		expect(url.search).toBe('');
 		expect(url.username).toBe('');
 	}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectStream, statusChanged, streamsReducer, watchRequested, watchStopped } from './stream-slice';
+import { feedKey, selectStream, statusChanged, streamsReducer, watchRequested, watchStopped } from './stream-slice';
 
 const reduce = (...actions: Parameters<typeof streamsReducer>[1][]) =>
 	actions.reduce((state, action) => streamsReducer(state, action), streamsReducer(undefined, { type: 'init' }));
@@ -37,5 +37,22 @@ describe('the streams slice', () => {
 		const unwatched = selectStream({ streams: {} }, 'bed-9');
 		expect(unwatched).toEqual({ status: 'buffering', attempt: 0 });
 		expect(Object.isFrozen(unwatched)).toBe(true);
+	});
+
+	it('keeps the 360p and the 720p feed of one Bed apart', () => {
+		const state = reduce(
+			watchRequested({ streamId: 'bed-1' }),
+			watchRequested({ streamId: 'bed-1', rendition: '720p' }),
+			statusChanged({ streamId: 'bed-1', rendition: '720p', status: 'live', attempt: 0 }),
+		);
+		expect(selectStream({ streams: state }, 'bed-1').status).toBe('buffering');
+		expect(selectStream({ streams: state }, 'bed-1', '720p').status).toBe('live');
+		const stopped = streamsReducer(state, watchStopped({ streamId: 'bed-1', rendition: '720p' }));
+		expect(Object.keys(stopped)).toEqual(['bed-1']);
+	});
+
+	it('names a feed by its Stream id for 360p and with the Rendition for the others', () => {
+		expect(feedKey({ streamId: 'bed-1', rendition: '360p' })).toBe('bed-1');
+		expect(feedKey({ streamId: 'bed-1', rendition: '720p' })).toBe('bed-1/720p');
 	});
 });
