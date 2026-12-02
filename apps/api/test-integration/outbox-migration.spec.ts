@@ -6,13 +6,15 @@ import { Client } from 'pg';
 import { getMigrationsFolder, runMigrations } from '../src/infrastructure/persistence/database.js';
 
 // The outbox order migration over outbox rows written before aggregate versions existed.
-const NEW_MIGRATION = 'outbox_order_and_bounds';
+// This migration and every one after it (the counter CHECK builds on it) are left out of the legacy set.
+const NEW_MIGRATIONS = ['outbox_order_and_bounds', 'outbox_version_counter_positive'];
 
 function legacyMigrations(): string {
 	const source = getMigrationsFolder();
 	const target = mkdtempSync(join(tmpdir(), 'legacy-outbox-'));
 	for (const name of readdirSync(source).toSorted()) {
-		if (!name.endsWith(NEW_MIGRATION)) cpSync(join(source, name), join(target, name), { recursive: true });
+		if (!NEW_MIGRATIONS.some((migration) => name.endsWith(migration)))
+			cpSync(join(source, name), join(target, name), { recursive: true });
 	}
 	return target;
 }
@@ -69,6 +71,12 @@ describe('outbox order migration over legacy rows (checklist G)', () => {
 					[crypto.randomUUID()],
 				),
 			).rejects.toThrow(/aggregate_version/);
+			// The counter never holds a version below 1.
+			for (const bad of [0, -1]) {
+				await expect(
+					client.query("INSERT INTO outbox_aggregate_versions VALUES ('t', $1, $2)", [`bad${bad}`, bad]),
+				).rejects.toThrow(/outbox_aggregate_versions_positive/);
+			}
 		} finally {
 			await client.end();
 		}

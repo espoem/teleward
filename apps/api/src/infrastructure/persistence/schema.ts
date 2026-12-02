@@ -352,5 +352,8 @@ export const outboxAggregateVersions = pgTable(
 		aggregateId: text('aggregate_id').notNull(),
 		lastVersion: integer('last_version').notNull(),
 	},
-	(table) => [primaryKey({ columns: [table.aggregateType, table.aggregateId] })],
+	(table) => [
+		primaryKey({ columns: [table.aggregateType, table.aggregateId] }),
+		check('outbox_aggregate_versions_positive', sql`${table.lastVersion} >= 1`),
+	],
 );
