@@ -291,3 +291,30 @@ mise exec -- pnpm nx run web:test                # the live feed, the Alerts pag
 ```
 
 The stream is `GET /stations/:stationId/events` with the access token in an `Authorization: Bearer` header, never in the URL, and an optional `Last-Event-ID` header to resume. A client gets `retry:`, replayed events if any, then `: heartbeat` comments at most every 15 seconds. A `403` means the token lacks `user/*.read` or the `station-<slug>` group, `429` means the rate limit, and `503` means 200 streams are already open. `apps/api/test-integration/support/sse-client.ts` is a ready fetch-based reader to copy for a script; the sign-in flow of section 5 gives the token.
+
+## 19. Booking and the WaitingRoom
+
+A patient books a Slot, arrives and watches their position; a clinician calls the next patient ([ADR 0011](../adr/0011-booking-and-waitingroom.md)). The seeded patient account is linked to a fixed demo Patient through the Cognito attribute `custom:patient_id`. The bootstrap of section 5 sets the attribute and the row of that Patient must exist, so after the api has migrated the database run the idempotent seed (it refuses a database that is not on localhost):
+
+```sh
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward pnpm scheduling:seed
+```
+
+Run `pnpm identity:bootstrap` again after pulling this change and sign in again, so the token carries the `patient` claim and the `Appointment` scopes. Then, in the web app (`http://localhost:5173`):
+
+1. Sign in as the patient. The page "My appointments" holds the booking form. Errors appear after you touch a field and leave it (`:user-invalid`), and go away when the value is fixed.
+2. Book a time on the hour or half hour, 1 minute to 90 days ahead. The same Slot cannot be booked twice (409, "That Slot was just taken").
+3. Open the appointment and press "I have arrived". The page shows your position, and updates it without a reload.
+4. In a second browser sign in as the doctor (a member of `station-icu-1`), open Schedule and press "Call next patient". The patient's page says the doctor is ready, and an in-progress Encounter exists for the Appointment.
+
+The API: `POST /appointments`, `POST /appointments/:id/waiting-room` (join), `GET /appointments/:id/waiting-room` (position snapshot), `GET /appointments/:id/waiting-room/events` (the patient's SSE stream), `GET /stations/:stationId/waiting-room`, its `/events` stream and `POST /stations/:stationId/waiting-room/call-next` (clinicians), and the FHIR `Appointment` resource under `/fhir` (search by `patient`, `date`, `status`). Every WaitingRoom stream takes the access token in an `Authorization: Bearer` header and an optional `Last-Event-ID`, as in section 18.
+
+Tests. Both suites start PostgreSQL through Testcontainers on free ports (set the Podman variables from section 3 first):
+
+```sh
+mise exec -- pnpm nx run api:integration   # booking, double booking, join, ordering, concurrent call next, SSE replay
+mise exec -- pnpm nx run web:test          # the form, the sagas, the patient and Schedule pages
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward AUTO_MIGRATE=true pnpm nx run web-e2e:e2e   # booking.spec.ts: validation, position, call next
+```
+
+The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.

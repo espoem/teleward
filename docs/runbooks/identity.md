@@ -17,11 +17,11 @@ The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`)
 
 ## Seeded users
 
-| Role    | Email                    | MFA              | Scopes in the access token                              |
-| ------- | ------------------------ | ---------------- | ------------------------------------------------------- |
-| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read user/*.write launch fhirUser` |
-| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read user/*.write launch fhirUser` |
-| patient | `patient@teleward.local` | none             | `openid email patient/*.read launch fhirUser`           |
+| Role    | Email                    | MFA              | Scopes in the access token                                                 |
+| ------- | ------------------------ | ---------------- | -------------------------------------------------------------------------- |
+| doctor  | `doctor@teleward.local`  | TOTP (preferred) | `openid email user/*.read user/*.write user/Appointment.* launch fhirUser` |
+| nurse   | `nurse@teleward.local`   | TOTP (preferred) | `openid email user/*.read user/*.write user/Appointment.* launch fhirUser` |
+| patient | `patient@teleward.local` | none             | `openid email patient/*.read patient/Appointment.* launch fhirUser`        |
 
 The password is `TelewardLocal1!` unless `TELEWARD_LOCAL_PASSWORD` is set. floci's hosted login does not prompt for the TOTP code; the e2e suite proves MFA on the Cognito API sign-in instead.
 
@@ -46,7 +46,7 @@ mise exec -- pnpm nx run web-e2e:e2e
 podman compose down -v
 ```
 
-If 5432 is taken, also set `DATABASE_URL` for port 55432 in `mise.local.toml` (see `docs/runbooks/local.md`). The target builds the api, and Playwright starts the api (port 3000) and the web dev server (port 5173) itself, or reuses servers already running there. It signs in as doctor, nurse and patient through the hosted login and asserts the role shown, empty `localStorage` and `sessionStorage`, sign-out, the api answers (200 with `user/*.read`, 403 for the patient, 401 without a token, OperationOutcome under `/fhir`), that a Patient recorded through FHIR appears on the Patients page read over GraphQL, the TOTP challenge for clinicians, and that crafted authorize requests cannot widen the SMART scopes. Chromium only. Traces are off in CI because they would record tokens.
+If 5432 is taken, also set `DATABASE_URL` for port 55432 in `mise.local.toml` (see `docs/runbooks/local.md`). The target builds the api, and Playwright starts the api (port 3000) and the web dev server (port 5173) itself, or reuses servers already running there. It signs in as doctor, nurse and patient through the hosted login and asserts the role shown, empty `localStorage` and `sessionStorage`, sign-out, the api answers (200 with `user/*.read`, a Bundle of at most the linked Patient for the patient, 401 without a token, OperationOutcome under `/fhir`), that the Appointment scopes are granted per role, a booking with validation errors, a live WaitingRoom position and a clinician calling the next patient (`booking.spec.ts`; needs `DATABASE_URL`), that a Patient recorded through FHIR appears on the Patients page read over GraphQL, the TOTP challenge for clinicians, and that crafted authorize requests cannot widen the SMART scopes. Chromium only. Traces are off in CI because they would record tokens.
 
 ## CI
 
@@ -57,3 +57,7 @@ The `e2e` job in `.github/workflows/ci.yml` runs the same steps on Docker (`PODM
 - `Invalid input` from the api or the web at start-up: `.env.local` is missing or stale. Run `pnpm identity:bootstrap`.
 - The sign-in button does nothing: the browser console shows the cause. A CORS error on the token endpoint means the web origin is not `http://localhost:5173`.
 - A token is rejected with 401 after `podman compose down -v`: the pool has a new id. Bootstrap again and restart the api.
+
+## Patient link and Appointment scopes
+
+The bootstrap gives the seeded patient the custom attribute `custom:patient_id` (the fixed demo Patient id). The pre-token-generation Lambda copies it into the access token as the `patient` claim for a user whose only role is `patient`. The api takes the identity of a booking from this claim and from nothing else. A patient with no link can sign in and gets no Appointments. The scopes added are `patient/Appointment.*` and `user/Appointment.*`. Run `pnpm identity:bootstrap` again to update an existing pool; it is idempotent.
