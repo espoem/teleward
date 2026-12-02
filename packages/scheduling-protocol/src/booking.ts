@@ -5,6 +5,9 @@ import { bookingWindowViolation, isSlotStart, type BookingWindowViolation } from
 import { StationId } from '@teleward/monitoring-protocol';
 import * as z from 'zod/mini';
 
+/** The Slot starts of a time range, for a form that offers only what the schema below accepts. */
+export { slotStartsBetween } from '@teleward/domain';
+
 /** The reasons a field can be refused. Each is also the `message` of the schema check that raises it. */
 export const FIELD_ERROR_CODES = [
 	'required',

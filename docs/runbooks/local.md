@@ -363,7 +363,7 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 Run `pnpm identity:bootstrap` and then the seed again after pulling this change, and sign in again, so the token carries the `Appointment` scopes and the seed links the new `sub`. Then, in the web app (`http://localhost:5173`):
 
 1. Sign in as the patient. The page "My appointments" holds the booking form. Errors appear after you touch a field and leave it (`:user-invalid`), and go away when the value is fixed.
-2. Book a time on the hour or half hour, 1 minute to 90 days ahead. The same Slot cannot be booked twice (409, "That Slot was just taken").
+2. Pick a date, then a time from the list, 1 minute to 90 days ahead. The list holds the Slots of that day in your time zone, so where the offset is not a whole half hour (Nepal, +05:45) the times read :15 and :45. The same Slot cannot be booked twice (409, "That Slot was just taken").
 3. Open the appointment and press "I have arrived". The page shows your position, and updates it without a reload.
 4. In a second browser sign in as the doctor (a member of `station-icu-1`), open Schedule and press "Call next patient". The patient's page says the doctor is ready, and an in-progress Encounter exists for the Appointment.
 

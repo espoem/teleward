@@ -25,16 +25,27 @@ function setup(locale: 'en' | 'cs' = 'en') {
 }
 
 const reason = () => screen.getByLabelText('Reason for the visit') as HTMLTextAreaElement;
-const start = () => screen.getByLabelText('Date and time') as HTMLInputElement;
+const day = () => screen.getByLabelText('Date') as HTMLInputElement;
+const start = () => screen.getByLabelText('Time') as HTMLSelectElement;
 
 const pad = (n: number) => String(n).padStart(2, '0');
+const SLOT_MS = 30 * 60_000;
 
-/** A `datetime-local` value a day ahead, on the half hour, in the runner's time zone. */
-function tomorrowLocal(): { text: string; instant: string } {
-	const date = new Date(Date.now() + 86_400_000);
-	date.setMinutes(30, 0, 0);
-	const text = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:30`;
-	return { text, instant: date.toISOString() };
+/** A Slot a day ahead (an instant on the UTC half hour) and the local calendar day it falls on, in the runner's zone. */
+function tomorrowSlot(): { day: string; instant: string } {
+	const date = new Date(Math.ceil((Date.now() + 86_400_000) / SLOT_MS) * SLOT_MS);
+	return {
+		day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+		instant: date.toISOString(),
+	};
+}
+
+const pickDay = (value: string) => fireEvent.change(day(), { target: { value } });
+const optionValues = () => [...start().options].map((option) => option.value).filter(Boolean);
+/** Picks the day, then the Slot, the way a patient does. */
+function pickSlot(slot: { day: string; instant: string }) {
+	pickDay(slot.day);
+	fireEvent.change(start(), { target: { value: slot.instant } });
 }
 
 describe('the booking form', () => {
@@ -58,17 +69,28 @@ describe('the booking form', () => {
 		await waitFor(() => expect(reason().validationMessage).toBe('invalid'));
 	});
 
-	it('refuses a time that is not a Slot, in the past, or too far ahead', async () => {
+	it('lists only the Slots of the picked day, and refuses a day in the past or too far ahead', async () => {
 		setup();
-		fireEvent.change(start(), { target: { value: '2020-01-01T10:00' } });
+		expect(optionValues()).toEqual([]);
+		pickDay('2020-01-01');
+		expect(optionValues().length).toBeGreaterThanOrEqual(46);
+		fireEvent.change(start(), { target: { value: optionValues()[0] } });
 		await waitFor(() => expect(start().validationMessage).toBe('in-the-past'));
-		fireEvent.change(start(), { target: { value: '2099-01-01T10:00' } });
+		pickDay('2099-01-01');
+		fireEvent.change(start(), { target: { value: optionValues()[0] } });
 		await waitFor(() => expect(start().validationMessage).toBe('too-far-ahead'));
-		const { text } = tomorrowLocal();
-		fireEvent.change(start(), { target: { value: text.replace(':30', ':17') } });
-		await waitFor(() => expect(start().validationMessage).toBe('not-a-slot'));
-		fireEvent.change(start(), { target: { value: text } });
+		pickSlot(tomorrowSlot());
 		await waitFor(() => expect(start().validity.valid).toBe(true));
+	});
+
+	it('forgets the picked time when the day changes, because the other day has other Slots', async () => {
+		setup();
+		const slot = tomorrowSlot();
+		pickSlot(slot);
+		await waitFor(() => expect(start().value).toBe(slot.instant));
+		pickDay('2099-01-01');
+		await waitFor(() => expect(start().value).toBe(''));
+		expect(optionValues()).not.toContain(slot.instant);
 	});
 
 	it('a failed submit marks the form attempted, shows the errors and sends nothing', async () => {
@@ -83,10 +105,11 @@ describe('the booking form', () => {
 		expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: bookRequested.type }));
 	});
 
-	it('books with the UTC instant of the local time, the Station and the reason, and no patient', async () => {
+	it('books with the UTC instant of the picked Slot, the Station and the reason, and no patient', async () => {
 		const { dispatch } = setup();
-		const { text, instant } = tomorrowLocal();
-		fireEvent.change(start(), { target: { value: text } });
+		const slot = tomorrowSlot();
+		const { instant } = slot;
+		pickSlot(slot);
 		fireEvent.change(reason(), { target: { value: 'Chest pain since morning' } });
 		await waitFor(() => expect(reason().validity.valid).toBe(true));
 		fireEvent.click(screen.getByRole('button', { name: 'Book' }));
@@ -116,8 +139,7 @@ describe('the booking form', () => {
 
 	it('puts what the api refused on the matching field, in words, with aria-invalid and aria-describedby', async () => {
 		const { app } = setup();
-		const { text } = tomorrowLocal();
-		fireEvent.change(start(), { target: { value: text } });
+		pickSlot(tomorrowSlot());
 		fireEvent.change(reason(), { target: { value: 'Chest pain since morning' } });
 		await waitFor(() => expect(start().validity.valid).toBe(true));
 		// The browser saw a future time; the api, with its own clock, did not.
@@ -137,15 +159,14 @@ describe('the booking form', () => {
 			'The form has errors. Fix the marked fields and book again.',
 		);
 		// Fixing the field runs the schema again and clears the server error.
-		fireEvent.change(start(), { target: { value: text.replace(':30', ':00') } });
+		fireEvent.change(start(), { target: { value: optionValues().at(-1) } });
 		await waitFor(() => expect(start().getAttribute('aria-invalid')).toBe('false'));
 		expect(start().validity.valid).toBe(true);
 	});
 
 	it('keeps the specific words of a taken Slot and still marks the field', async () => {
 		const { app } = setup();
-		const { text } = tomorrowLocal();
-		fireEvent.change(start(), { target: { value: text } });
+		pickSlot(tomorrowSlot());
 		await waitFor(() => expect(start().validity.valid).toBe(true));
 		app.store.dispatch({
 			type: 'scheduling/bookFailed',

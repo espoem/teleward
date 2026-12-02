@@ -13,6 +13,7 @@ export {
 	MAX_BOOKING_DAYS,
 	SLOT_MINUTES,
 	slotEnd,
+	slotStartsBetween,
 	type BookingWindowViolation,
 } from './slot.js';
 export { DEFAULT_TRIAGE_URGENCY, TRIAGE_URGENCIES, type TriageUrgency } from './triage.js';

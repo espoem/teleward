@@ -10,6 +10,20 @@ export const MAX_BOOKING_DAYS = 90;
 export const isSlotStart = (start: Date): boolean =>
 	Number.isFinite(start.getTime()) && start.getTime() % SLOT_MS === 0;
 
+/**
+ * The Slot starts in `[from, before)`, in order: exactly the instants `isSlotStart` accepts. A form lists these in
+ * the patient's own time zone, so in a zone whose offset is not a whole half hour (Nepal, +05:45) the local
+ * times read :15 and :45, and every one of them is a valid Slot.
+ */
+export function slotStartsBetween(from: Date, before: Date): Date[] {
+	const starts: Date[] = [];
+	if (!Number.isFinite(from.getTime()) || !Number.isFinite(before.getTime())) return starts;
+	for (let at = Math.ceil(from.getTime() / SLOT_MS) * SLOT_MS; at < before.getTime(); at += SLOT_MS) {
+		starts.push(new Date(at));
+	}
+	return starts;
+}
+
 export const slotEnd = (start: Date): Date => new Date(start.getTime() + SLOT_MS);
 
 export type BookingWindowViolation = 'in-the-past' | 'too-far-ahead';

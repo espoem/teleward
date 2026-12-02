@@ -1,4 +1,11 @@
-import { bookingWindowViolation, isSlotStart, MAX_BOOKING_DAYS, SLOT_MINUTES, slotEnd } from './slot.js';
+import {
+	bookingWindowViolation,
+	isSlotStart,
+	MAX_BOOKING_DAYS,
+	SLOT_MINUTES,
+	slotEnd,
+	slotStartsBetween,
+} from './slot.js';
 
 describe('a Slot', () => {
 	it('is 30 minutes long', () => {
@@ -38,5 +45,36 @@ describe('the booking window', () => {
 
 	it('refuses a Slot beyond the window', () => {
 		expect(bookingWindowViolation(at(MAX_BOOKING_DAYS * 86_400_000 + 1), now)).toBe('too-far-ahead');
+	});
+});
+
+describe('the Slot starts of a range', () => {
+	it('lists every half hour of UTC in the range, first included and last excluded', () => {
+		const starts = slotStartsBetween(new Date('2026-12-03T09:10:00.000Z'), new Date('2026-12-03T10:30:00.000Z'));
+		expect(starts.map((start) => start.toISOString())).toEqual([
+			'2026-12-03T09:30:00.000Z',
+			'2026-12-03T10:00:00.000Z',
+		]);
+		expect(slotStartsBetween(new Date('2026-12-03T09:00:00.000Z'), new Date('2026-12-03T09:30:00.000Z'))).toHaveLength(
+			1,
+		);
+	});
+
+	it('lists only instants isSlotStart accepts, whole days or not', () => {
+		const from = new Date('2026-12-03T18:15:00.000Z');
+		const starts = slotStartsBetween(from, new Date(from.getTime() + 86_400_000));
+		expect(starts).toHaveLength(48);
+		expect(starts.every(isSlotStart)).toBe(true);
+	});
+
+	it.each([[Number.NaN], [Number.POSITIVE_INFINITY]])('lists nothing for a range with %s', (bad) => {
+		expect(slotStartsBetween(new Date(bad), new Date('2026-12-03T10:00:00.000Z'))).toEqual([]);
+		expect(slotStartsBetween(new Date('2026-12-03T10:00:00.000Z'), new Date(bad))).toEqual([]);
+	});
+
+	it('lists nothing when the range is empty or reversed', () => {
+		const at = new Date('2026-12-03T09:00:00.000Z');
+		expect(slotStartsBetween(at, at)).toEqual([]);
+		expect(slotStartsBetween(new Date(at.getTime() + 1), at)).toEqual([]);
 	});
 });

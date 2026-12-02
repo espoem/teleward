@@ -115,7 +115,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 ## Scheduling: booking and the WaitingRoom (ticket 15)
 
 - **Appointment**: a patient's booked visit to a Station. It is a FHIR R4 Appointment with the status `proposed`, `booked`, `arrived`, `fulfilled`, `cancelled` or `noshow`; the domain allows only the moves of its transition table.
-- **Slot**: the 30 minutes an Appointment holds, starting on the hour or the half hour (UTC). A Station's Slot has at most one active Appointment; the database enforces it.
+- **Slot**: the 30 minutes an Appointment holds, starting on the hour or the half hour (UTC; a form lists them in the patient's own time zone). A Station's Slot has at most one active Appointment; the database enforces it.
 - **WaitingRoom**: a Station's queue: the Appointments that have arrived and are not yet called, in calling order (triage urgency, then arrival time). It is a view of those Appointments, not a table.
 - **Join**: the patient arrives and enters the WaitingRoom. It moves the Appointment from `booked` to `arrived`; joining twice changes nothing.
 - **Call next**: the clinician's one action that takes the head of the WaitingRoom, fulfils its Appointment and opens an Encounter, in one transaction. Two clinicians calling together get two different patients.

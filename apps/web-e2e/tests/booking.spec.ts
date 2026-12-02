@@ -19,16 +19,22 @@ const STATION = 'icu-1';
 const pad = (n: number) => String(n).padStart(2, '0');
 const used = new Set<string>();
 
-/** A Slot no other test of this run uses, 3 to 80 days ahead, on the hour or half hour (local time). */
-function freshSlot(): { local: string; instant: string } {
+const SLOT_MS = 30 * 60_000;
+
+/**
+ * A Slot no other test of this run uses, 3 to 80 days ahead, as the form offers it: the UTC half hour the api takes,
+ * and the local calendar day the browser lists it under (whatever time zone the browser runs in).
+ */
+function freshSlot(): { day: string; instant: string } {
 	for (;;) {
-		const date = new Date();
-		date.setDate(date.getDate() + 3 + Math.floor(Math.random() * 77));
-		date.setHours(6 + Math.floor(Math.random() * 12), Math.random() < 0.5 ? 0 : 30, 0, 0);
-		const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-		if (!used.has(local)) {
-			used.add(local);
-			return { local, instant: date.toISOString() };
+		const days = 3 + Math.floor(Math.random() * 77);
+		const date = new Date(
+			Math.ceil((Date.now() + days * 86_400_000 + Math.floor(Math.random() * 48) * SLOT_MS) / SLOT_MS) * SLOT_MS,
+		);
+		const instant = date.toISOString();
+		if (!used.has(instant)) {
+			used.add(instant);
+			return { day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`, instant };
 		}
 	}
 }
@@ -71,10 +77,17 @@ test.beforeEach(async () => {
 const uniqueReason = (base: string) => `${base} ${randomUUID().slice(0, 8)}`;
 
 const reason = (page: Page) => page.getByLabel('Reason for the visit');
-const when = (page: Page) => page.getByLabel('Date and time');
+const day = (page: Page) => page.getByLabel('Date', { exact: true });
+const when = (page: Page) => page.getByLabel('Time', { exact: true });
 
-async function book(page: Page, slot: { local: string }, why: string) {
-	await when(page).fill(slot.local);
+/** The form lists the Slots of the picked day; the patient picks the day, then the time. */
+async function pickSlot(page: Page, slot: { day: string; instant: string }) {
+	await day(page).fill(slot.day);
+	await when(page).selectOption(slot.instant);
+}
+
+async function book(page: Page, slot: { day: string; instant: string }, why: string) {
+	await pickSlot(page, slot);
 	await reason(page).fill(why);
 	await page.getByRole('button', { name: 'Book' }).click();
 }
@@ -103,17 +116,17 @@ test('a patient books: errors show after interaction, never before, and clear wh
 	expect(await reason(page).evaluate((element) => element.matches(':user-invalid'))).toBe(true);
 
 	// A time in the past is refused with its own words.
-	await when(page).fill('2020-01-01T10:00');
-	// Playwright's `fill` sets the value without a keystroke; one real edit of a segment is the user's touch.
-	await when(page).press('ArrowUp');
-	await when(page).press('ArrowDown');
+	await day(page).fill('2020-01-01');
+	await when(page).selectOption({ index: 1 });
+	// Playwright's `selectOption` sets the value without a keystroke; one real key press (type-ahead on the list) is the user's touch.
+	await when(page).press('1');
 	await reason(page).focus();
 	await expect(page.getByText('Pick a time in the future.')).toBeVisible();
 
 	// Fix both: the errors go away, and the field says so to assistive technology.
 	const slot = freshSlot();
 	const chestPain = uniqueReason('Chest pain since morning');
-	await when(page).fill(slot.local);
+	await pickSlot(page, slot);
 	await reason(page).fill(chestPain);
 	await expect(page.locator('.field-error:visible')).toHaveCount(0);
 	await expect(reason(page)).toHaveAttribute('aria-invalid', 'false');
