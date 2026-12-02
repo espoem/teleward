@@ -1,4 +1,12 @@
-import { AlertCloudEvent, decodeWardEvent, parseEventId, StationId, wardEventsPath } from './protocol.js';
+import {
+	AlertAcknowledgedPayload,
+	AlertCloudEvent,
+	AlertRaisedPayload,
+	decodeWardEvent,
+	parseEventId,
+	StationId,
+	wardEventsPath,
+} from './protocol.js';
 
 const ids = {
 	a: '0198b9a0-0000-7000-8000-000000000001',
@@ -196,5 +204,62 @@ describe('the bounds of an Alert event (F9)', () => {
 		// The wording of `summaryOf` in apps/functions: SEVERITY Alert at <station>: <code> <value> <unit>.
 		const summary = `${longest.severity.toUpperCase()} Alert at ${longest.stationId}: ${longest.code} ${longest.value} ${longest.unit}`;
 		expect(summary.length).toBeLessThan(500);
+	});
+});
+
+const hostile = (unit: string) => [unit.repeat(50_000), `${unit.repeat(50_000)}\n`, `${unit.repeat(49_999)}\x01`];
+const timed = (check: (value: string) => unknown, inputs: string[]) => {
+	for (const input of inputs) {
+		const started = performance.now();
+		check(input);
+		expect(performance.now() - started).toBeLessThan(200);
+	}
+};
+
+// Checklist D: every regex that reads untrusted text finishes a 50k-character hostile input in under 200 ms.
+describe('regex timing', () => {
+	it('StationId', () => {
+		timed(
+			(value) => expect(StationId.safeParse(value).success).toBe(false),
+			[...hostile('a'), ...hostile('a-'), '-'.repeat(50_000)],
+		);
+	});
+
+	it('EventId (Last-Event-ID)', () => {
+		timed((value) => expect(parseEventId(value)).toBeUndefined(), [...hostile('1'), '0'.repeat(50_000)]);
+	});
+
+	it('the reading: code, value and unit', () => {
+		const raised = {
+			alertId: ids.a,
+			stationId: 'icu-1',
+			observationId: ids.o,
+			severity: 'critical',
+			code: 'Heart rate',
+			value: '150',
+			unit: '/min',
+			createdAt: at,
+		};
+		for (const field of ['code', 'value', 'unit'] as const) {
+			timed(
+				(value) => expect(AlertRaisedPayload.safeParse({ ...raised, [field]: value }).success).toBe(false),
+				[...hostile('a'), ...hostile('\u00e9')],
+			);
+		}
+	});
+
+	it('acknowledgedBy', () => {
+		timed(
+			(value) =>
+				expect(
+					AlertAcknowledgedPayload.safeParse({
+						alertId: ids.a,
+						stationId: 'icu-1',
+						acknowledgedBy: value,
+						acknowledgedAt: at,
+					}).success,
+				).toBe(false),
+			[...hostile('a'), ' '.repeat(50_000)],
+		);
 	});
 });

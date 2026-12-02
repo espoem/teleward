@@ -154,3 +154,14 @@ describe('thresholdsFromEnv', () => {
 		},
 	);
 });
+
+describe('Threshold code regex timing', () => {
+	it('rejects 50k characters of control input in under 200 ms', () => {
+		const template = { unit: '/min', warningLow: 50, warningHigh: 120, criticalLow: 40, criticalHigh: 130 };
+		for (const code of [`${'a'.repeat(50_000)}\n`, '\u0001'.repeat(50_000), `${'é'.repeat(49_999)}\u0085`]) {
+			const started = performance.now();
+			expect(ThresholdsSchema.safeParse([{ ...template, code }]).success).toBe(false);
+			expect(performance.now() - started).toBeLessThan(200);
+		}
+	});
+});

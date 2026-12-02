@@ -1,5 +1,5 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
-import { createAccessTokenVerifier, type AccessTokenVerifier } from './access-token.js';
+import { createAccessTokenVerifier, stationsOfGroups, type AccessTokenVerifier } from './access-token.js';
 
 const issuer = 'http://localhost:4566/eu-north-1_test';
 const clientId = 'spa-client';
@@ -120,4 +120,15 @@ describe('createAccessTokenVerifier', () => {
 			.sign(new TextEncoder().encode('a-shared-secret-that-is-long-enough-for-hs256'));
 		await expect(verify(hmacToken)).rejects.toThrow(/./);
 	});
+});
+
+describe('station group regex timing', () => {
+	it.each([['a'.repeat(50_000)], [`${'a-'.repeat(25_000)}!`], ['-'.repeat(50_000)], [`${'a'.repeat(50_000)}\n`]])(
+		'scans a 50k-character slug in under 200 ms',
+		(slug) => {
+			const started = performance.now();
+			expect(stationsOfGroups([`station-${slug}`]).size).toBe(0);
+			expect(performance.now() - started).toBeLessThan(200);
+		},
+	);
 });
