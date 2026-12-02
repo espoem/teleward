@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"lint": "oxlint --deny-warnings src",
-		"start": "node --import ./dist/telemetry.js dist/main.js"
+		"start": "node --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js"
 	},
 	"dependencies": {
 		"@aws-sdk/client-eventbridge": "3.1179.0",
@@ -51,7 +51,8 @@
 					"cwd": "apps/api"
 				},
 				"dependsOn": [
-					"^build"
+					"^build",
+					"build"
 				]
 			},
 			"migrate": {

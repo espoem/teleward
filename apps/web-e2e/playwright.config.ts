@@ -28,7 +28,7 @@ const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	{
 		// `nx run web-e2e:e2e` builds the api first.
 		// --env-file gives the api the COGNITO_* settings the bootstrap wrote, the same way locally and in CI.
-		command: 'node --env-file=../../.env.local --import ./dist/telemetry.js dist/main.js',
+		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
 		cwd: '../api',
 		// AUTO_MIGRATE applies the migrations on start, the way a deployment does, so the first request finds its tables.
 		env: { ...(process.env as Record<string, string>), AUTO_MIGRATE: 'true', PORT: new URL(apiUrl).port || '3000' },

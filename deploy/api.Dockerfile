@@ -40,4 +40,4 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=builder --chown=1001:1001 /app/runtime ./
 USER 1001:1001
 EXPOSE 3000
-CMD ["node", "--import", "./dist/telemetry.js", "dist/main.js"]
+CMD ["node", "--import", "./dist/lifecycle.js", "--import", "./dist/telemetry.js", "dist/main.js"]
