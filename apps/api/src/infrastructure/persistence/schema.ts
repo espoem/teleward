@@ -1,14 +1,18 @@
 import { sql } from 'drizzle-orm';
+import { APPOINTMENT_STATUSES, TRIAGE_URGENCIES } from '@teleward/domain';
+import { REASON_PATTERN_SOURCE } from '@teleward/scheduling-protocol';
 import {
 	bigint,
 	check,
 	date,
+	foreignKey,
 	index,
 	integer,
 	jsonb,
 	pgEnum,
 	pgTable,
 	primaryKey,
+	smallint,
 	text,
 	timestamp,
 	uniqueIndex,
@@ -55,6 +59,9 @@ export const OBSERVATION_STATUSES = [
 const inList = (column: string, values: readonly string[]) =>
 	sql.raw(`${column} IN (${values.map((value) => `'${value}'`).join(', ')})`);
 
+// Station ids are short slugs: they key the Ward events and travel in SSE query strings.
+export const STATION_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,63}$';
+
 export const userRole = pgEnum('user_role', ['doctor', 'nurse', 'patient']);
 
 // 1. Identity bounded context: minimal table to prove migrations
@@ -65,15 +72,108 @@ export const users = pgTable('identity_users', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-// 2. Scheduling bounded context: minimal table to prove migrations
-export const appointments = pgTable('scheduling_appointments', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	patientId: uuid('patient_id').notNull(),
-	clinicianId: uuid('clinician_id').notNull(),
-	scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),
-	status: text('status').notNull().default('scheduled'),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+// 2. Scheduling bounded context: Appointments. A Slot is the 30-minute window starting at `scheduled_at` (UTC, on
+// the hour or half hour) at one Station. Status is the FHIR R4 AppointmentStatus subset of the domain model.
+export const APPOINTMENT_STATUS_LIST = APPOINTMENT_STATUSES;
+/** The statuses whose Slot is free again. A partial unique index keeps every other status to one per Slot. */
+const SLOT_RELEASED_STATUSES = ['cancelled', 'noshow'] as const;
+const SLOT_MS = 30 * 60_000;
+
+export const appointments = pgTable(
+	'scheduling_appointments',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		patientId: uuid('patient_id')
+			.notNull()
+			.references(() => clinicalPatients.id),
+		// The clinician who called the patient; absent until then.
+		clinicianId: uuid('clinician_id'),
+		stationId: text('station_id').notNull(),
+		scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),
+		reason: text('reason').notNull(),
+		status: text('status').notNull().default('booked'),
+		// Triage urgency, 1 (most urgent) to 5. Every Appointment carries the default (3) until the AI triage (ticket 22).
+		triageUrgency: smallint('triage_urgency').notNull().default(3),
+		arrivedAt: timestamp('arrived_at', { withTimezone: true }),
+		calledBy: text('called_by'),
+		calledAt: timestamp('called_at', { withTimezone: true }),
+		version: integer('version').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		// One Appointment per Slot of a Station: the database refuses a second booking, whatever the api does.
+		uniqueIndex('scheduling_appointments_slot_uq')
+			.on(table.stationId, table.scheduledAt)
+			.where(
+				sql`${table.status} NOT IN (${sql.raw(SLOT_RELEASED_STATUSES.map((status) => `'${status}'`).join(', '))})`,
+			),
+		// The WaitingRoom of a Station in calling order: the arrived rows only.
+		index('scheduling_appointments_queue_idx')
+			.on(table.stationId, table.triageUrgency, table.arrivedAt, table.id)
+			.where(sql`${table.status} = 'arrived'`),
+		index('scheduling_appointments_patient_idx').on(table.patientId, table.id),
+		index('scheduling_appointments_station_idx').on(table.stationId, table.id),
+		check('scheduling_appointments_status_value_set', inList('status', APPOINTMENT_STATUSES)),
+		check('scheduling_appointments_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
+		// The same text the booking schema validates (`REASON_PATTERN_SOURCE`) and the same 3 to 500 characters.
+		check(
+			'scheduling_appointments_reason_text',
+			sql`char_length(${table.reason}) BETWEEN 3 AND 500 AND ${table.reason} ~ ${sql.raw(`'${REASON_PATTERN_SOURCE}'`)}`,
+		),
+		check(
+			'scheduling_appointments_triage_urgency_range',
+			sql`${table.triageUrgency} BETWEEN ${sql.raw(String(TRIAGE_URGENCIES[0]))} AND ${sql.raw(String(TRIAGE_URGENCIES.at(-1)))}`,
+		),
+		// A Slot starts on the hour or the half hour (UTC), with no fraction of a second: the grid that makes equal
+		// starts the only overlap. `extract(epoch ...)` is numeric, so the modulo sees milliseconds.
+		check(
+			'scheduling_appointments_slot_aligned',
+			sql`extract(epoch FROM ${table.scheduledAt}) % ${sql.raw(String(SLOT_MS / 1000))} = 0`,
+		),
+		// An arrived Appointment has an arrival time; a called one says who called and when.
+		check('scheduling_appointments_arrived_at', sql`${table.status} <> 'arrived' OR ${table.arrivedAt} IS NOT NULL`),
+		check('scheduling_appointments_called_pair', sql`(${table.calledBy} IS NULL) = (${table.calledAt} IS NULL)`),
+		check(
+			'scheduling_appointments_called_by_length',
+			sql`${table.calledBy} IS NULL OR char_length(${table.calledBy}) BETWEEN 1 AND 128`,
+		),
+	],
+);
+
+// 2. Scheduling bounded context: the per-Station sequence counter of the WaitingRoom log, incremented inside the
+// writer's transaction like the Ward counters, so sequence numbers follow commit order.
+export const schedulingWaitingRoomCounters = pgTable(
+	'scheduling_waiting_room_counters',
+	{
+		stationId: text('station_id').primaryKey(),
+		lastSeq: bigint('last_seq', { mode: 'number' }).notNull(),
+	},
+	(table) => [check('scheduling_waiting_room_counters_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`)],
+);
+
+export const WAITING_ROOM_EVENT_TYPES = ['queue', 'called', 'left'] as const;
+
+// 2. Scheduling bounded context: the durable per-Station WaitingRoom event log that SSE replays after `Last-Event-ID`.
+export const schedulingWaitingRoomEvents = pgTable(
+	'scheduling_waiting_room_events',
+	{
+		stationId: text('station_id').notNull(),
+		seq: bigint('seq', { mode: 'number' }).notNull(),
+		eventType: text('event_type').notNull(),
+		payload: jsonb('payload').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.stationId, table.seq] }),
+		index('scheduling_waiting_room_events_created_idx').on(table.createdAt),
+		check('scheduling_waiting_room_events_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
+		check('scheduling_waiting_room_events_seq_positive', sql`${table.seq} > 0`),
+		check('scheduling_waiting_room_events_type_value_set', inList('event_type', WAITING_ROOM_EVENT_TYPES)),
+	],
+);
 
 // 3. Clinical bounded context: clinical patients (entity for mapper round-trip)
 // Ids come from uuidv7() (PostgreSQL 18), so ordering by id is ordering by creation time and keyset paging needs
@@ -108,12 +208,20 @@ export const clinicalEncounters = pgTable(
 		startedAt: timestamp('started_at', { withTimezone: true }),
 		endedAt: timestamp('ended_at', { withTimezone: true }),
 		reason: text('reason'),
+		// The Appointment this Encounter fulfils (FHIR `Encounter.appointment`). At most one Encounter per Appointment.
+		appointmentId: uuid('appointment_id'),
 		version: integer('version').notNull().default(1),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 	},
 	(table) => [
 		index('clinical_encounters_patient_idx').on(table.patientId, table.id),
+		uniqueIndex('clinical_encounters_appointment_uq').on(table.appointmentId),
+		foreignKey({
+			name: 'clinical_encounters_appointment_id_fkey',
+			columns: [table.appointmentId],
+			foreignColumns: [appointments.id],
+		}),
 		check('clinical_encounters_status_value_set', inList('status', ENCOUNTER_STATUSES)),
 		check('clinical_encounters_class_value_set', inList('class_code', ENCOUNTER_CLASS_CODES)),
 		check(
@@ -165,8 +273,6 @@ export const monitoringBeds = pgTable('monitoring_beds', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-// Station ids are short slugs: they key the Ward events and travel in SSE query strings.
-export const STATION_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,63}$';
 export const ALERT_SEVERITIES = ['normal', 'warning', 'critical'] as const;
 export const WARD_EVENT_TYPES = ['observation', 'alert.raised', 'alert.acknowledged'] as const;
 

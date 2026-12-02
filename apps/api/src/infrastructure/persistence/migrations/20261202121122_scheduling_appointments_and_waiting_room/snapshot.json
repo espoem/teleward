@@ -1,0 +1,1050 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "681ac001-6719-47d3-ac55-c4f26200d7fe",
+	"prevIds": ["f9eb59bf-8e7b-4a7f-8f98-b69d68352201"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "scheduling_waiting_room_counters"],
+			"writes": [
+				"s|tbl|public.scheduling_waiting_room_counters",
+				"n|tbl|public.scheduling_waiting_room_counters",
+				"e|tbl|public.scheduling_waiting_room_counters",
+				"n|rel|public.scheduling_waiting_room_counters",
+				"n|type|public.scheduling_waiting_room_counters",
+				"n|rel|public.scheduling_waiting_room_counters_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "scheduling_waiting_room_events"],
+			"writes": [
+				"s|tbl|public.scheduling_waiting_room_events",
+				"n|tbl|public.scheduling_waiting_room_events",
+				"e|tbl|public.scheduling_waiting_room_events",
+				"n|rel|public.scheduling_waiting_room_events",
+				"n|type|public.scheduling_waiting_room_events",
+				"n|rel|public.scheduling_waiting_room_events_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "station_id"],
+			"writes": [
+				"s|col|public.scheduling_appointments.station_id",
+				"n|col|public.scheduling_appointments.station_id",
+				"e|col|public.scheduling_appointments.station_id"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "reason"],
+			"writes": [
+				"s|col|public.scheduling_appointments.reason",
+				"n|col|public.scheduling_appointments.reason",
+				"e|col|public.scheduling_appointments.reason"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "triage_urgency"],
+			"writes": [
+				"s|col|public.scheduling_appointments.triage_urgency",
+				"n|col|public.scheduling_appointments.triage_urgency",
+				"e|col|public.scheduling_appointments.triage_urgency"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "arrived_at"],
+			"writes": [
+				"s|col|public.scheduling_appointments.arrived_at",
+				"n|col|public.scheduling_appointments.arrived_at",
+				"e|col|public.scheduling_appointments.arrived_at"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "called_by"],
+			"writes": [
+				"s|col|public.scheduling_appointments.called_by",
+				"n|col|public.scheduling_appointments.called_by",
+				"e|col|public.scheduling_appointments.called_by"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "called_at"],
+			"writes": [
+				"s|col|public.scheduling_appointments.called_at",
+				"n|col|public.scheduling_appointments.called_at",
+				"e|col|public.scheduling_appointments.called_at"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "version"],
+			"writes": [
+				"s|col|public.scheduling_appointments.version",
+				"n|col|public.scheduling_appointments.version",
+				"e|col|public.scheduling_appointments.version"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "updated_at"],
+			"writes": [
+				"s|col|public.scheduling_appointments.updated_at",
+				"n|col|public.scheduling_appointments.updated_at",
+				"e|col|public.scheduling_appointments.updated_at"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "clinical_encounters", "appointment_id"],
+			"writes": [
+				"s|col|public.clinical_encounters.appointment_id",
+				"n|col|public.clinical_encounters.appointment_id",
+				"e|col|public.clinical_encounters.appointment_id"
+			],
+			"reads": ["n|tbl|public.clinical_encounters", "n|sch|public"]
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "id"],
+			"writes": ["s|colprop|public.scheduling_appointments.id.default"],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public", "n|col|public.scheduling_appointments.id"],
+			"sqlHash": "b0a933721663c490"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "clinician_id"],
+			"writes": ["s|colprop|public.scheduling_appointments.clinician_id.notNull"],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.clinician_id"
+			],
+			"sqlHash": "b71e4f5fe7bd070d"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "scheduling_appointments", "status"],
+			"writes": ["s|colprop|public.scheduling_appointments.status.default"],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public", "n|col|public.scheduling_appointments.status"],
+			"sqlHash": "91f2c4c2a5d3a688"
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "scheduling_appointments", "scheduling_appointments_slot_uq"],
+			"writes": [
+				"s|idx|public.scheduling_appointments_slot_uq",
+				"n|idx|public.scheduling_appointments_slot_uq",
+				"e|idx|public.scheduling_appointments_slot_uq",
+				"n|rel|public.scheduling_appointments_slot_uq"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.station_id",
+				"n|col|public.scheduling_appointments.scheduled_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "scheduling_appointments", "scheduling_appointments_queue_idx"],
+			"writes": [
+				"s|idx|public.scheduling_appointments_queue_idx",
+				"n|idx|public.scheduling_appointments_queue_idx",
+				"e|idx|public.scheduling_appointments_queue_idx",
+				"n|rel|public.scheduling_appointments_queue_idx"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.station_id",
+				"n|col|public.scheduling_appointments.triage_urgency",
+				"n|col|public.scheduling_appointments.arrived_at",
+				"n|col|public.scheduling_appointments.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "scheduling_appointments", "scheduling_appointments_patient_idx"],
+			"writes": [
+				"s|idx|public.scheduling_appointments_patient_idx",
+				"n|idx|public.scheduling_appointments_patient_idx",
+				"e|idx|public.scheduling_appointments_patient_idx",
+				"n|rel|public.scheduling_appointments_patient_idx"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.patient_id",
+				"n|col|public.scheduling_appointments.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "scheduling_appointments", "scheduling_appointments_station_idx"],
+			"writes": [
+				"s|idx|public.scheduling_appointments_station_idx",
+				"n|idx|public.scheduling_appointments_station_idx",
+				"e|idx|public.scheduling_appointments_station_idx",
+				"n|rel|public.scheduling_appointments_station_idx"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.station_id",
+				"n|col|public.scheduling_appointments.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "clinical_encounters", "clinical_encounters_appointment_uq"],
+			"writes": [
+				"s|idx|public.clinical_encounters_appointment_uq",
+				"n|idx|public.clinical_encounters_appointment_uq",
+				"e|idx|public.clinical_encounters_appointment_uq",
+				"n|rel|public.clinical_encounters_appointment_uq"
+			],
+			"reads": ["n|tbl|public.clinical_encounters", "n|sch|public", "n|col|public.clinical_encounters.appointment_id"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"scheduling_waiting_room_events",
+				"scheduling_waiting_room_events_created_idx"
+			],
+			"writes": [
+				"s|idx|public.scheduling_waiting_room_events_created_idx",
+				"n|idx|public.scheduling_waiting_room_events_created_idx",
+				"e|idx|public.scheduling_waiting_room_events_created_idx",
+				"n|rel|public.scheduling_waiting_room_events_created_idx"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_waiting_room_events",
+				"n|sch|public",
+				"n|col|public.scheduling_waiting_room_events.created_at"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|fk|public.scheduling_appointments.scheduling_appointments_patient_id_clinical_patients_id_fkey",
+				"n|fk|public.scheduling_appointments.scheduling_appointments_patient_id_clinical_patients_id_fkey",
+				"e|fk|public.scheduling_appointments.scheduling_appointments_patient_id_clinical_patients_id_fkey",
+				"n|con|public.scheduling_appointments.scheduling_appointments_patient_id_clinical_patients_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|tbl|public.clinical_patients",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.patient_id",
+				"n|col|public.clinical_patients.id",
+				"e|uniqueness|public.clinical_patients.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "clinical_encounters"],
+			"writes": [
+				"s|fk|public.clinical_encounters.clinical_encounters_appointment_id_fkey",
+				"n|fk|public.clinical_encounters.clinical_encounters_appointment_id_fkey",
+				"e|fk|public.clinical_encounters.clinical_encounters_appointment_id_fkey",
+				"n|con|public.clinical_encounters.clinical_encounters_appointment_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.clinical_encounters",
+				"n|sch|public",
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.clinical_encounters.appointment_id",
+				"n|col|public.scheduling_appointments.id",
+				"e|uniqueness|public.scheduling_appointments.id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_status_value_set",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_status_value_set",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_status_value_set",
+				"n|con|public.scheduling_appointments.scheduling_appointments_status_value_set"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public", "n|col|public.scheduling_appointments.status"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_station_slug",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_station_slug",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_station_slug",
+				"n|con|public.scheduling_appointments.scheduling_appointments_station_slug"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.station_id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_reason_text",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_reason_text",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_reason_text",
+				"n|con|public.scheduling_appointments.scheduling_appointments_reason_text"
+			],
+			"reads": ["n|tbl|public.scheduling_appointments", "n|sch|public", "n|col|public.scheduling_appointments.reason"]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_triage_urgency_range",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_triage_urgency_range",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_triage_urgency_range",
+				"n|con|public.scheduling_appointments.scheduling_appointments_triage_urgency_range"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.triage_urgency"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_slot_aligned",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_slot_aligned",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_slot_aligned",
+				"n|con|public.scheduling_appointments.scheduling_appointments_slot_aligned"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.scheduled_at"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_arrived_at",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_arrived_at",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_arrived_at",
+				"n|con|public.scheduling_appointments.scheduling_appointments_arrived_at"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.status",
+				"n|col|public.scheduling_appointments.arrived_at"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_called_pair",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_called_pair",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_called_pair",
+				"n|con|public.scheduling_appointments.scheduling_appointments_called_pair"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.called_by",
+				"n|col|public.scheduling_appointments.called_at"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "scheduling_appointments"],
+			"writes": [
+				"s|ck|public.scheduling_appointments.scheduling_appointments_called_by_length",
+				"n|ck|public.scheduling_appointments.scheduling_appointments_called_by_length",
+				"e|ck|public.scheduling_appointments.scheduling_appointments_called_by_length",
+				"n|con|public.scheduling_appointments.scheduling_appointments_called_by_length"
+			],
+			"reads": [
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.scheduling_appointments.called_by"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "scheduling_waiting_room_counters",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "scheduling_waiting_room_events",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "station_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "reason",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "triage_urgency",
+				"type": "smallint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "3",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "arrived_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "called_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "called_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "version",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "1",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "updated_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "appointment_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_counters",
+				"name": "station_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_counters",
+				"name": "last_seq",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "station_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "seq",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "event_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "payload",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "created_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_slot_uq",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "station_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "scheduled_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"status\" NOT IN ('cancelled', 'noshow')",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_queue_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "station_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "triage_urgency",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "arrived_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"status\" = 'arrived'",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_patient_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "patient_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_station_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "station_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_appointment_uq",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "appointment_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "scheduling_waiting_room_events_created_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_patient_id_clinical_patients_id_fkey",
+				"nameExplicit": false,
+				"columns": ["patient_id"],
+				"schemaTo": "public",
+				"tableTo": "clinical_patients",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "clinical_encounters",
+				"name": "clinical_encounters_appointment_id_fkey",
+				"nameExplicit": true,
+				"columns": ["appointment_id"],
+				"schemaTo": "public",
+				"tableTo": "scheduling_appointments",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "scheduling_waiting_room_events_pkey",
+				"columns": ["station_id", "seq"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_counters",
+				"name": "scheduling_waiting_room_counters_pkey",
+				"columns": ["station_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_status_value_set",
+				"value": "status IN ('proposed', 'booked', 'arrived', 'fulfilled', 'cancelled', 'noshow')",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_station_slug",
+				"value": "\"station_id\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_reason_text",
+				"value": "char_length(\"reason\") BETWEEN 3 AND 500 AND \"reason\" ~ '^[^\\u0000-\\u001F\\u007F-\\u009F \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF](?:[^\\u0000-\\u001F\\u007F-\\u009F]*[^\\u0000-\\u001F\\u007F-\\u009F \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF])?$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_triage_urgency_range",
+				"value": "\"triage_urgency\" BETWEEN 1 AND 5",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_slot_aligned",
+				"value": "extract(epoch FROM \"scheduled_at\") % 1800 = 0",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_arrived_at",
+				"value": "\"status\" <> 'arrived' OR \"arrived_at\" IS NOT NULL",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_called_pair",
+				"value": "(\"called_by\" IS NULL) = (\"called_at\" IS NULL)",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_appointments",
+				"name": "scheduling_appointments_called_by_length",
+				"value": "\"called_by\" IS NULL OR char_length(\"called_by\") BETWEEN 1 AND 128",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_counters",
+				"name": "scheduling_waiting_room_counters_station_slug",
+				"value": "\"station_id\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "scheduling_waiting_room_events_station_slug",
+				"value": "\"station_id\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "scheduling_waiting_room_events_seq_positive",
+				"value": "\"seq\" > 0",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "scheduling_waiting_room_events",
+				"name": "scheduling_waiting_room_events_type_value_set",
+				"value": "event_type IN ('queue', 'called', 'left')",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"scheduling_appointments\",\"id\"]",
+			"set": {
+				"default": "uuidv7()"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"scheduling_appointments\",\"clinician_id\"]",
+			"set": {
+				"notNull": false
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"scheduling_appointments\",\"status\"]",
+			"set": {
+				"default": "'booked'"
+			}
+		}
+	]
+}

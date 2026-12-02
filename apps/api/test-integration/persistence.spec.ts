@@ -49,25 +49,27 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 			expect(user!.id).toBeDefined();
 			expect(user!.email).toBe('doctor@teleward.local');
 
-			// 2. Scheduling
-			const [appointment] = await db
-				.insert(appointments)
-				.values({
-					patientId: crypto.randomUUID(),
-					clinicianId: user!.id,
-					scheduledAt: new Date(),
-				})
-				.returning();
-			expect(appointment).toBeDefined();
-			expect(appointment!.id).toBeDefined();
-
-			// 3. Clinical
+			// 2. Clinical
 			const [patient] = await db
 				.insert(clinicalPatients)
 				.values({ name: 'John Doe', birthDate: '1980-01-01' })
 				.returning();
 			expect(patient).toBeDefined();
 			expect(patient!.id).toBeDefined();
+
+			// 3. Scheduling (an Appointment belongs to a Patient on file)
+			const [appointment] = await db
+				.insert(appointments)
+				.values({
+					patientId: patient!.id,
+					clinicianId: user!.id,
+					stationId: 'icu-1',
+					scheduledAt: new Date('2027-01-04T09:00:00Z'),
+					reason: 'Follow-up consultation',
+				})
+				.returning();
+			expect(appointment).toBeDefined();
+			expect(appointment!.id).toBeDefined();
 
 			// 4. Monitoring
 			const [bed] = await db.insert(monitoringBeds).values({ stationId: 'station-1', label: 'Bed 101' }).returning();

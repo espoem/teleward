@@ -16,6 +16,8 @@ import {
 	monitoringWardEvents,
 	outbox,
 	outboxAggregateVersions,
+	schedulingWaitingRoomCounters,
+	schedulingWaitingRoomEvents,
 	users,
 } from './schema.js';
 
@@ -31,6 +33,8 @@ const schema = {
 	monitoringWardEvents,
 	outbox,
 	outboxAggregateVersions,
+	schedulingWaitingRoomCounters,
+	schedulingWaitingRoomEvents,
 	users,
 };
 
