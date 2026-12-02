@@ -5,8 +5,12 @@
  */
 const LOCAL_ENDPOINT = /^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/;
 
+export function isLoopbackEndpoint(endpoint: string): boolean {
+	return LOCAL_ENDPOINT.test(endpoint);
+}
+
 export function assertLocalEndpoint(endpoint: string, allowRemote: boolean): void {
-	if (allowRemote || LOCAL_ENDPOINT.test(endpoint)) return;
+	if (allowRemote || isLoopbackEndpoint(endpoint)) return;
 	throw new Error(
 		`AWS_ENDPOINT_URL must point at a local floci (http://localhost:4566), got '${endpoint}'. ` +
 			'Set ALLOW_REMOTE_COGNITO=1 only for a deliberate deploy.',

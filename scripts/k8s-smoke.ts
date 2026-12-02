@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WS from 'ws';
 import * as z from 'zod/mini';
+import { isLoopbackEndpoint } from './endpoint-guard.ts';
 
 const root = new URL('../', import.meta.url);
 const smokeDir = new URL('.smoke/', root);
@@ -18,11 +19,35 @@ const ISSUER = 'http://issuer:8080/teleward-smoke';
 const CLIENT_ID = 'teleward-smoke';
 const STATION = 'icu-1';
 
+// A compact JWS: three base64url segments. The token comes from Cognito on EKS or from `init` locally.
+const JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
 const SmokeEnv = z.object({
-	GATEWAY_URL: z.prefault(z.url({ protocol: /^http$/ }), 'http://127.0.0.1:8080'),
+	// URL() trims surrounding whitespace, so reject it before the URL parser normalises the value.
+	GATEWAY_URL: z.prefault(
+		z.pipe(
+			z.string().check(z.refine((value: string) => !/\s/.test(value), 'must not contain whitespace')),
+			z.url({ protocol: /^http$/ }),
+		),
+		'http://127.0.0.1:8080',
+	),
 	HOST_HEADER: z.prefault(z.string().check(z.minLength(1), z.regex(/^[a-z0-9.-]+$/)), 'teleward.local'),
 	SMOKE_TIMEOUT_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(1000), z.maximum(120_000)), 30_000),
+	// The signed-in EKS check uses a real Cognito access token; it is never logged.
+	SMOKE_BEARER_TOKEN: z.optional(z.string().check(z.regex(JWT))),
+	// The default only talks to a port-forward on loopback. A remote Gateway needs an explicit opt-in.
+	SMOKE_ALLOW_REMOTE_GATEWAY: z.prefault(z.enum(['0', '1']), '0'),
 });
+
+export function smokeEnv(source: NodeJS.ProcessEnv = process.env): z.output<typeof SmokeEnv> {
+	const env = z.parse(SmokeEnv, source);
+	if (env.SMOKE_ALLOW_REMOTE_GATEWAY !== '1' && !isLoopbackEndpoint(env.GATEWAY_URL)) {
+		throw new Error(
+			`GATEWAY_URL must point at a loopback Gateway (http://127.0.0.1:8080); set SMOKE_ALLOW_REMOTE_GATEWAY=1 only for a deliberate remote endpoint.`,
+		);
+	}
+	return env;
+}
 
 /** A heartbeat is a bare SSE comment line; data lines and CRLF are not heartbeats. */
 export function heartbeatSeen(chunks: readonly string[]): boolean {
@@ -170,8 +195,7 @@ async function checkWebSocket(env: z.output<typeof SmokeEnv>): Promise<void> {
 }
 
 async function check(env: z.output<typeof SmokeEnv>): Promise<void> {
-	const privatePem = readFileSync(keyFile, 'utf8');
-	const token = accessToken(privatePem);
+	const token = env.SMOKE_BEARER_TOKEN ?? accessToken(readFileSync(keyFile, 'utf8'));
 	await checkPage(env);
 	await checkHealth(env);
 	await checkSse(env, token);
@@ -183,7 +207,7 @@ const mode = invokedDirectly ? process.argv[2] : undefined;
 if (mode === 'init') {
 	init();
 } else if (mode === 'check') {
-	const env = z.parse(SmokeEnv, process.env);
+	const env = smokeEnv(process.env);
 	await check(env);
 } else if (invokedDirectly) {
 	console.error('usage: k8s-smoke.ts init|check');

@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { accessToken, heartbeatSeen } from './k8s-smoke.ts';
+import { accessToken, heartbeatSeen, smokeEnv } from './k8s-smoke.ts';
 
 describe('SSE heartbeat recognition', () => {
 	it.each([
@@ -20,6 +20,50 @@ describe('SSE heartbeat recognition', () => {
 		const start = performance.now();
 		expect(heartbeatSeen([`data: ${'x'.repeat(50_000)}\n\n`])).toBe(false);
 		expect(performance.now() - start).toBeLessThan(200);
+	});
+});
+
+describe('the smoke Gateway guard', () => {
+	const base = { HOST_HEADER: 'teleward.local' };
+
+	it('defaults to loopback and accepts localhost', () => {
+		expect(smokeEnv(base).GATEWAY_URL).toBe('http://127.0.0.1:8080');
+		expect(smokeEnv({ ...base, GATEWAY_URL: 'http://localhost:8080' }).GATEWAY_URL).toBe('http://localhost:8080');
+	});
+
+	it.each([
+		['a remote host', 'http://teleward.example.org'],
+		['a userinfo bypass', 'http://127.0.0.1:8080@evil.example'],
+		['a look-alike host', 'http://127.0.0.1.evil.example:8080'],
+		['another loopback address', 'http://127.0.0.2:8080'],
+		['an IPv6 literal', 'http://[::1]:8080'],
+		['a path', 'http://127.0.0.1:8080/evil'],
+		['no port', 'http://127.0.0.1'],
+		['an uppercase host', 'http://LOCALHOST:8080'],
+		['a trailing newline', 'http://127.0.0.1:8080\n'],
+		['whitespace around the URL', ' http://127.0.0.1:8080 '],
+	])('refuses %s without the opt-in', (_name, gatewayUrl) => {
+		expect(() => smokeEnv({ ...base, GATEWAY_URL: gatewayUrl })).toThrow(
+			/loopback Gateway|must not contain whitespace/,
+		);
+	});
+
+	it('lets a deliberate remote endpoint through with SMOKE_ALLOW_REMOTE_GATEWAY=1', () => {
+		const env = smokeEnv({
+			...base,
+			GATEWAY_URL: 'http://teleward.example.org',
+			SMOKE_ALLOW_REMOTE_GATEWAY: '1',
+		});
+		expect(env.GATEWAY_URL).toBe('http://teleward.example.org');
+	});
+});
+
+describe('the smoke bearer token override', () => {
+	it('accepts a compact token and refuses malformed values', () => {
+		expect(smokeEnv({ SMOKE_BEARER_TOKEN: 'aaa.bbb.ccc' }).SMOKE_BEARER_TOKEN).toBe('aaa.bbb.ccc');
+		for (const token of ['', 'abc', 'a..c', 'a.b', 'a.b.c\n', 'a b.c.d', 'a.b.c d']) {
+			expect(() => smokeEnv({ SMOKE_BEARER_TOKEN: token })).toThrow(/Invalid input/);
+		}
 	});
 });
 
