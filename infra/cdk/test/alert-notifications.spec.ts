@@ -5,6 +5,9 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { describe, expect, it } from 'vitest';
 import { AlertNotifications } from '../lib/alert-notifications.js';
 
+const isRefTo = (queues: unknown, logicalId: string) =>
+	(queues as { Ref?: string }[]).some((queue) => queue.Ref === logicalId);
+
 function synth() {
 	// No context lookups and no asset bundling: synthesis never calls AWS.
 	const stack = new Stack(new App(), 'Test', { env: { account: '111111111111', region: 'eu-north-1' } });
@@ -53,15 +56,14 @@ describe('AlertNotifications synth', () => {
 
 	it('parks messages in the dead-letter queue, which keeps them for 14 days', () => {
 		const queues = template.findResources('AWS::SQS::Queue');
-		const main = Object.values(queues).find(
-			(queue) =>
-				(queue as { Properties: object }).Properties && 'RedrivePolicy' in (queue as { Properties: object }).Properties,
-		);
-		expect((main as { Properties: { RedrivePolicy: unknown } }).Properties.RedrivePolicy).toEqual({
+		const main = queues[stack.getLogicalId(alerts.queue.node.defaultChild as never)]!;
+		const dead = queues[stack.getLogicalId(alerts.deadLetterQueue.node.defaultChild as never)]!;
+		expect(main.Properties['RedrivePolicy']).toEqual({
 			maxReceiveCount: 3,
 			deadLetterTargetArn: resolve(alerts.deadLetterQueue.queueArn),
 		});
-		template.hasResourceProperties('AWS::SQS::Queue', { MessageRetentionPeriod: 14 * 24 * 3600 });
+		// The retention is on the dead-letter queue itself, not on any queue that happens to match.
+		expect(dead.Properties['MessageRetentionPeriod']).toBe(14 * 24 * 3600);
 	});
 
 	it('lets the function role read and delete from this queue only, and nothing else on SQS', () => {
@@ -82,23 +84,34 @@ describe('AlertNotifications synth', () => {
 		);
 		expect(statement!.Resource).toEqual(resolve(alerts.queue.queueArn));
 		// It may not send to the queue, read the dead-letter queue, or use a wildcard resource.
-		expect(JSON.stringify(roleStatements())).not.toContain('"Resource":"*"');
-		expect(JSON.stringify(statement)).not.toContain(JSON.stringify(resolve(alerts.deadLetterQueue.queueArn)));
+		const resources = roleStatements().flatMap((each) => [each['Resource']].flat());
+		expect(resources.filter((resource) => resource === '*')).toEqual([]);
+		expect([statement!.Resource].flat()).not.toContainEqual(resolve(alerts.deadLetterQueue.queueArn));
 	});
 
-	it('lets only this rule send to the queue', () => {
-		const policy = Object.values(template.findResources('AWS::SQS::QueuePolicy')).find((candidate) =>
-			JSON.stringify(candidate).includes('events.amazonaws.com'),
+	/** The statements of the queue policy attached to `queue`, parsed from the template. */
+	const policyStatements = (queue: { node: { defaultChild?: unknown } }) => {
+		const queueId = stack.getLogicalId(queue.node.defaultChild as never);
+		const policies = Object.values(template.findResources('AWS::SQS::QueuePolicy')).filter(
+			(policy) =>
+				(policy.Properties['Queues'] as unknown[]).length === 1 && isRefTo(policy.Properties['Queues'], queueId),
 		);
-		const statements = (policy as { Properties: { PolicyDocument: { Statement: Record<string, unknown>[] } } })
-			.Properties.PolicyDocument.Statement;
-		const send = statements.find((statement) => JSON.stringify(statement).includes('events.amazonaws.com'))!;
-		expect(send).toMatchObject({
-			Action: ['sqs:SendMessage', 'sqs:GetQueueAttributes', 'sqs:GetQueueUrl'],
-			Principal: { Service: 'events.amazonaws.com' },
-			Resource: resolve(alerts.queue.queueArn),
-			Condition: { ArnEquals: { 'aws:SourceArn': resolve(alerts.rule.ruleArn) } },
-		});
+		expect(policies).toHaveLength(1);
+		return policies[0]!.Properties['PolicyDocument'].Statement as Record<string, unknown>[];
+	};
+
+	it('lets only this rule send to the queue', () => {
+		const statements = policyStatements(alerts.queue);
+		const allows = statements.filter((statement) => statement['Effect'] === 'Allow');
+		expect(allows).toEqual([
+			{
+				Action: ['sqs:SendMessage', 'sqs:GetQueueAttributes', 'sqs:GetQueueUrl'],
+				Principal: { Service: 'events.amazonaws.com' },
+				Effect: 'Allow',
+				Resource: resolve(alerts.queue.queueArn),
+				Condition: { ArnEquals: { 'aws:SourceArn': resolve(alerts.rule.ruleArn) } },
+			},
+		]);
 	});
 
 	it('runs the notifier on Node 24 with a timeout that fits the visibility timeout', () => {
@@ -120,8 +133,20 @@ describe('AlertNotifications synth', () => {
 		}).not.toThrow();
 	});
 
-	it('refuses plain HTTP on both queues', () => {
-		const policies = JSON.stringify(Object.values(template.findResources('AWS::SQS::QueuePolicy')));
-		expect(policies).toContain('aws:SecureTransport');
+	it.each([
+		['the queue', (notifications: AlertNotifications) => notifications.queue],
+		['the dead-letter queue', (notifications: AlertNotifications) => notifications.deadLetterQueue],
+	])('refuses plain HTTP on %s', (_name, pick) => {
+		const queue = pick(alerts);
+		const denies = policyStatements(queue).filter((statement) => statement['Effect'] === 'Deny');
+		expect(denies).toEqual([
+			{
+				Action: 'sqs:*',
+				Effect: 'Deny',
+				Principal: { AWS: '*' },
+				Resource: resolve(queue.queueArn),
+				Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+			},
+		]);
 	});
 });
