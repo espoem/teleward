@@ -31,6 +31,10 @@ export default defineConfig({
 	server: {
 		port,
 		strictPort: true,
-		proxy: { '/graphql': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000' },
+		proxy: {
+			'/graphql': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
+			// The ward event stream (SSE).
+			'/stations': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
+		},
 	},
 });

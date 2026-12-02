@@ -54,22 +54,20 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 		renderShell({ role });
 		const nav = within(await screen.findByRole('navigation', { name: 'Main' }));
 		expect(nav.getByRole('link', { name: 'Stations' }).getAttribute('aria-current')).toBe('page');
-		for (const name of [/Alerts/, /Schedule/]) {
-			// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
-			const entry = nav.getByRole('button', { name });
-			expect(entry.getAttribute('aria-disabled')).toBe('true');
-			expect(entry.tabIndex).toBe(0);
-			expect(entry.getAttribute('href')).toBeNull();
-			expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
-		}
-		expect(nav.getAllByRole('link')).toHaveLength(2);
+		// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
+		const entry = nav.getByRole('button', { name: /Schedule/ });
+		expect(entry.getAttribute('aria-disabled')).toBe('true');
+		expect(entry.tabIndex).toBe(0);
+		expect(entry.getAttribute('href')).toBeNull();
+		expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
+		expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Stations', 'Alerts', 'Patients']);
 	});
 });
 
 describe('the Alerts count', () => {
 	it('shows the number to everyone, with a text equivalent', async () => {
 		renderShell({ role: 'nurse', alertCount: 2 });
-		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
+		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', {
 			name: /Alerts/,
 		});
 		expect(alerts.textContent).toContain('2');
@@ -80,7 +78,7 @@ describe('the Alerts count', () => {
 
 	it('shows nothing at zero', async () => {
 		renderShell({ role: 'nurse', alertCount: 0 });
-		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('button', {
+		const alerts = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', {
 			name: /Alerts/,
 		});
 		expect(alerts.querySelector('.count')).toBeNull();
@@ -152,6 +150,7 @@ describe('the status key', () => {
 			'Critical',
 			'Warning',
 			'Advisory',
+			'Normal',
 			'Live',
 			'Reconnecting',
 			'Offline',

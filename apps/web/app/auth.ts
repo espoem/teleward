@@ -12,9 +12,11 @@ const Env = z.object({
 	VITE_COGNITO_LOGOUT_ENDPOINT: z.url(),
 });
 
+const Role = z.enum(['doctor', 'nurse', 'patient']);
+
 const IdTokenClaims = z.object({
-	// Exactly one role group: a user in several groups has no single role to show, so sign-in fails.
-	'cognito:groups': z.array(z.enum(['doctor', 'nurse', 'patient'])).check(z.length(1)),
+	// Other groups (Station membership, `station-<slug>`) sit next to the role group, so only the role groups count.
+	'cognito:groups': z.array(z.string().check(z.maxLength(128))).check(z.maxLength(100)),
 	email: z.optional(z.string()),
 });
 
@@ -109,7 +111,13 @@ export async function completeSignIn(callbackUrl: URL): Promise<void> {
 			requireIdToken: true,
 		});
 		const claims = z.parse(IdTokenClaims, oauth.getValidatedIdTokenClaims(tokens));
-		session = { role: claims['cognito:groups'][0]!, email: claims.email, accessToken: tokens.access_token };
+		const roles = claims['cognito:groups'].flatMap((group) => {
+			const role = Role.safeParse(group);
+			return role.success ? [role.data] : [];
+		});
+		// Exactly one role group: a user in several role groups has no single role to show, so sign-in fails.
+		if (roles.length !== 1) throw new Error('The ID token does not name exactly one role group.');
+		session = { role: roles[0]!, email: claims.email, accessToken: tokens.access_token };
 	} finally {
 		sessionStorage.removeItem(PENDING_KEY);
 	}

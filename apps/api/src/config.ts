@@ -1,4 +1,7 @@
+import { StationId } from '@teleward/monitoring-protocol';
 import * as z from 'zod/mini';
+import type { MonitoringConfig } from './monitoring/observation-intake.js';
+import { thresholdsFromEnv } from './monitoring/thresholds.js';
 
 const HttpEnv = z.object({
 	PORT: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(65535)), 3000),
@@ -21,4 +24,21 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env) {
 		trustProxyHops: parsed.API_TRUST_PROXY,
 		development: parsed.NODE_ENV === 'development',
 	};
+}
+
+const RelayEnv = z.object({
+	/** Name of the EventBridge bus the outbox relay publishes to. Unset means no relay runs (the stack has no AWS). */
+	EVENT_BUS_NAME: z.optional(z.string().check(z.regex(/^[A-Za-z0-9._/-]{1,256}$/))),
+	OUTBOX_POLL_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(50), z.maximum(60_000)), 1000),
+});
+
+export function loadRelayConfig(env: NodeJS.ProcessEnv = process.env) {
+	const parsed = z.parse(RelayEnv, env);
+	return parsed.EVENT_BUS_NAME ? { eventBusName: parsed.EVENT_BUS_NAME, pollMs: parsed.OUTBOX_POLL_MS } : undefined;
+}
+
+/** The Station Observations belong to (`MONITORING_STATION_ID`, default `icu-1`) and the Alert Thresholds. */
+export function loadMonitoringConfig(env: NodeJS.ProcessEnv = process.env): MonitoringConfig {
+	const stationId = z.parse(z.prefault(StationId, 'icu-1'), env['MONITORING_STATION_ID']);
+	return { stationId, thresholds: thresholdsFromEnv(env) };
 }

@@ -12,6 +12,7 @@
 	"dependencies": {
 		"@espoem/proxyloom-contracts": "0.1.0",
 		"@teleward/domain": "workspace:*",
+		"@teleward/monitoring-protocol": "workspace:*",
 		"ajv": "8.20.0",
 		"pg": "8.23.1",
 		"zod": "4.6.7"

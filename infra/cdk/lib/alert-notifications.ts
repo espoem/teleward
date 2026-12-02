@@ -1,0 +1,68 @@
+import { Duration } from 'aws-cdk-lib';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import { Construct } from 'constructs';
+
+export interface AlertNotificationsProps {
+	/** The built functions (apps/functions dist plus production node_modules). */
+	code: lambda.Code;
+	/** Environment for the function, including DATABASE_URL. The deploy ticket supplies it from a secret. */
+	environment: Record<string, string>;
+	/** The bus the api's outbox relay publishes to (`EVENT_BUS_NAME`). */
+	eventBus: events.IEventBus;
+}
+
+const FUNCTION_TIMEOUT = Duration.seconds(30);
+
+/** The `source` the outbox relay sets on every event; keep in step with EVENT_SOURCE in apps/api. */
+const EVENT_SOURCE = 'teleward.monitoring';
+
+/**
+ * monitoring.alert.raised and monitoring.alert.acknowledged: EventBridge rule, then SQS with a dead-letter queue
+ * that takes a message after three receives, then the notifier Lambda. The mapping reports batch item failures, so
+ * one poison message is retried alone and then parked. The notifier deduplicates on the CloudEvent id.
+ */
+export class AlertNotifications extends Construct {
+	readonly queue: sqs.Queue;
+	readonly deadLetterQueue: sqs.Queue;
+	readonly handler: lambda.Function;
+	readonly rule: events.Rule;
+
+	constructor(scope: Construct, id: string, props: AlertNotificationsProps) {
+		super(scope, id);
+		this.deadLetterQueue = new sqs.Queue(this, 'DeadLetterQueue', {
+			retentionPeriod: Duration.days(14),
+			enforceSSL: true,
+		});
+		this.queue = new sqs.Queue(this, 'Queue', {
+			// Longer than six function timeouts, as the Lambda SQS integration requires for retries.
+			visibilityTimeout: Duration.seconds(FUNCTION_TIMEOUT.toSeconds() * 6),
+			enforceSSL: true,
+			deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: 3 },
+		});
+		this.handler = new lambda.Function(this, 'Function', {
+			runtime: lambda.Runtime.NODEJS_24_X,
+			handler: 'alert-notifier/handler.handler',
+			code: props.code,
+			timeout: FUNCTION_TIMEOUT,
+			memorySize: 256,
+			environment: props.environment,
+		});
+		this.handler.addEventSource(
+			new SqsEventSource(this.queue, {
+				batchSize: 10,
+				reportBatchItemFailures: true,
+				maxBatchingWindow: Duration.seconds(5),
+			}),
+		);
+		this.rule = new events.Rule(this, 'AlertEventsRule', {
+			eventBus: props.eventBus,
+			eventPattern: { source: [EVENT_SOURCE], detailType: events.Match.prefix('monitoring.alert.') },
+			// The relay puts the CloudEvent in `detail`; the queue gets the CloudEvent itself.
+			targets: [new targets.SqsQueue(this.queue, { message: events.RuleTargetInput.fromEventPath('$.detail') })],
+		});
+	}
+}

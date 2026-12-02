@@ -35,6 +35,7 @@ import {
 	ResourceId,
 } from './fhir-schemas.js';
 import { etagOf, parseIfMatch } from './if-match.js';
+import { recordObservation, type MonitoringConfig } from '../../monitoring/observation-intake.js';
 import { requireScope } from './require-scope.js';
 
 /** PostgreSQL error codes this api turns into a 400 instead of a 500. */
@@ -66,8 +67,14 @@ interface Resource<Row extends { id: string; version: number }, Body extends { i
 
 const patientReferenceId = (value: string): string => value.slice(value.indexOf('/') + 1).toLowerCase();
 
-export function registerFhirRoutes(app: Express, pool: pg.Pool, accessTokens: AccessTokenVerifier): void {
-	const stores = clinicalStores(createDatabase(pool));
+export function registerFhirRoutes(
+	app: Express,
+	pool: pg.Pool,
+	accessTokens: AccessTokenVerifier,
+	monitoring: MonitoringConfig,
+): void {
+	const db = createDatabase(pool);
+	const stores = clinicalStores(db);
 	const guard = (scopes: string | readonly string[]) => requireScope(accessTokens, scopes, sendOutcome);
 	const read = guard(READ_SCOPES);
 	const write = guard(WRITE_SCOPE);
@@ -98,7 +105,11 @@ export function registerFhirRoutes(app: Express, pool: pg.Pool, accessTokens: Ac
 	};
 	const observations: Resource<ObservationRow, z.output<typeof ObservationBody>, z.output<typeof ObservationSearch>> = {
 		type: 'Observation',
-		store: stores.observations,
+		// A new Observation is also a Ward event and may raise an Alert, all in one transaction.
+		store: {
+			...stores.observations,
+			insert: (values) => recordObservation(db, monitoring, values as typeof clinicalObservations.$inferInsert),
+		},
 		body: ObservationBody,
 		search: ObservationSearch,
 		searchParams: ['patient', 'code'],

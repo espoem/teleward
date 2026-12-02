@@ -39,7 +39,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Cap**: one Bed in the Rack. Its shape carries the worst state (a ring for a warning, a solid fill with "!" for critical, a hatch for offline).
 - **Tile**: the card of one Bed in the Station grid, with its video and its vital signs.
 - **Tile state**: the connection state of a Bed's video and vitals: live, reconnecting or offline. Always shown as a shape and a text label.
-- **Alert severity**: how urgent an Alert is: critical, warning or advisory. Always shown as a shape and a text label, never colour alone (the Not-Colour-Alone Rule).
+- **Alert severity**: how urgent an Alert is: warning or critical (a reading in range is normal and raises no Alert). Always shown as a shape and a text label, never colour alone (the Not-Colour-Alone Rule).
 - **Vital series**: one measured signal (HR, SpO2, BP, RR, Temp) with a fixed marker colour wherever it is drawn. The colour marks the series; it never colours text.
 
 ## Directory
@@ -91,3 +91,23 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Switch latency**: the time from the key press or click that asks for Focus to the first 720p frame presented in the Focus view. It is measured in the page (`teleward:focus-switch` in the Performance timeline) and reported as p50 and p95, separately for a warm (preloaded) and a cold switch.
 - **Roving tab stop**: the grid's keyboard model. One Focus button is in the tab order; arrow keys, Home and End move it between Beds.
 - **Trim window**: the bound on a Tile's buffer. Played video is removed once more than 6 s sit behind the playhead, down to 3 s. A full buffer drops everything behind the playhead and retries, and a Tile that still cannot append restarts at the live edge.
+
+## Vitals, Alerts and outbox (ticket 11)
+
+- **Station**: the unit of ward monitoring and of event ordering. Every Observation belongs to one Station; until Beds exist, that is the Station named by `MONITORING_STATION_ID`.
+- **Threshold**: typed configuration for one Observation code with up to four strictly increasing bounds (critical low, warning low, warning high, critical high). It classifies a reading as normal, warning or critical.
+- **Severity**: normal, warning or critical. Shown as a token colour, a shape and a word, never colour alone. Only warning and critical raise an Alert.
+- **Alert**: the record that a reading crossed a Threshold, with its Observation, severity and, once acknowledged, who and when.
+- **Acknowledgement**: a clinician's confirmation of an Alert. The first one wins; it is made as the signed-in user.
+- **Ward event**: a row of `monitoring_ward_events` with a gapless per-Station sequence number; the unit of SSE replay.
+- **Replay window**: the age and count limit on what a reconnecting client gets replayed. Beyond it the server sends `reset`.
+- **Reset**: the SSE event that tells a client the server cannot replay what it missed, so it reloads the Alerts and resumes from the position in the event.
+- **Outbox**: rows written in the same transaction as the change they announce, so the change and its message never disagree.
+- **Announcement queue**: the first-in first-out list of messages the Alerts page has still to speak in its live region, one at a time.
+- **Outbox relay**: the process that publishes unpublished outbox rows to EventBridge in batches of at most 10 and checks the failed entries.
+- **Notification**: the record in `monitoring_alert_notifications` that an Alert event was handled; its key is the CloudEvent id, which makes the consumer idempotent.
+- **Notifier**: the SQS-triggered Lambda that creates Notifications and reports batch item failures.
+- **Dead-letter queue**: where SQS parks a message after 3 failed receives (`maxReceiveCount`).
+- **Station membership**: the Cognito group `station-<slug>` in the access token's `cognito:groups` claim. It decides which Station a clinician may read and acknowledge.
+- **Aggregate version**: the position (1, 2, 3 ...) of an outbox event in its aggregate's history. The relay publishes the oldest unpublished version of each aggregate, and a consumer applies an event only if its version is newer than the last it applied.
+- **Parked row**: an outbox row EventBridge rejected 20 times with an error retrying cannot fix. It is no longer picked, and the later events of its aggregate wait behind it.

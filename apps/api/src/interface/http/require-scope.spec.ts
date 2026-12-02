@@ -149,7 +149,7 @@ describe('rate limit on /fhir and /graphql', () => {
 	it('answers 429 with a RateLimit header after the limit, and leaves /health alone', async () => {
 		const server = createApiServer({
 			pool,
-			accessTokens: async () => ({ scopes: new Set(['user/*.read']) }),
+			accessTokens: async () => ({ scopes: new Set(['user/*.read']), stations: new Set<string>() }),
 			rateLimitPerMinute: 2,
 		});
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -214,17 +214,40 @@ const rejectEveryToken = async (): Promise<never> => {
 
 describe('/graphql sits behind the same gates as /fhir', () => {
 	it('answers 401 problem+json without a token, instead of the patients of everyone', async () => {
-		await withServer({ pool, accessTokens: async () => ({ scopes: new Set(['user/*.read']) }) }, async (base) => {
-			const response = await graphqlQuery(base);
-			expect(response.status).toBe(401);
-			expect(response.headers.get('content-type')).toContain('application/problem+json');
-		});
+		await withServer(
+			{ pool, accessTokens: async () => ({ scopes: new Set(['user/*.read']), stations: new Set<string>() }) },
+			async (base) => {
+				const response = await graphqlQuery(base);
+				expect(response.status).toBe(401);
+				expect(response.headers.get('content-type')).toContain('application/problem+json');
+			},
+		);
 	});
 
-	it('answers 403 for a token with no read scope', async () => {
-		await withServer({ pool, accessTokens: async () => ({ scopes: new Set(['user/*.write']) }) }, async (base) => {
-			expect((await graphqlQuery(base, 'Bearer t')).status).toBe(403);
-		});
+	it('answers 403 for a token with no clinical scope, but lets user/*.write through to its own mutation', async () => {
+		await withServer(
+			{ pool, accessTokens: async () => ({ scopes: new Set(['openid']), stations: new Set<string>() }) },
+			async (base) => {
+				expect((await graphqlQuery(base, 'Bearer t')).status).toBe(403);
+			},
+		);
+		await withServer(
+			{
+				pool,
+				accessTokens: async () => ({ scopes: new Set(['user/*.write']), stations: new Set<string>() }),
+				// Development mode runs the raw query; otherwise only persisted operations execute and nothing reaches the resolver.
+				development: true,
+			},
+			async (base) => {
+				// Past the gate; the patients resolver then refuses with a GraphQL error and returns no data.
+				const response = await graphqlQuery(base, 'Bearer t');
+				expect(response.status).not.toBe(403);
+				const body = (await response.json()) as { data?: unknown; errors?: { extensions?: { code?: string } }[] };
+				expect(body.data ?? null).toBeNull();
+				expect(body.errors).toHaveLength(1);
+				expect(body.errors![0]!.extensions?.code).toBe('FORBIDDEN');
+			},
+		);
 	});
 
 	it('limits the rate before it checks the token', async () => {

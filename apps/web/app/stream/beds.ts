@@ -9,3 +9,6 @@ export const DEMO_BEDS = [
 	{ streamId: 'bed-3', number: 3 },
 	{ streamId: 'bed-4', number: 4 },
 ] as const;
+
+/** The Station whose Observations and Alerts the dashboard follows until the Monitoring slices list Stations. */
+export const DEMO_STATION_ID = 'icu-1';

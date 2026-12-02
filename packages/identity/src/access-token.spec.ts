@@ -1,5 +1,5 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
-import { createAccessTokenVerifier, type AccessTokenVerifier } from './access-token.js';
+import { createAccessTokenVerifier, stationsOfGroups, type AccessTokenVerifier } from './access-token.js';
 
 const issuer = 'http://localhost:4566/eu-north-1_test';
 const clientId = 'spa-client';
@@ -34,6 +34,62 @@ describe('createAccessTokenVerifier', () => {
 		expect([...scopes].toSorted()).toEqual(['launch', 'openid', 'user/*.read']);
 	});
 
+	it('returns the subject of the token', async () => {
+		const { subject } = await verify(await sign({ sub: 'c1f0a7de-0000-4000-8000-000000000001' }));
+		expect(subject).toBe('c1f0a7de-0000-4000-8000-000000000001');
+	});
+
+	it('returns no subject when the token has none', async () => {
+		expect((await verify(await sign())).subject).toBeUndefined();
+	});
+
+	it('returns the Stations named by station-<slug> groups and ignores every other group', async () => {
+		const { stations } = await verify(
+			await sign({ 'cognito:groups': ['doctor', 'station-icu-1', 'station-ward-b', 'stationicu', 'icu-3'] }),
+		);
+		expect([...stations].toSorted()).toEqual(['icu-1', 'ward-b']);
+	});
+
+	it('grants no Station without the claim', async () => {
+		expect((await verify(await sign())).stations.size).toBe(0);
+	});
+
+	it.each([
+		['an upper-case slug', 'station-ICU-1'],
+		['a trailing newline', 'station-icu-1\n'],
+		['a control character', 'station-icu\x011'],
+		['a C1 control', 'station-icu\x851'],
+		['an empty slug', 'station-'],
+		['a leading hyphen', 'station--icu'],
+		['a slash', 'station-icu/1'],
+		['a space', 'station-icu 1'],
+		['a 65 character slug', `station-${'a'.repeat(65)}`],
+	])('a group with %s names no Station', async (_name, group) => {
+		expect((await verify(await sign({ 'cognito:groups': [group] }))).stations.size).toBe(0);
+	});
+
+	it.each([
+		['a string', 'station-icu-1'],
+		['a list of numbers', [1]],
+		['a group over 128 characters', ['a'.repeat(129)]],
+		['more than 100 groups', Array.from({ length: 101 }, (_, i) => `g${i}`)],
+	])('rejects a groups claim that is %s', async (_name, groups) => {
+		await expect(verify(await sign({ 'cognito:groups': groups }))).rejects.toThrow(/./);
+	});
+
+	it.each([
+		['an empty subject', ''],
+		['a subject with a newline', 'abc\ndef'],
+		['a subject with a NUL', 'abc\x00'],
+		['a subject with a C1 control', 'abc\x85'],
+		['a subject with DEL', 'abc\x7f'],
+		['a whitespace-only subject', '   '],
+		['a subject over 128 characters', 'a'.repeat(129)],
+		['a numeric subject', 7],
+	])('rejects %s', async (_name, sub) => {
+		await expect(verify(await sign({ sub }))).rejects.toThrow(/./);
+	});
+
 	it.each([
 		['an expired token', () => sign({}, { expires: '-1m' })],
 		['a token signed by another key', () => sign({}, { key: foreignKey })],
@@ -64,4 +120,15 @@ describe('createAccessTokenVerifier', () => {
 			.sign(new TextEncoder().encode('a-shared-secret-that-is-long-enough-for-hs256'));
 		await expect(verify(hmacToken)).rejects.toThrow(/./);
 	});
+});
+
+describe('station group regex timing', () => {
+	it.each([['a'.repeat(50_000)], [`${'a-'.repeat(25_000)}!`], ['-'.repeat(50_000)], [`${'a'.repeat(50_000)}\n`]])(
+		'scans a 50k-character slug in under 200 ms',
+		(slug) => {
+			const started = performance.now();
+			expect(stationsOfGroups([`station-${slug}`]).size).toBe(0);
+			expect(performance.now() - started).toBeLessThan(200);
+		},
+	);
 });

@@ -2,7 +2,11 @@ import type { Response } from 'express';
 import { accessTokenOf, compartmentOf } from './compartment.js';
 
 const patientId = '019d0000-0000-7000-8000-000000000001';
-const token = (scopes: string[], id?: string) => ({ scopes: new Set(scopes), ...(id ? { patientId: id } : {}) });
+const token = (scopes: string[], id?: string) => ({
+	scopes: new Set(scopes),
+	stations: new Set<string>(),
+	...(id ? { patientId: id } : {}),
+});
 
 describe('compartmentOf', () => {
 	it('gives user/*.read every record', () => {
