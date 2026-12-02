@@ -23,6 +23,9 @@ const Env = z.object({
 	E2E_PATIENT_SUB: nonEmpty,
 });
 
+/** The api under test. `E2E_API_URL` moves it when port 3000 belongs to another process; Playwright starts the api there. */
+export const apiUrl = process.env['E2E_API_URL'] ?? 'http://localhost:3000';
+
 type Role = 'doctor' | 'nurse' | 'patient';
 
 export interface Account {

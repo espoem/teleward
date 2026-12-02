@@ -236,7 +236,7 @@ export function BookingForm() {
 				{booking.phase === 'failed' && booking.failure ? (
 					<p role="alert" className="form-failure">
 						<span className="field-error-label">{t.errorPrefix}:</span>{' '}
-						{refusedFields ? t.bookFormErrors : t[FAILURE_TEXT[booking.failure]]}
+						{refusedFields && booking.failure === 'rejected' ? t.bookFormErrors : t[FAILURE_TEXT[booking.failure]]}
 					</p>
 				) : null}
 				<p role="status" className="sr-only">

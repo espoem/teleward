@@ -142,6 +142,20 @@ describe('the booking form', () => {
 		expect(start().validity.valid).toBe(true);
 	});
 
+	it('keeps the specific words of a taken Slot and still marks the field', async () => {
+		const { app } = setup();
+		const { text } = tomorrowLocal();
+		fireEvent.change(start(), { target: { value: text } });
+		await waitFor(() => expect(start().validity.valid).toBe(true));
+		app.store.dispatch({
+			type: 'scheduling/bookFailed',
+			payload: { failure: 'slot-taken', fieldErrors: [{ field: 'start', code: 'slot-taken' }] },
+		});
+		await waitFor(() => expect(start().getAttribute('aria-invalid')).toBe('true'));
+		expect((await screen.findByRole('alert')).textContent).toContain('That Slot was just taken. Pick another time.');
+		expect(document.getElementById(start().dataset['error'] ?? '')?.textContent).toContain('taken');
+	});
+
 	it('ignores a server error for a field the form does not have', async () => {
 		const { app } = setup();
 		app.store.dispatch({

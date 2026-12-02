@@ -367,6 +367,21 @@ function renderEnv(poolId: string, clientId: string, testClientId: string, users
 
 // Released on every exit path, including an uncaught error and `process.exit`.
 process.once('exit', acquireLock(LOCK_FILE));
+
+// The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
+// enrollment needs. It is detached while users are seeded and attached again on every exit path: the `finally`
+// below, and Ctrl-C or SIGTERM at any point (a SIGKILL cannot be caught; the next run attaches it again).
+let restoreTrigger: (() => Promise<void>) | undefined;
+for (const [signal, code] of [
+	['SIGINT', 130],
+	['SIGTERM', 143],
+] as const) {
+	process.once(signal, () => {
+		console.error(`${signal}: stopping; the pre-token trigger is attached again first if it was detached.`);
+		void (restoreTrigger?.() ?? Promise.resolve()).finally(() => process.exit(code));
+	});
+}
+
 const previous = previousTotpSecrets();
 const poolId = await ensurePool();
 const preTokenArn = await ensurePreTokenLambda(poolId);
@@ -374,28 +389,13 @@ await configurePool(poolId);
 const clientId = await ensureSpaClient(poolId);
 const testClientId = await ensureTestClient(poolId);
 const users = {} as Record<Role, SeededUser>;
-
-// The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
-// enrollment needs. Detach it while users are seeded and attach it again on every exit path: the `finally` below,
-// and Ctrl-C or SIGTERM (a SIGKILL cannot be caught; the next run attaches it again).
-let detached = false;
-for (const [signal, code] of [
-	['SIGINT', 130],
-	['SIGTERM', 143],
-] as const) {
-	process.once(signal, () => {
-		console.error(`${signal}: attaching the pre-token trigger again before exit.`);
-		const done = detached ? attachPreTokenTrigger(poolId, preTokenArn) : Promise.resolve();
-		void done.finally(() => process.exit(code));
-	});
-}
 try {
-	detached = true;
+	restoreTrigger = () => attachPreTokenTrigger(poolId, preTokenArn);
 	await setPreTokenTrigger(poolId, undefined);
 	for (const role of ROLES) users[role] = await seedUser(poolId, testClientId, role, previous);
 } finally {
 	await attachPreTokenTrigger(poolId, preTokenArn);
-	detached = false;
+	restoreTrigger = undefined;
 }
 writePrivateFile(ENV_FILE, renderEnv(poolId, clientId, testClientId, users));
 console.log(`Cognito bootstrap complete: pool ${poolId}, client ${clientId}. Wrote .env.local.`);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { seedDemoPatient } from '../../../scripts/seed-demo-patient.ts';
-import { loadEnv } from '../support/env.ts';
+import { apiUrl, loadEnv } from '../support/env.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
 
 // Booking and the WaitingRoom through the real stack: hosted login, the api on PostgreSQL, the web app in a browser.
@@ -107,7 +107,7 @@ test('a patient books: errors show after interaction, never before, and clear wh
 
 	// The Appointment is a FHIR resource of the patient, listed on the page and through the FHIR search.
 	await expect(page.getByRole('listitem').filter({ hasText: 'Chest pain since morning' })).toBeVisible();
-	const search = await request.get('http://localhost:3000/fhir/Appointment?status=booked', {
+	const search = await request.get(`${apiUrl}/fhir/Appointment?status=booked`, {
 		headers: { authorization: `Bearer ${accessToken}` },
 	});
 	expect(search.status()).toBe(200);

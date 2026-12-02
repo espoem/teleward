@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
-import { loadEnv } from './support/env.ts';
+import { apiUrl, loadEnv } from './support/env.ts';
 
 // Loads `.env.local` into process.env, which the web servers below inherit.
 loadEnv();
@@ -18,7 +18,8 @@ const web = {
 	url: 'http://localhost:5173',
 	reuseExistingServer: !process.env.CI,
 	timeout: 120_000,
-	env: { VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl },
+	// The web dev server proxies to the api, and its server-side rendering reads the Directory from it.
+	env: { VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl, API_PROXY_TARGET: apiUrl, DIRECTORY_API_URL: apiUrl },
 };
 
 const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
@@ -28,8 +29,8 @@ const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 		command: 'node --env-file=../../.env.local --import ./dist/telemetry.js dist/main.js',
 		cwd: '../api',
 		// AUTO_MIGRATE applies the migrations on start, the way a deployment does, so the first request finds its tables.
-		env: { ...(process.env as Record<string, string>), AUTO_MIGRATE: 'true' },
-		url: 'http://localhost:3000/health',
+		env: { ...(process.env as Record<string, string>), AUTO_MIGRATE: 'true', PORT: new URL(apiUrl).port || '3000' },
+		url: `${apiUrl}/health`,
 		reuseExistingServer: !process.env.CI,
 		timeout: 60_000,
 	},

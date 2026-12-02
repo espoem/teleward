@@ -170,6 +170,8 @@ The api runs the SQL migrations on start when `AUTO_MIGRATE=true` (the e2e targe
 pnpm nx run web-e2e:e2e
 ```
 
+When port 3000 belongs to another process, set `E2E_API_URL` and Playwright starts the api there, for example `mise exec -- env E2E_API_URL=http://localhost:3100 pnpm nx run web-e2e:e2e`. Add `DATABASE_URL=...` in the same `env` to point the api and the booking spec at a PostgreSQL on another port (mise sets the default one and overrides a plain export).
+
 ## 10. Media path (one live Bed tile)
 
 The media path is stream-sim (ffmpeg in a pinned container), media-gateway and the web tile ([ADR 0006](../adr/0006-media-path.md)). ffmpeg always runs from `docker.io/mwader/static-ffmpeg` pinned by digest, never from the host binary, which has no libx264. Pick your container engine once per shell (`podman` on macOS, `docker` is the default):
