@@ -47,7 +47,7 @@ export function registerSseRoutes(
 		if (!accessTokenOf(res).stations.has(station.data)) {
 			return sendProblem(res, 403, 'The access token grants no access to this Station.');
 		}
-		await hub.serve(req, res, { log, scope: station.data });
+		await hub.serve(req, res, { log, scope: station.data, group: 'ward' });
 	}
 
 	app.get('/stations/:stationId/events', ...preAuth, requireScope(accessTokens, 'user/*.read'), handler);

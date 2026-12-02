@@ -16,6 +16,8 @@ import { sendProblem } from '../http/problem.js';
  * - Replay window: events older than `replayWindowMs`, or more than `maxReplay` of them, are not replayed. The
  *   client gets a `reset` event instead and reloads its state.
  * - Lifetime: a stream ends after `maxStreamMs`, so a token cannot outlive its expiry by more than that.
+ * - Caps: each stream names a `group` (the Ward feed, the WaitingRoom's clinicians, its patients) and a group fills
+ *   only its own cap, so a flood of one audience never keeps another out.
  * - Auth, the rate limit and the scope belong to the route that calls `serve`; the rate limiter runs before auth.
  */
 const SseOptions = z.object({
@@ -24,6 +26,7 @@ const SseOptions = z.object({
 	pollMs: z.prefault(z.int().check(z.minimum(10), z.maximum(5000)), 500),
 	replayWindowMs: z.prefault(z.int().check(z.minimum(1000), z.maximum(86_400_000)), 3_600_000),
 	maxReplay: z.prefault(z.int().check(z.minimum(1), z.maximum(5000)), 500),
+	/** The cap on open streams of one `group`; every group has its own. */
 	maxStreams: z.prefault(z.int().check(z.minimum(1), z.maximum(10_000)), 200),
 	maxStreamMs: z.prefault(z.int().check(z.minimum(1000), z.maximum(3_600_000)), 900_000),
 });
@@ -51,6 +54,8 @@ export interface EventLog {
 export interface StreamTarget {
 	log: EventLog;
 	scope: string;
+	/** The audience this stream counts against: the cap on open streams applies to each group on its own. */
+	group: string;
 	/**
 	 * What a client may see of a logged event, or `undefined` to skip it. The default sends the event as stored. A
 	 * route that serves a narrower audience projects here, so the stored data never has to be filtered by the client.
@@ -60,8 +65,8 @@ export interface StreamTarget {
 
 export interface StreamHub {
 	/**
-	 * Answers an authorized request with a stream of `target`. Reads `Last-Event-ID`, enforces the cap on open
-	 * streams and ends the response itself.
+	 * Answers an authorized request with a stream of `target`. Reads `Last-Event-ID`, enforces the cap of the target's
+	 * group and ends the response itself.
 	 */
 	serve(req: Request, res: Response, target: StreamTarget): Promise<void>;
 	/** Ends every open stream; clients reconnect with `Last-Event-ID`. Part of graceful shutdown. */
@@ -72,7 +77,7 @@ type Config = z.output<typeof SseOptions>;
 
 export function createStreamHub(options: SseOptions = {}): StreamHub {
 	const config = z.parse(SseOptions, options);
-	const open = new Set<AbortController>();
+	const open = new Map<string, Set<AbortController>>();
 
 	async function serve(req: Request, res: Response, target: StreamTarget): Promise<void> {
 		const header = req.get('last-event-id');
@@ -80,13 +85,15 @@ export function createStreamHub(options: SseOptions = {}): StreamHub {
 		if (header !== undefined && after === undefined) {
 			return sendProblem(res, 400, 'Last-Event-ID must be a sequence number this api sent.');
 		}
-		if (open.size >= config.maxStreams) {
+		const group = open.get(target.group) ?? new Set<AbortController>();
+		if (group.size >= config.maxStreams) {
 			res.set('retry-after', '5');
 			return sendProblem(res, 503, 'Too many open streams.');
 		}
 
 		const controller = new AbortController();
-		open.add(controller);
+		group.add(controller);
+		open.set(target.group, group);
 		res.on('close', () => controller.abort());
 		const timeout = setTimeout(() => controller.abort(), config.maxStreamMs);
 		try {
@@ -106,7 +113,8 @@ export function createStreamHub(options: SseOptions = {}): StreamHub {
 			if (!res.headersSent) sendProblem(res, 503, 'The stream is unavailable. Retry shortly.');
 		} finally {
 			clearTimeout(timeout);
-			open.delete(controller);
+			group.delete(controller);
+			if (group.size === 0) open.delete(target.group);
 			res.end();
 		}
 	}
@@ -114,7 +122,7 @@ export function createStreamHub(options: SseOptions = {}): StreamHub {
 	return {
 		serve,
 		endAll() {
-			for (const controller of open) controller.abort();
+			for (const group of open.values()) for (const controller of group) controller.abort();
 		},
 	};
 }

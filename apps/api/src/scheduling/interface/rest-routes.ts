@@ -181,6 +181,8 @@ export function registerSchedulingRoutes(
 			await hub.serve(req, res, {
 				log: scheduling.waitingRoomLog,
 				scope: appointment.stationId,
+				// Patients fill their own cap: they cannot keep the clinicians' feed out.
+				group: 'waiting-room-patients',
 				present: (event) => presentToPatient(id, event),
 			});
 		}),
@@ -202,7 +204,11 @@ export function registerSchedulingRoutes(
 		handle(async (req, res) => {
 			const target = stationActor(req, res);
 			if (!target) return;
-			await hub.serve(req, res, { log: scheduling.waitingRoomLog, scope: target.stationId });
+			await hub.serve(req, res, {
+				log: scheduling.waitingRoomLog,
+				scope: target.stationId,
+				group: 'waiting-room-clinicians',
+			});
 		}),
 	);
 

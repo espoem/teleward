@@ -723,6 +723,7 @@ describe('call next', () => {
 	});
 });
 
+const patientPath = (id: string) => `/appointments/${id}/waiting-room/events`;
 const patientStream = (
 	patient: { headers: Record<string, string> },
 	id: string,
@@ -802,6 +803,49 @@ describe('WaitingRoom streams', () => {
 		expect((await stationStream(elsewhere)).status).toBe(403);
 		const patient = await newPatient();
 		expect((await stationStream(patient.headers)).status).toBe(403);
+	});
+
+	it('gives patients and clinicians separate stream caps: patients filling theirs never keep the clinicians out', async () => {
+		const tight = await startClinicalStack({ sse: { maxStreams: 2, heartbeatMs: 100, pollMs: 20 } });
+		try {
+			const doctor = bearer(await tight.token(CLINICIAN_SCHEDULING));
+			const created = await fetch(`${tight.base}/fhir/Patient`, {
+				method: 'POST',
+				headers: { ...doctor, ...FHIR },
+				body: JSON.stringify({ resourceType: 'Patient', name: [{ text: 'Cap Patient' }], birthDate: '1980-02-02' }),
+			});
+			const patientId = ((await created.json()) as { id: string }).id;
+			const patient = bearer(await tight.patientToken(PATIENT_BOOKING, patientId));
+			const slots = [nextSlot(), nextSlot(), nextSlot()];
+			const ids: string[] = [];
+			for (const start of slots) {
+				const booked = await fetch(`${tight.base}/appointments`, {
+					method: 'POST',
+					headers: { ...patient, 'content-type': 'application/json' },
+					body: JSON.stringify({ stationId: STATION, start, reason: 'Chest pain since morning' }),
+				});
+				expect(booked.status).toBe(201);
+				ids.push(((await booked.json()) as { id: string }).id);
+			}
+			const streamOf = async (path: string, headers: Record<string, string>) => {
+				const stream = await openStreamAt(tight.base, path, headers);
+				open.push(stream);
+				return stream;
+			};
+			expect((await streamOf(patientPath(ids[0]!), patient)).status).toBe(200);
+			expect((await streamOf(patientPath(ids[1]!), patient)).status).toBe(200);
+			// The patients' cap is full: a third patient stream is refused...
+			expect((await streamOf(patientPath(ids[2]!), patient)).status).toBe(503);
+			// ...while the clinicians' WaitingRoom feed and the Ward feed are untouched.
+			const queuePath = `/stations/${STATION}/waiting-room/events`;
+			expect((await streamOf(queuePath, doctor)).status).toBe(200);
+			expect((await streamOf(queuePath, doctor)).status).toBe(200);
+			expect((await streamOf(queuePath, doctor)).status).toBe(503);
+			expect((await streamOf(`/stations/${STATION}/events`, doctor)).status).toBe(200);
+		} finally {
+			for (const stream of open.splice(0)) stream.close();
+			await tight.stop();
+		}
 	});
 
 	it('sends a heartbeat comment at least every 15 seconds', async () => {
