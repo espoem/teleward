@@ -232,10 +232,20 @@ describe('/graphql sits behind the same gates as /fhir', () => {
 			},
 		);
 		await withServer(
-			{ pool, accessTokens: async () => ({ scopes: new Set(['user/*.write']), stations: new Set<string>() }) },
+			{
+				pool,
+				accessTokens: async () => ({ scopes: new Set(['user/*.write']), stations: new Set<string>() }),
+				// Development mode runs the raw query; otherwise only persisted operations execute and nothing reaches the resolver.
+				development: true,
+			},
 			async (base) => {
-				// Past the gate; the patients resolver then refuses with a GraphQL error, not a 403.
-				expect((await graphqlQuery(base, 'Bearer t')).status).not.toBe(403);
+				// Past the gate; the patients resolver then refuses with a GraphQL error and returns no data.
+				const response = await graphqlQuery(base, 'Bearer t');
+				expect(response.status).not.toBe(403);
+				const body = (await response.json()) as { data?: unknown; errors?: { extensions?: { code?: string } }[] };
+				expect(body.data ?? null).toBeNull();
+				expect(body.errors).toHaveLength(1);
+				expect(body.errors![0]!.extensions?.code).toBe('FORBIDDEN');
 			},
 		);
 	});
