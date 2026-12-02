@@ -7,8 +7,8 @@ export const READ_SCOPES = ['user/*.read', 'patient/*.read'] as const;
 export const WRITE_SCOPE = 'user/*.write';
 
 /**
- * `user/*.read` reads everything. `patient/*.read` reads only the Patient the identity provider linked to the
- * token, and nothing when it linked none. Anything else has no compartment: the caller answers 403.
+ * `user/*.read` reads everything. `patient/*.read` reads only the Patient the api linked to the token's `sub`
+ * (`withLinkedPatient`; no claim is read), and nothing when there is no link. Anything else has no compartment: the caller answers 403.
  */
 export function compartmentOf(token: VerifiedAccessToken): Compartment | undefined {
 	if (token.scopes.has('user/*.read')) return { kind: 'all' };

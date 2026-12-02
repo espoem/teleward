@@ -21,14 +21,15 @@ const AccessTokenClaims = z.object({
 	sub: z.optional(z.string().check(z.minLength(1), z.maxLength(128), z.regex(/^[\x21-\x7e]+$/))),
 	// Cognito lists the user's groups in the access token. Station membership is the groups named `station-<slug>`.
 	'cognito:groups': z.optional(z.array(z.string().check(z.maxLength(128))).check(z.maxLength(100))),
-	// SMART launch context: the one Patient a patient/*.read token may read. The pre-token trigger sets it.
-	patient: z.optional(z.uuid()),
 });
 
 export interface VerifiedAccessToken {
 	/** SMART on FHIR scopes granted to the token, for example `user/*.read`. */
 	scopes: ReadonlySet<string>;
-	/** The Patient a `patient/*` token is limited to; absent when the identity provider linked none. */
+	/**
+	 * The Patient a `patient/*` token is limited to. The verifier never sets it: no token claim names a Patient,
+	 * because a user could influence it. The api fills it from its own `sub` to Patient link; absent means none.
+	 */
 	patientId?: string;
 	/** The Stations the user may read and acknowledge (Cognito groups `station-<slug>`); empty grants none. */
 	stations: ReadonlySet<string>;
@@ -79,7 +80,6 @@ export function createAccessTokenVerifier(options: AccessTokenVerifierOptions): 
 		return {
 			scopes: scopesOfClaim(claims.scope ?? '', options.resourceServer ?? DEFAULT_RESOURCE_SERVER),
 			stations: stationsOfGroups(claims['cognito:groups'] ?? []),
-			...(claims.patient ? { patientId: claims.patient } : {}),
 			...(claims.sub ? { subject: claims.sub } : {}),
 		};
 	};

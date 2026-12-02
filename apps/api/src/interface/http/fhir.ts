@@ -1,5 +1,5 @@
 import { and, eq, ilike, type SQL } from 'drizzle-orm';
-import type { Express, Request, RequestHandler, Response } from 'express';
+import type { Express, RequestHandler, Response } from 'express';
 import type pg from 'pg';
 import * as z from 'zod/mini';
 import type { AccessTokenVerifier } from '@teleward/identity';
@@ -34,22 +34,18 @@ import {
 	PatientSearch,
 	ResourceId,
 } from './fhir-schemas.js';
+import { baseUrl, nextUrl } from './fhir-bundle.js';
 import { etagOf, parseIfMatch } from './if-match.js';
 import { recordObservation, type MonitoringConfig } from '../../monitoring/observation-intake.js';
+import { APPOINTMENT_CAPABILITY, registerAppointmentFhirRoutes } from '../../scheduling/interface/fhir-appointment.js';
+import type { SchedulingModule } from '../../scheduling/module.js';
+import { pgError } from './pg-error.js';
 import { requireScope } from './require-scope.js';
 
 /** PostgreSQL error codes this api turns into a 400 instead of a 500. */
 const FOREIGN_KEY_VIOLATION = '23503';
+const UNIQUE_VIOLATION = '23505';
 const DATA_EXCEPTION_CLASS = '22';
-
-/** The PostgreSQL error inside whatever drizzle wrapped around it. */
-function pgError(error: unknown): { code?: string; constraint?: string } | undefined {
-	for (let current = error, depth = 0; typeof current === 'object' && current !== null && depth < 4; depth++) {
-		if ('code' in current && typeof current.code === 'string') return current as { code: string; constraint?: string };
-		current = 'cause' in current ? current.cause : undefined;
-	}
-	return undefined;
-}
 
 interface Resource<Row extends { id: string; version: number }, Body extends { id?: string | undefined }, Search> {
 	type: 'Patient' | 'Encounter' | 'Observation';
@@ -72,6 +68,7 @@ export function registerFhirRoutes(
 	pool: pg.Pool,
 	accessTokens: AccessTokenVerifier,
 	monitoring: MonitoringConfig,
+	scheduling: SchedulingModule,
 ): void {
 	const db = createDatabase(pool);
 	const stores = clinicalStores(db);
@@ -97,6 +94,12 @@ export function registerFhirRoutes(
 		searchParams: ['patient', 'status'],
 		toFhir: encounterToFhir,
 		values: encounterValues,
+		// An Encounter that fulfils an Appointment belongs to that Appointment's Patient.
+		async check(body) {
+			if (!body.appointment) return [];
+			const appointment = await scheduling.reads.findAppointment(patientReferenceId(body.appointment[0]!.reference));
+			return appointment && appointment.patientId !== patientReferenceId(body.subject.reference) ? ['appointment'] : [];
+		},
 		filters: (search) =>
 			and(
 				search.patient ? eq(clinicalEncounters.patientId, patientReferenceId(search.patient)) : undefined,
@@ -129,12 +132,13 @@ export function registerFhirRoutes(
 	};
 
 	app.get('/fhir/metadata', read, (_req, res) => {
-		sendFhir(res, 200, capabilityStatement([patients, encounters, observations]));
+		sendFhir(res, 200, capabilityStatement([patients, encounters, observations], [APPOINTMENT_CAPABILITY]));
 	});
 
 	registerResource(app, patients, read, write);
 	registerResource(app, encounters, read, write);
 	registerResource(app, observations, read, write);
+	registerAppointmentFhirRoutes(app, scheduling, accessTokens);
 
 	// Unknown FHIR paths and every error (body parser, routes) answer as OperationOutcome, ahead of the generic
 	// problem handler.
@@ -147,7 +151,7 @@ function escapeLike(value: string): string {
 	return value.replace(/[\\%_]/g, '\\$&');
 }
 
-function capabilityStatement(resources: ReadonlyArray<Resource<any, any, any>>): unknown {
+function capabilityStatement(resources: ReadonlyArray<Resource<any, any, any>>, extra: readonly object[]): unknown {
 	return {
 		resourceType: 'CapabilityStatement',
 		status: 'active',
@@ -158,16 +162,18 @@ function capabilityStatement(resources: ReadonlyArray<Resource<any, any, any>>):
 		rest: [
 			{
 				mode: 'server',
-				resource: resources.map((resource) => ({
-					type: resource.type,
-					versioning: 'versioned',
-					interaction: ['read', 'search-type', 'create', 'update'].map((code) => ({ code })),
-					updateCreate: false,
-					searchParam: resource.searchParams.map((name) => ({
-						name,
-						type: name === 'patient' ? 'reference' : 'string',
-					})),
-				})),
+				resource: resources
+					.map((resource) => ({
+						type: resource.type,
+						versioning: 'versioned',
+						interaction: ['read', 'search-type', 'create', 'update'].map((code) => ({ code })),
+						updateCreate: false,
+						searchParam: resource.searchParams.map((name) => ({
+							name,
+							type: name === 'patient' ? 'reference' : 'string',
+						})),
+					}))
+					.concat(extra as never[]),
 			},
 		],
 	};
@@ -304,8 +310,17 @@ function compartmentOrForbid(res: Response): Compartment | undefined {
 function rejectBadWrite(res: Response, type: string, error: unknown): boolean {
 	const failure = pgError(error);
 	if (failure?.code === FOREIGN_KEY_VIOLATION) {
-		const element = failure.constraint?.includes('encounter_id') ? 'encounter' : 'subject';
+		const constraint = failure.constraint ?? '';
+		const element = constraint.includes('encounter_id')
+			? 'encounter'
+			: constraint.includes('appointment')
+				? 'appointment'
+				: 'subject';
 		sendOutcome(res, 400, 'The referenced resource does not exist.', [element]);
+		return true;
+	}
+	if (failure?.code === UNIQUE_VIOLATION) {
+		sendOutcome(res, 409, `The ${type} conflicts with one that is stored.`);
 		return true;
 	}
 	if (failure?.code?.startsWith(DATA_EXCEPTION_CLASS)) {
@@ -313,15 +328,4 @@ function rejectBadWrite(res: Response, type: string, error: unknown): boolean {
 		return true;
 	}
 	return false;
-}
-
-function baseUrl(req: Request): string {
-	return `${req.protocol}://${req.get('host')}`;
-}
-
-/** The request URL with `_cursor` pointing at the next page; `_count` and the filters stay. */
-function nextUrl(req: Request, base: string, cursor: string): string {
-	const url = new URL(req.originalUrl, base);
-	url.searchParams.set('_cursor', cursor);
-	return url.toString();
 }

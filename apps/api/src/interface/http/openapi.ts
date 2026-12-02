@@ -28,8 +28,123 @@ const gateResponses = {
 	'429': outcomeResponse('Rate limit exceeded'),
 };
 
-/** The three FHIR resources; every one has the same interactions. */
-const FHIR_RESOURCES = ['Patient', 'Encounter', 'Observation'] as const;
+/** The FHIR resources; every one has the same interactions. */
+const FHIR_RESOURCES = ['Patient', 'Encounter', 'Observation', 'Appointment'] as const;
+
+const schedulingResponses = {
+	'401': problemResponse('No valid access token'),
+	'403': problemResponse('Missing scope, or the token is not linked to a Patient or a Station'),
+	'429': problemResponse('Rate limit exceeded'),
+};
+
+const appointmentIdParameter = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const stationIdParameter = { name: 'stationId', in: 'path', required: true, schema: { type: 'string' } };
+const lastEventId = {
+	name: 'Last-Event-ID',
+	in: 'header',
+	schema: { type: 'string' },
+	description: 'The sequence number of the last event received; the stream replays what came after it.',
+};
+const eventStream = {
+	description: 'A text/event-stream',
+	content: { 'text/event-stream': { schema: { type: 'string' } } },
+};
+
+/** Booking, the patient WaitingRoom, the clinician WaitingRoom and call next (RFC 9457 errors). */
+function schedulingPaths(): Record<string, unknown> {
+	return {
+		'/appointments': {
+			post: {
+				summary: 'Book a Slot for the patient of the token (patient/Appointment.*)',
+				security: bearer,
+				requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+				responses: {
+					'201': { description: 'Booked; Location of the FHIR Appointment' },
+					'400': problemResponse('Invalid request; `errors` names the failing fields, never their values'),
+					'409': problemResponse('The Slot is already taken'),
+					...schedulingResponses,
+				},
+			},
+		},
+		'/appointments/{id}/waiting-room': {
+			post: {
+				summary: 'Arrive and join the WaitingRoom of the Station (patient/Appointment.*, own Appointment)',
+				security: bearer,
+				parameters: [appointmentIdParameter],
+				responses: {
+					'200': { description: 'The patient is waiting; their position' },
+					'404': problemResponse("Not found, or not the caller's Appointment"),
+					'409': problemResponse('The Appointment cannot move to arrived, or the WaitingRoom is full'),
+					...schedulingResponses,
+				},
+			},
+			get: {
+				summary: 'Where the patient stands now (patient/Appointment.*, own Appointment)',
+				security: bearer,
+				parameters: [appointmentIdParameter],
+				responses: {
+					'200': { description: 'Snapshot with `seq` to resume the stream from' },
+					'404': problemResponse('Not found'),
+					...schedulingResponses,
+				},
+			},
+		},
+		'/appointments/{id}/waiting-room/events': {
+			get: {
+				summary: 'Live position of the patient as Server-Sent Events: position, called, left',
+				security: bearer,
+				parameters: [appointmentIdParameter, lastEventId],
+				responses: {
+					'200': eventStream,
+					'400': problemResponse('Last-Event-ID is not a sequence number this api sent'),
+					'404': problemResponse('Not found'),
+					'503': problemResponse('Too many open streams; Retry-After says when to retry'),
+					...schedulingResponses,
+				},
+			},
+		},
+		'/stations/{stationId}/waiting-room': {
+			get: {
+				summary: "The Station's queue in calling order (user/Appointment.*, own Station)",
+				security: bearer,
+				parameters: [stationIdParameter],
+				responses: {
+					'200': { description: 'Snapshot with `seq` to resume the stream from' },
+					'404': problemResponse('Not found'),
+					...schedulingResponses,
+				},
+			},
+		},
+		'/stations/{stationId}/waiting-room/events': {
+			get: {
+				summary: "The Station's queue as Server-Sent Events: queue, called, left",
+				security: bearer,
+				parameters: [stationIdParameter, lastEventId],
+				responses: {
+					'200': eventStream,
+					'400': problemResponse('Last-Event-ID is not a sequence number this api sent'),
+					'404': problemResponse('Not found'),
+					'503': problemResponse('Too many open streams; Retry-After says when to retry'),
+					...schedulingResponses,
+				},
+			},
+		},
+		'/stations/{stationId}/waiting-room/call-next': {
+			post: {
+				summary:
+					'Call the next patient: fulfils their Appointment and opens an Encounter (user/Appointment.*, own Station)',
+				security: bearer,
+				parameters: [stationIdParameter],
+				responses: {
+					'200': { description: 'The patient called and the Encounter opened' },
+					'204': { description: 'Nobody is waiting' },
+					'404': problemResponse('Not found'),
+					...schedulingResponses,
+				},
+			},
+		},
+	};
+}
 
 function fhirPaths(): Record<string, unknown> {
 	const paths: Record<string, unknown> = {
@@ -43,11 +158,30 @@ function fhirPaths(): Record<string, unknown> {
 	};
 	const idParameter = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 	for (const type of FHIR_RESOURCES) {
+		const searchParameters =
+			type === 'Appointment'
+				? [
+						{ name: 'patient', in: 'query', schema: { type: 'string' }, description: 'Patient/<id> or <id>.' },
+						{
+							name: 'date',
+							in: 'query',
+							schema: { type: 'string' },
+							description: 'Start of the Slot: eq, gt, lt, ge or le and a date or dateTime; at most two.',
+						},
+						{
+							name: 'status',
+							in: 'query',
+							schema: { type: 'string' },
+							description: 'proposed, booked, arrived, fulfilled, cancelled or noshow; a comma separates alternatives.',
+						},
+					]
+				: [];
 		paths[`/fhir/${type}`] = {
 			get: {
 				summary: `Search ${type} resources (user/*.read or patient/*.read)`,
 				security: bearer,
 				parameters: [
+					...searchParameters,
 					{ name: '_count', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } },
 					{
 						name: '_cursor',
@@ -69,6 +203,7 @@ function fhirPaths(): Record<string, unknown> {
 				responses: {
 					'201': { description: 'Created; Location and ETag headers' },
 					'400': outcomeResponse('Invalid resource, an id in the body, or an unknown reference'),
+					...(type === 'Appointment' ? { '409': outcomeResponse('The Slot is already taken') } : {}),
 					...gateResponses,
 				},
 			},
@@ -141,6 +276,7 @@ export function openApiDocument(): unknown {
 					},
 				},
 			},
+			...schedulingPaths(),
 			...fhirPaths(),
 		},
 		components: {

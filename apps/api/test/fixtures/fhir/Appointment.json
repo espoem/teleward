@@ -1,0 +1,17 @@
+{
+	"resourceType": "Appointment",
+	"id": "example-appointment",
+	"status": "booked",
+	"priority": 3,
+	"reasonCode": [{ "text": "Chest pain since morning" }],
+	"start": "2026-12-03T09:00:00.000Z",
+	"end": "2026-12-03T09:30:00.000Z",
+	"minutesDuration": 30,
+	"participant": [
+		{ "actor": { "reference": "Patient/example-patient" }, "status": "accepted" },
+		{
+			"actor": { "type": "Location", "identifier": { "system": "urn:teleward:station", "value": "icu-1" } },
+			"status": "accepted"
+		}
+	]
+}

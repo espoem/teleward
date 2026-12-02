@@ -33,6 +33,7 @@ export function encounterToFhir(row: EncounterRow): fhir4.Encounter {
 		status: row.status as fhir4.Encounter['status'],
 		class: { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: row.classCode },
 		subject: { reference: `Patient/${row.patientId}` },
+		...(row.appointmentId ? { appointment: [{ reference: `Appointment/${row.appointmentId}` }] } : {}),
 		...(row.startedAt || row.endedAt
 			? {
 					period: {
@@ -50,6 +51,7 @@ const referencedId = (reference: string): string => reference.slice(reference.in
 
 export const encounterValues = (body: z.output<typeof EncounterBody>) => ({
 	patientId: referencedId(body.subject.reference),
+	appointmentId: body.appointment ? referencedId(body.appointment[0]!.reference) : null,
 	status: body.status,
 	classCode: body.class.code,
 	startedAt: body.period?.start ? new Date(body.period.start) : null,

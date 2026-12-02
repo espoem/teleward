@@ -111,3 +111,18 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Station membership**: the Cognito group `station-<slug>` in the access token's `cognito:groups` claim. It decides which Station a clinician may read and acknowledge.
 - **Aggregate version**: the position (1, 2, 3 ...) of an outbox event in its aggregate's history. The relay publishes the oldest unpublished version of each aggregate, and a consumer applies an event only if its version is newer than the last it applied.
 - **Parked row**: an outbox row EventBridge rejected 20 times with an error retrying cannot fix. It is no longer picked, and the later events of its aggregate wait behind it.
+
+## Scheduling: booking and the WaitingRoom (ticket 15)
+
+- **Appointment**: a patient's booked visit to a Station. It is a FHIR R4 Appointment with the status `proposed`, `booked`, `arrived`, `fulfilled`, `cancelled` or `noshow`; the domain allows only the moves of its transition table.
+- **Slot**: the 30 minutes an Appointment holds, starting on the hour or the half hour (UTC; a form lists them in the patient's own time zone). A Station's Slot has at most one active Appointment; the database enforces it.
+- **WaitingRoom**: a Station's queue: the Appointments that have arrived and are not yet called, in calling order (triage urgency, then arrival time). It is a view of those Appointments, not a table.
+- **Join**: the patient arrives and enters the WaitingRoom. It moves the Appointment from `booked` to `arrived`; joining twice changes nothing.
+- **Call next**: the clinician's one action that takes the head of the WaitingRoom, fulfils its Appointment and opens an Encounter, in one transaction. Two clinicians calling together get two different patients.
+- **Encounter** (Scheduling's use): the in-progress consultation "call next" opens. It links to the Appointment it fulfils and to the Patient.
+- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until the AI triage of ticket 22 assigns it; a clinician can change it by hand.
+- **Position**: where a patient stands in the WaitingRoom, 1 for the next to be called. A patient sees only their own.
+- **Patient link**: the api's own row that maps a login's `sub` to one Patient (`identity_patient_links`). The api reads who is booking from it, never from the request or from a token claim.
+- **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
+- **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
+- **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.

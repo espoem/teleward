@@ -72,10 +72,10 @@ pnpm nx run api:migrate
 ```sh
 pnpm nx run api:build
 pnpm identity:bootstrap   # the api needs COGNITO_ISSUER and COGNITO_CLIENT_ID from .env.local
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 ```
 
-The command loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+The command loads `dist/lifecycle.js` first (it catches SIGTERM and SIGINT while the heavy modules load, so the api drains and exits 0) and `dist/telemetry.js` second; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
 
 ### Rate limit
 
@@ -169,6 +169,8 @@ The api runs the SQL migrations on start when `AUTO_MIGRATE=true` (the e2e targe
 ```sh
 pnpm nx run web-e2e:e2e
 ```
+
+When port 3000 belongs to another process, set `E2E_API_URL` and Playwright starts the api there, for example `mise exec -- env E2E_API_URL=http://localhost:3100 pnpm nx run web-e2e:e2e`. Add `DATABASE_URL=...` in the same `env` to point the api and the booking spec at a PostgreSQL on another port (mise sets the default one and overrides a plain export).
 
 ## 10. Media path (one live Bed tile)
 
@@ -349,3 +351,30 @@ mise exec -- pnpm nx run web:test                # the live feed, the Alerts pag
 ```
 
 The stream is `GET /stations/:stationId/events` with the access token in an `Authorization: Bearer` header, never in the URL, and an optional `Last-Event-ID` header to resume. A client gets `retry:`, replayed events if any, then `: heartbeat` comments at most every 15 seconds. A `403` means the token lacks `user/*.read` or the `station-<slug>` group, `429` means the rate limit, and `503` means 200 streams are already open. `apps/api/test-integration/support/sse-client.ts` is a ready fetch-based reader to copy for a script; the sign-in flow of section 5 gives the token.
+
+## 19. Booking and the WaitingRoom
+
+A patient books a Slot, arrives and watches their position; a clinician calls the next patient ([ADR 0011](../adr/0011-booking-and-waitingroom.md)). The seeded patient account is linked to a fixed demo Patient by the api's own table `identity_patient_links` (the account's `sub` to the Patient), not by anything in the token. The bootstrap of section 5 writes the account's `sub` into `.env.local` as `E2E_PATIENT_SUB`; after the api has migrated the database, the idempotent seed creates the Patient and the link. It refuses a database that is not on this machine, and a `DATABASE_URL` with a `host`, `hostaddr` or `service` parameter:
+
+```sh
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward pnpm scheduling:seed
+```
+
+Run `pnpm identity:bootstrap` and then the seed again after pulling this change, and sign in again, so the token carries the `Appointment` scopes and the seed links the new `sub`. Then, in the web app (`http://localhost:5173`):
+
+1. Sign in as the patient. The page "My appointments" holds the booking form. Errors appear after you touch a field and leave it (`:user-invalid`), and go away when the value is fixed.
+2. Pick a date, then a time from the list, 1 minute to 90 days ahead. The list holds the Slots of that day in your time zone, so where the offset is not a whole half hour (Nepal, +05:45) the times read :15 and :45. The same Slot cannot be booked twice (409, "That Slot was just taken").
+3. Open the appointment and press "I have arrived". The page shows your position, and updates it without a reload.
+4. In a second browser sign in as the doctor (a member of `station-icu-1`), open Schedule and press "Call next patient". The patient's page says the doctor is ready, and an in-progress Encounter exists for the Appointment.
+
+The API: `POST /appointments`, `POST /appointments/:id/waiting-room` (join), `GET /appointments/:id/waiting-room` (position snapshot), `GET /appointments/:id/waiting-room/events` (the patient's SSE stream), `GET /stations/:stationId/waiting-room`, its `/events` stream and `POST /stations/:stationId/waiting-room/call-next` (clinicians), and the FHIR `Appointment` resource under `/fhir` (search by `patient`, `date`, `status`). Every WaitingRoom stream takes the access token in an `Authorization: Bearer` header and an optional `Last-Event-ID`, as in section 18.
+
+Tests. Both suites start PostgreSQL through Testcontainers on free ports (set the Podman variables from section 3 first):
+
+```sh
+mise exec -- pnpm nx run api:integration   # booking, double booking, join, ordering, concurrent call next, SSE replay
+mise exec -- pnpm nx run web:test          # the form, the sagas, the patient and Schedule pages
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward AUTO_MIGRATE=true pnpm nx run web-e2e:e2e   # booking.spec.ts: validation, position, call next
+```
+
+The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.

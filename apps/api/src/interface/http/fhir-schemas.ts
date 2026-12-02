@@ -53,6 +53,8 @@ export const EncounterBody = z
 			code: z.enum(ENCOUNTER_CLASS_CODES),
 		}),
 		subject: reference('Patient'),
+		// The Appointment this Encounter fulfils. "Call next" sets it; at most one Encounter per Appointment.
+		appointment: z.optional(one(reference('Appointment'))),
 		period: z.optional(z.strictObject({ start: z.optional(fhirDateTime), end: z.optional(fhirDateTime) })),
 		reasonCode: z.optional(one(z.strictObject({ text: text(500) }))),
 	})
