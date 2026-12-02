@@ -18,17 +18,38 @@ export type StreamId = z.infer<typeof StreamId>;
 
 export type StreamRole = 'ingest' | 'viewer';
 
+/**
+ * One encoding of a Stream. The grid warms 360p for every Bed; Focus swaps one Bed to 720p. A closed set, so an
+ * unknown rendition is a 404 at the gateway and never reaches a map key.
+ */
+export const Rendition = z.enum(['360p', '720p']);
+export type Rendition = z.infer<typeof Rendition>;
+
+/** The Rendition a path without a rendition segment names, so the ticket 10 paths keep working. */
+export const DEFAULT_RENDITION: Rendition = '360p';
+
 const PATH_PREFIX: Record<StreamRole, string> = { ingest: '/ingest/', viewer: '/streams/' };
 
-export const streamPath = (role: StreamRole, streamId: StreamId): string => `${PATH_PREFIX[role]}${streamId}`;
+/** `/streams/bed-1` is 360p; any other Rendition adds a segment: `/streams/bed-1/720p`. One spelling per Rendition. */
+export const streamPath = (role: StreamRole, streamId: StreamId, rendition: Rendition = DEFAULT_RENDITION): string =>
+	`${PATH_PREFIX[role]}${streamId}${rendition === DEFAULT_RENDITION ? '' : `/${rendition}`}`;
 
-/** The role and Stream id a request path names, or `undefined` for any other path. */
-export function parseStreamPath(pathname: string): { role: StreamRole; streamId: StreamId } | undefined {
+/** The role, Stream id and Rendition a request path names, or `undefined` for any other path. */
+export function parseStreamPath(
+	pathname: string,
+): { role: StreamRole; streamId: StreamId; rendition: Rendition } | undefined {
 	for (const role of ['ingest', 'viewer'] as const) {
 		const prefix = PATH_PREFIX[role];
 		if (!pathname.startsWith(prefix)) continue;
-		const parsed = StreamId.safeParse(pathname.slice(prefix.length));
-		if (parsed.success) return { role, streamId: parsed.data };
+		const rest = pathname.slice(prefix.length);
+		const slash = rest.indexOf('/');
+		const streamId = StreamId.safeParse(slash < 0 ? rest : rest.slice(0, slash));
+		if (!streamId.success) return undefined;
+		if (slash < 0) return { role, streamId: streamId.data, rendition: DEFAULT_RENDITION };
+		// The default Rendition has no segment, so `/360p` is not a second spelling of it.
+		const rendition = Rendition.safeParse(rest.slice(slash + 1));
+		if (!rendition.success || rendition.data === DEFAULT_RENDITION) return undefined;
+		return { role, streamId: streamId.data, rendition: rendition.data };
 	}
 	return undefined;
 }

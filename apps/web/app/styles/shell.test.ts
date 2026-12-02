@@ -45,6 +45,10 @@ const ALLOWLIST: Allowed[] = [
 		reason: 'offline hatch geometry (angle and stop shares)',
 	},
 	{ declaration: 'aspect-ratio: 16 / 9', reason: 'the 360p Rendition is 640x360, so the video well is 16:9' },
+	{ declaration: 'opacity: 1', reason: 'the shown 720p video is fully opaque; 0 is the hidden state' },
+	{ declaration: 'grid-column: 1 / -1', reason: 'the Bed in Focus and the hint span every grid column' },
+	{ declaration: 'flex-basis: 100%', reason: 'the Bed grid takes the whole rack row' },
+	{ declaration: 'grid-row: 1', reason: 'the Bed in Focus takes the first grid row' },
 	{
 		declaration: 'width: 100%',
 		reason: 'the unavailable menu button fills its list item like the links; a tile fills its cell',

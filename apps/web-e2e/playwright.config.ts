@@ -11,11 +11,13 @@ const media = process.env.E2E_MEDIA === '1';
 // The producer secret is new on every run and never leaves the two processes that need it.
 process.env.MEDIA_INGEST_TOKEN ??= randomBytes(24).toString('hex');
 const mediaGatewayUrl = 'ws://127.0.0.1:8090';
+// Another worktree may hold 5173: WEB_PORT moves the dev server (bootstrap the identity with the matching WEB_ORIGIN).
+const webOrigin = `http://localhost:${process.env.WEB_PORT ?? '5173'}`;
 
 const web = {
 	command: 'pnpm exec react-router dev',
 	cwd: '../web',
-	url: 'http://localhost:5173',
+	url: webOrigin,
 	reuseExistingServer: !process.env.CI,
 	timeout: 120_000,
 	// The web dev server proxies to the api, and its server-side rendering reads the Directory from it.
@@ -42,6 +44,9 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 		// The gateway verifies the clinician's access token against the same pool as the api.
 		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
 		cwd: '../media-gateway',
+		// Four tiles plus hover preloads, three browsers and the latency loops all connect from one address: the
+		// default of 120 upgrades a minute would answer 429 and the numbers would measure the limiter.
+		env: { MEDIA_UPGRADES_PER_MINUTE: '5000' },
 		url: 'http://127.0.0.1:8090/health',
 		reuseExistingServer: false,
 		timeout: 60_000,
@@ -50,6 +55,8 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 		// ffmpeg runs from the pinned container image; the first run pulls it. The producer is ready once it connected.
 		command: 'node dist/main.js',
 		cwd: '../stream-sim',
+		// Four Beds, each published at 360p and 720p (the default Renditions): eight ffmpeg containers.
+		env: { STREAM_IDS: 'bed-1,bed-2,bed-3,bed-4' },
 		wait: { stdout: /connected to the gateway/ },
 		reuseExistingServer: false,
 		timeout: 180_000,
@@ -61,17 +68,29 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 export default defineConfig({
 	testDir: './tests',
 	workers: 1,
+	// The hosted-login round trip against the Vite dev server failed twice in WebKit ("Sign-in failed" on the
+	// callback) during development and has not reproduced since (96 WebKit sign-ins with full traces, no failure), so
+	// its cause is open (gap G-14). One retry in CI keeps that from failing a run that proves something else, and the
+	// github reporter annotates every retried (flaky) test so a retry is never silent.
+	retries: process.env.CI ? 1 : 0,
 	forbidOnly: Boolean(process.env.CI),
-	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+	reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
 	outputDir: 'test-results',
-	// Traces record token endpoint responses, so CI keeps none; the artifact is the HTML report only.
-	use: { baseURL: 'http://localhost:5173', trace: process.env.CI ? 'off' : 'retain-on-failure' },
+	// A trace records every response body, including the token endpoint's, and the HTML report is uploaded from CI, so
+	// CI keeps no trace. A failed test keeps a video and a screenshot, which carry no network bodies; traces stay
+	// local, where they are not uploaded.
+	use: {
+		baseURL: webOrigin,
+		trace: process.env.CI ? 'off' : 'retain-on-failure',
+		video: 'retain-on-failure',
+		screenshot: 'only-on-failure',
+	},
 	projects: media
 		? [
-				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile/ },
-				{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile/ },
-				{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile/ },
+				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
+				{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
+				{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
 			]
-		: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile/ }],
+		: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid/ }],
 	webServer: media ? mediaServers : apiServers,
 });

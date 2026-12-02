@@ -15,24 +15,27 @@ describe('stream-sim to media-gateway to viewer', () => {
 	let harness: Harness;
 	let stopProducer: AbortController;
 	let producer: Promise<void>;
+	let producerHd: Promise<void>;
 
 	beforeAll(async () => {
 		harness = await startGateway({ pingIntervalMs: 1000 });
 		stopProducer = new AbortController();
 		const logger = pino({ level: 'warn' });
-		producer = runProducer({
+		const spawnFfmpeg = createFfmpegSpawner({ mode: 'container', engine, logger });
+		const options = {
 			gatewayUrl: harness.url,
 			ingestToken: INGEST_TOKEN,
 			streamId: 'bed-1',
-			spawnFfmpeg: createFfmpegSpawner({ mode: 'container', engine, logger }),
+			spawnFfmpeg,
 			logger,
-			signal: stopProducer.signal,
-		});
+		} as const;
+		producer = runProducer({ ...options, signal: stopProducer.signal });
+		producerHd = runProducer({ ...options, rendition: '720p', signal: stopProducer.signal });
 	});
 
 	afterAll(async () => {
 		stopProducer.abort();
-		await producer;
+		await Promise.all([producer, producerHd]);
 		await harness.close();
 	});
 
@@ -73,6 +76,21 @@ describe('stream-sim to media-gateway to viewer', () => {
 		expect(earlyGops.some((message) => message.binary && message.bytes.equals(gop.bytes))).toBe(true);
 	});
 
+	it('serves 720p as its own level 3.1 Stream, and a late joiner gets it from the cache', async () => {
+		const early = await openViewer(harness, 'bed-1', {}, '720p');
+		await early.waitFor(() => fragmentsOf(early) >= 2, 'two 720p GOPs', 40_000);
+		const stream = early.messages.find((message) => !message.binary && message.text.includes('"stream"'));
+		expect(stream).toMatchObject({ text: '{"type":"stream","codec":"avc1.42C01F"}' });
+		const initBytes = early.messages.find((message) => message.binary && boxType(message.bytes) === 'ftyp');
+		// The avcC box inside the init segment carries the 1280x720 sample entry.
+		expect(initBytes?.binary && initBytes.bytes.readUInt16BE(initBytes.bytes.indexOf('avc1') + 4 + 24)).toBe(1280);
+
+		const late = await openViewer(harness, 'bed-1', {}, '720p');
+		await late.waitFor(() => late.messages.length >= 3, 'init and the last 720p GOP');
+		expect(late.trace[0]).toBe('text:{"type":"stream","codec":"avc1.42C01F"}');
+		expect(late.messages[2]).toMatchObject({ binary: true });
+	});
+
 	it('pings viewers while media flows', async () => {
 		const watching = await openViewer(harness, 'bed-1');
 		await watching.waitFor(() => watching.pings.length >= 2, 'two pings', 10_000);
@@ -83,7 +101,7 @@ describe('stream-sim to media-gateway to viewer', () => {
 		const watching = await openViewer(harness, 'bed-1');
 		await watching.waitFor(() => fragmentsOf(watching) >= 1, 'a GOP', 40_000);
 		stopProducer.abort();
-		await producer;
+		await Promise.all([producer, producerHd]);
 		await watching.waitFor(() => watching.trace.at(-1) === 'text:{"type":"offline"}', 'the offline message', 10_000);
 		expect(watching.socket.readyState).toBe(WebSocket.OPEN);
 	});

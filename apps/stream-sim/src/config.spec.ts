@@ -8,6 +8,7 @@ describe('loadSimConfig', () => {
 			gatewayUrl: 'ws://127.0.0.1:8090',
 			ingestToken: token,
 			streamIds: ['bed-1'],
+			renditions: ['360p', '720p'],
 			engine: 'docker',
 			ffmpegMode: 'container',
 		});
@@ -21,6 +22,11 @@ describe('loadSimConfig', () => {
 		]);
 	});
 
+	it('reads the Renditions each Bed publishes, once each', () => {
+		expect(loadSimConfig({ MEDIA_INGEST_TOKEN: token, RENDITIONS: ' 720p ' }).renditions).toEqual(['720p']);
+		expect(loadSimConfig({ MEDIA_INGEST_TOKEN: token, RENDITIONS: '720p,720p' }).renditions).toEqual(['720p']);
+	});
+
 	it.each([
 		['no secret', { MEDIA_INGEST_TOKEN: undefined }, 'MEDIA_INGEST_TOKEN'],
 		['a short secret', { MEDIA_INGEST_TOKEN: 'x'.repeat(31) }, 'MEDIA_INGEST_TOKEN'],
@@ -29,6 +35,10 @@ describe('loadSimConfig', () => {
 		['an id with a newline inside', { STREAM_IDS: 'bed\n-1' }, 'STREAM_IDS'],
 		['an uppercase id', { STREAM_IDS: 'Bed-1' }, 'STREAM_IDS'],
 		['17 Streams', { STREAM_IDS: Array.from({ length: 17 }, (_, i) => `bed-${i}`).join(',') }, 'STREAM_IDS'],
+		['no Renditions', { RENDITIONS: '' }, 'RENDITIONS'],
+		['an unknown Rendition', { RENDITIONS: '360p,1080p' }, 'RENDITIONS'],
+		['a Rendition with a newline', { RENDITIONS: '72\n0p' }, 'RENDITIONS'],
+		['three Renditions', { RENDITIONS: '360p,720p,360p' }, 'RENDITIONS'],
 		['an unknown engine', { CONTAINER_ENGINE: 'nerdctl' }, 'CONTAINER_ENGINE'],
 		['an unknown ffmpeg mode', { FFMPEG_MODE: 'host' }, 'FFMPEG_MODE'],
 		['a plain ws URL to a remote host', { GATEWAY_URL: 'ws://gateway.example.com' }, 'GATEWAY_URL'],

@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { streamPath, type StreamId } from '@teleward/media-protocol';
+import { streamPath, type Rendition, type StreamId } from '@teleward/media-protocol';
 import { ExponentialBackoff } from 'cockatiel';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
@@ -14,6 +14,8 @@ export interface ProducerOptions {
 	gatewayUrl: string;
 	ingestToken: string;
 	streamId: StreamId;
+	/** Which Rendition this producer pushes; one producer per Rendition of a Stream. Default 360p. */
+	rendition?: Rendition;
 	spawnFfmpeg: SpawnFfmpeg;
 	logger: Logger;
 	signal: AbortSignal;
@@ -22,7 +24,7 @@ export interface ProducerOptions {
 }
 
 /**
- * Pushes one synthetic Stream to the gateway until `signal` aborts. When the gateway or ffmpeg goes away it
+ * Pushes one Rendition of one synthetic Stream to the gateway until `signal` aborts. When the gateway or ffmpeg goes away it
  * reconnects with exponential backoff and jitter, so a gateway restart heals without operator action.
  */
 export async function runProducer(options: ProducerOptions): Promise<void> {
@@ -41,8 +43,16 @@ export async function runProducer(options: ProducerOptions): Promise<void> {
 }
 
 /** One connection: resolves when the socket closed and ffmpeg ended, for any reason. */
-async function pushOnce({ gatewayUrl, ingestToken, streamId, spawnFfmpeg, logger, signal }: ProducerOptions) {
-	const socket = new WebSocket(new URL(streamPath('ingest', streamId), gatewayUrl), {
+async function pushOnce({
+	gatewayUrl,
+	ingestToken,
+	streamId,
+	rendition = '360p',
+	spawnFfmpeg,
+	logger,
+	signal,
+}: ProducerOptions) {
+	const socket = new WebSocket(new URL(streamPath('ingest', streamId, rendition), gatewayUrl), {
 		headers: { authorization: `Bearer ${ingestToken}` },
 	});
 	let ffmpeg: FfmpegProcess | undefined;
@@ -58,8 +68,8 @@ async function pushOnce({ gatewayUrl, ingestToken, streamId, spawnFfmpeg, logger
 		socket.once('error', (error) => logger.warn({ err: error, streamId }, 'gateway connection error'));
 	});
 	socket.once('open', () => {
-		logger.info({ streamId }, 'connected to the gateway');
-		ffmpeg = spawnFfmpeg(streamId);
+		logger.info({ streamId, rendition }, 'connected to the gateway');
+		ffmpeg = spawnFfmpeg(streamId, rendition);
 		ffmpeg.stdout.on('data', (chunk: Buffer) => {
 			if (socket.bufferedAmount > MAX_BUFFERED_BYTES) return stop();
 			socket.send(chunk);

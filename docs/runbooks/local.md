@@ -195,7 +195,7 @@ node apps/stream-sim/dist/main.js &
 pnpm --filter @teleward/web dev
 ```
 
-Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows Bed 1 with the label Live. The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
+Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows the Bed grid; with the default `STREAM_IDS` Bed 1 is Live and the other three are Offline (section 11 runs all four). The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
 
 - `MEDIA_INGEST_TOKEN` (gateway, stream-sim): the producer secret, 32 to 256 characters. No default.
 - `PORT` and `HOST` (gateway): the listen address, default `8090` on `127.0.0.1`. ECS sets `HOST=0.0.0.0`.
@@ -206,6 +206,7 @@ Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack o
 - `MEDIA_MAX_VIEWER_BUFFERED_BYTES` (gateway): default `8388608`; a slower viewer is closed and reconnects at the live edge.
 - `GATEWAY_URL` (stream-sim): default `ws://127.0.0.1:8090`; `wss:` anywhere, `ws:` to loopback only.
 - `STREAM_IDS` (stream-sim): comma-separated Stream ids, one synthetic Bed each, default `bed-1`.
+- `RENDITIONS` (stream-sim): comma-separated Renditions each Bed publishes, `360p` for the grid and `720p` for Focus, default `360p,720p`. One ffmpeg container runs per Bed and Rendition.
 - `CONTAINER_ENGINE` (stream-sim, tests): `podman` or `docker`, default `docker`.
 - `VITE_MEDIA_GATEWAY_URL` (web): where the browser opens the viewer socket, default `ws://127.0.0.1:8090`.
 
@@ -223,7 +224,7 @@ podman run --rm --entrypoint /usr/local/bin/ffmpeg teleward-stream-sim:local -hi
 ```sh
 pnpm nx run media-gateway:integration     # real ffmpeg container -> stream-sim -> gateway -> viewers
 pnpm -C apps/web-e2e exec playwright install chromium firefox webkit   # once
-pnpm nx run web-e2e:e2e-media             # a doctor sees Bed 1 live; decoded frames counted in three engines
+pnpm nx run web-e2e:e2e-media             # the live tile and the grid (section 11) in three engines
 ```
 
 `web-e2e:e2e-media` starts the gateway, stream-sim and the web dev server itself, with a new producer secret on each run, and needs the floci stack and `pnpm identity:bootstrap` from above (no api, no PostgreSQL). The integration target needs only the container engine. The plain `web-e2e:e2e` target still runs Chromium against the api and skips the live tile.
@@ -239,6 +240,63 @@ podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c
  -sc_threshold 0 -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof -flush_packets 1 pipe:1 > /tmp/bed-3s.fmp4
 cmp /tmp/bed-3s.fmp4 apps/media-gateway/test/fixtures/bed-3s.fmp4 && echo identical
 ```
+
+## 11. Station grid and Focus switching
+
+The Stations page shows four Beds, each live at 360p in its own warm buffer. Pointing at a Bed, or moving the keyboard onto its Focus button, preloads its 720p feed; Focus then swaps to 720p with no black frame ([ADR 0010](../adr/0010-grid-and-focus-switching.md)).
+
+### Run four Beds
+
+Start the stack as in section 10, then publish four Beds. Each Bed runs two ffmpeg containers (360p and 720p), so this starts eight:
+
+```sh
+export CONTAINER_ENGINE=podman
+STREAM_IDS=bed-1,bed-2,bed-3,bed-4 node apps/stream-sim/dist/main.js &
+```
+
+Sign in as `doctor@teleward.local`. Use the mouse (the Focus button), or Tab to the Bed row and use the arrow keys, Home and End to move between Beds, Enter or Space to put a Bed in Focus, and Escape to leave it. Turn on reduced motion in the operating system and the 720p swap no longer fades.
+
+Read the switch latency in the browser console after a few switches:
+
+```js
+performance.getEntriesByName('teleward:focus-switch').map((m) => Math.round(m.duration));
+```
+
+### Another worktree or stack already holds the ports
+
+The dev server, the gateway and floci each need a free port. Pick others, and tell the identity bootstrap the web origin so the callback is registered for it:
+
+```sh
+podman run -d --name teleward-floci-alt -p 127.0.0.1:4577:4566 -u root --security-opt label=disable \
+ -e AWS_DEFAULT_REGION=eu-north-1 -e FLOCI_BASE_URL=http://localhost:4577 \
+ -v /run/podman/podman.sock:/var/run/docker.sock --add-host host.docker.internal:host-gateway docker.io/floci/floci:2.5.0
+AWS_ENDPOINT_URL=http://localhost:4577 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-north-1 \
+ WEB_ORIGIN=http://localhost:5183 pnpm identity:bootstrap
+WEB_PORT=5183 pnpm nx run web-e2e:e2e-media
+podman rm -f teleward-floci-alt
+```
+
+`FLOCI_BASE_URL` must name the host port: floci builds the token issuer from it, and the web app rejects an issuer that differs from `VITE_COGNITO_ISSUER`. `WEB_PORT` moves the Vite dev server and the Playwright base URL together. floci leaves its scope Lambda container (`floci-aws-teleward-pre-token-*`) behind; `podman ps` also shows other sessions' ones, so remove only the one that appeared after your bootstrap.
+
+### Measure the switch latency
+
+```sh
+pnpm nx run web-e2e:e2e-media -- --project=media-chromium tests/focus-grid.spec.ts
+```
+
+`focus-grid.spec.ts` times 20 cold and 20 warm Focus switches per browser. A switch runs from the click event to the first 720p frame presented, read from the page's Performance timeline. Cold means nothing was preloaded; warm means the pointer rested on the Bed until its 720p feed had a frame. Each browser prints one `FOCUS_SWITCH_LATENCY {...}` line, and the HTML report attaches it as `focus-switch-latency.json`. The same run proves, per browser: all four 360p buffers decode and stay bounded over 24 s, no black frame during a swap (luminance sampled on every animation frame), the other Beds keep decoding during Focus, Reconnecting appears and recovers for a lost 360p and a lost 720p connection, the keyboard model, reduced motion, and a forced `QuotaExceededError` that is trimmed and retried without a reconnect.
+
+Measured on 2026-12-02 by three fresh runs of the latency test (`-g latency`, all three browsers each), on an Apple silicon laptop, Podman, local loopback, four Beds, dev server. Each cell is the lowest to the highest of the three runs; each run has 20 samples per mode:
+
+| Browser  | Cold p50      | Cold p95      | Warm p50    | Warm p95    |
+| -------- | ------------- | ------------- | ----------- | ----------- |
+| Chromium | 93 ms         | 94 to 96 ms   | 30 to 31 ms | 47 to 48 ms |
+| Firefox  | 77 to 85 ms   | 105 to 144 ms | 13 to 14 ms | 32 to 41 ms |
+| WebKit   | 109 to 112 ms | 128 to 135 ms | 31 to 38 ms | 43 to 49 ms |
+
+Earlier runs of the same test on other days reached a Firefox cold p95 of 210 ms and a Chromium warm p95 of 60 ms, so treat the p95 as a range of about 90 to 215 ms across browsers and not as an exact value. The budgets the test asserts (warm p95 under 500 ms, cold p95 under 4000 ms) hold with a wide margin.
+
+Local loopback has no network delay and a warm GOP cache, so these are the floor: the cold number is a connection plus the cached GOP, and a real network adds its round trips.
 
 ## 17. Public directory
 
