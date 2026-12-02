@@ -44,3 +44,11 @@ export class VersionConflictError extends Error {
 		super('The Appointment changed.');
 	}
 }
+
+/** The Appointment already has an Encounter of another Patient, so calling the patient cannot reuse it. */
+export class EncounterConflictError extends Error {
+	override readonly name = 'EncounterConflictError';
+	constructor() {
+		super('The Appointment already has an Encounter of another Patient.');
+	}
+}

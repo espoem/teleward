@@ -2,8 +2,10 @@ import { IllegalTransitionError } from '@teleward/domain';
 import type { Response } from 'express';
 import { sendOutcome } from '../../interface/http/fhir-outcome.js';
 import { sendProblem } from '../../interface/http/problem.js';
+import { pgError } from '../../interface/http/pg-error.js';
 import {
 	AppointmentNotFoundError,
+	EncounterConflictError,
 	NotPermittedError,
 	QueueFullError,
 	SlotTakenError,
@@ -25,6 +27,9 @@ export function sendSchedulingError(res: Response, error: unknown, fhir: boolean
 	if (error instanceof IllegalTransitionError) {
 		return send(409, 'The Appointment cannot change to that status now.', 'status', 'invalid');
 	}
+	if (error instanceof EncounterConflictError) return send(409, 'The Appointment already has an Encounter.');
+	// Any other unique constraint is a conflict with stored data, never a server fault.
+	if (pgError(error)?.code === '23505') return send(409, 'The request conflicts with stored data.');
 	if (error instanceof QueueFullError) return send(409, 'The WaitingRoom is full.');
 	if (error instanceof VersionConflictError) return send(412, 'If-Match does not match the current version.');
 	if (error instanceof NotPermittedError) {

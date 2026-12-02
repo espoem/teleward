@@ -79,6 +79,20 @@ const join = (patient: { headers: Record<string, string> }, appointmentId: strin
 
 const callNext = (headers = bearer(clinician)) => api('POST', `/stations/${STATION}/waiting-room/call-next`, headers);
 
+const createEncounter = (patientId: string, appointmentId: string) =>
+	api(
+		'POST',
+		'/fhir/Encounter',
+		{ ...bearer(clinician), ...FHIR },
+		{
+			resourceType: 'Encounter',
+			status: 'planned',
+			class: { code: 'VR' },
+			subject: { reference: `Patient/${patientId}` },
+			appointment: [{ reference: `Appointment/${appointmentId}` }],
+		},
+	);
+
 const queue = async () =>
 	(await api('GET', `/stations/${STATION}/waiting-room`, bearer(clinician))).body as {
 		seq: number;
@@ -563,6 +577,44 @@ describe('call next', () => {
 			encounter.body,
 		);
 		expect(put.status).toBe(200);
+	});
+
+	it('reuses an Encounter a clinician created through FHIR first, sets it in-progress and fulfils the Appointment', async () => {
+		await drainQueue();
+		const patient = await newPatient();
+		const id = await bookedAppointment(patient);
+		await join(patient, id);
+		const created = await createEncounter(patient.id, id);
+		expect(created.status).toBe(201);
+		const called = await callNext();
+		expect(called.status).toBe(200);
+		expect(called.body.encounterId).toBe(created.body.id);
+		const encounter = await api('GET', `/fhir/Encounter/${created.body.id}`, bearer(clinician));
+		expect(encounter.body.status).toBe('in-progress');
+		const rows = await stack.pool.query(
+			'SELECT (SELECT status FROM scheduling_appointments WHERE id = $1) AS status, (SELECT count(*)::int FROM clinical_encounters WHERE appointment_id = $1) AS n',
+			[id],
+		);
+		expect(rows.rows[0]).toEqual({ status: 'fulfilled', n: 1 });
+	});
+
+	it('answers a fixed 409, not 500, and keeps the Appointment arrived when the Appointment has the Encounter of another Patient', async () => {
+		await drainQueue();
+		const patient = await newPatient();
+		const stranger = await newPatient();
+		const id = await bookedAppointment(patient);
+		await join(patient, id);
+		// FHIR refuses this pairing; only a direct write can leave it behind.
+		await stack.pool.query(
+			"INSERT INTO clinical_encounters (patient_id, appointment_id, status, class_code) VALUES ($1, $2, 'planned', 'VR')",
+			[stranger.id, id],
+		);
+		const called = await callNext();
+		expect(called.status).toBe(409);
+		expect(JSON.stringify(called.body)).not.toMatch(/23505|clinical_encounters|constraint/);
+		const row = await stack.pool.query('SELECT status FROM scheduling_appointments WHERE id = $1', [id]);
+		expect(row.rows[0].status).toBe('arrived');
+		await stack.pool.query('DELETE FROM clinical_encounters WHERE appointment_id = $1', [id]);
 	});
 
 	it('answers 204 when nobody waits', async () => {

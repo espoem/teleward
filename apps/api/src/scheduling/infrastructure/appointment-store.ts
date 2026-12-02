@@ -5,7 +5,7 @@ import { appendToOutbox } from '../../infrastructure/persistence/outbox.js';
 import type { Database } from '../../infrastructure/persistence/database.js';
 import { appointments, clinicalEncounters, clinicalPatients } from '../../infrastructure/persistence/schema.js';
 import { pgError } from '../../interface/http/pg-error.js';
-import { QueueFullError, SlotTakenError, UnknownPatientError } from '../application/errors.js';
+import { EncounterConflictError, QueueFullError, SlotTakenError, UnknownPatientError } from '../application/errors.js';
 import type {
 	AppointmentRecord,
 	AppointmentSearch,
@@ -133,8 +133,16 @@ function transactionOf(tx: Pick<Database, 'select' | 'insert' | 'update'>): Sche
 					startedAt: input.startedAt,
 					reason: input.reason,
 				})
+				// A clinician may have created the Encounter through FHIR first: that one is reused and moves to
+				// in-progress. One that belongs to another Patient is never taken over.
+				.onConflictDoUpdate({
+					target: clinicalEncounters.appointmentId,
+					set: { status: 'in-progress' },
+					setWhere: eq(clinicalEncounters.patientId, input.patientId),
+				})
 				.returning({ id: clinicalEncounters.id });
-			return { id: row!.id };
+			if (!row) throw new EncounterConflictError();
+			return { id: row.id };
 		},
 		async publishQueue(stationId) {
 			// Lock first, then read: the queue seen here includes every transaction that took the lock before this one.
