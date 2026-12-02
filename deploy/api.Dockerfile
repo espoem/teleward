@@ -12,8 +12,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
 # `pnpm fetch` needs only the lockfile, so this layer is cached until dependencies change. The GitHub
 # Packages token enters as a BuildKit secret, never as ARG or ENV, so it stays out of every layer.
-# An empty token is fine while no private dependency exists. pnpm 12 still reads registry metadata
-# for its supply-chain policy check, so the install also gets the secret instead of running offline.
+# The token is required: the workspace lockfile fetches @espoem/proxyloom-contracts from GitHub
+# Packages. pnpm 12 also reads registry metadata for its supply-chain policy check, so the install
+# gets the secret instead of running offline.
 RUN --mount=type=secret,id=npm_token \
     sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
       export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \

@@ -292,6 +292,10 @@ jobs:
 
   kubernetes-smoke:
     name: Helm chart and Gateway seam smoke (kind, Docker)
+    # The image build reads @espoem/proxyloom-contracts from GitHub Packages, and a fork pull request
+    # gets no token for it, so forks skip this job (the same rule as the Trivy image job in
+    # security.yml, G-12). The filesystem scan and the other CI jobs still gate fork pull requests.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -320,12 +324,12 @@ jobs:
       - name: Install dependencies
         env:
           # Reaches only the pnpm install and the image builds below, never the running cluster.
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork pull requests receive no token; scoped to this step
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events; the token is read-only and scoped to this install step
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: pnpm install --frozen-lockfile
       - name: Build the four images
         env:
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork pull requests receive no token; the Dockerfile reads it as a BuildKit secret
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events; the Dockerfile reads it as a BuildKit secret
         run: |
           for service in api web media-gateway stream-sim; do
             docker build -f "deploy/${service}.Dockerfile" \
