@@ -6,7 +6,9 @@ kind: ClusterConfig
 metadata:
   name: teleward-demo
   region: eu-north-1
-  tags: teleward:demo ttl:12h
+  tags:
+    teleward: demo
+    ttl: "12h"
 vpc:
   clusterEndpoints:
     publicAccess: true
@@ -23,4 +25,6 @@ nodeGroups:
     maxSize: 2
     privateNetworking: false
     volumeSize: 20
-    tags: teleward:demo ttl:12h
+    tags:
+      teleward: demo
+      ttl: "12h"
