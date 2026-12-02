@@ -1,0 +1,7 @@
+mutation AcknowledgeAlert($id: ID!) {
+	acknowledgeAlert(id: $id) {
+		id
+		acknowledgedBy
+		acknowledgedAt
+	}
+}

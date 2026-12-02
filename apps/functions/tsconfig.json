@@ -15,6 +15,9 @@
 	"references": [
 		{
 			"path": "../../packages/domain"
+		},
+		{
+			"path": "../../packages/monitoring-protocol"
 		}
 	]
 }

@@ -28,7 +28,8 @@
 				},
 				"dependsOn": [
 					"api:build",
-					"media-protocol:build"
+					"media-protocol:build",
+					"monitoring-protocol:build"
 				],
 				"cache": false
 			},
@@ -57,7 +58,9 @@
 				},
 				"dependsOn": [
 					"media-gateway:build",
-					"stream-sim:build"
+					"stream-sim:build",
+					"media-protocol:build",
+					"monitoring-protocol:build"
 				],
 				"cache": false
 			}

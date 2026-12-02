@@ -1,0 +1,36 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f9eb59bf-8e7b-4a7f-8f98-b69d68352201",
+	"prevIds": ["1b24b68d-e5c0-43cf-b912-2c18a9c7af46"],
+	"footprints": [
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "outbox_aggregate_versions"],
+			"writes": [
+				"s|ck|public.outbox_aggregate_versions.outbox_aggregate_versions_positive",
+				"n|ck|public.outbox_aggregate_versions.outbox_aggregate_versions_positive",
+				"e|ck|public.outbox_aggregate_versions.outbox_aggregate_versions_positive",
+				"n|con|public.outbox_aggregate_versions.outbox_aggregate_versions_positive"
+			],
+			"reads": [
+				"n|tbl|public.outbox_aggregate_versions",
+				"n|sch|public",
+				"n|col|public.outbox_aggregate_versions.last_version"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "outbox_aggregate_versions",
+				"name": "outbox_aggregate_versions_positive",
+				"value": "\"last_version\" >= 1",
+				"entityType": "checks"
+			}
+		}
+	]
+}
