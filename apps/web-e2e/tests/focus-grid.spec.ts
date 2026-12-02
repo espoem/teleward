@@ -364,16 +364,39 @@ test('a full SourceBuffer is trimmed and retried: playback goes on and nothing r
 	test.setTimeout(180_000);
 	// The browser raises QuotaExceededError itself only after minutes; this makes the next append raise it once.
 	await page.addInitScript(() => {
-		const state = { armed: false, thrown: 0 };
+		// Counts what the player does around the failure, in the page: the removals after arming, and whether the fragment
+		// that was refused is appended again (identified by its length and a sample of its bytes).
+		const state = {
+			armed: false,
+			thrown: 0,
+			failed: undefined as string | undefined,
+			removals: [] as { start: number; end: number }[],
+			reappended: 0,
+		};
 		(window as unknown as { quotaProbe: typeof state }).quotaProbe = state;
 		const append = SourceBuffer.prototype.appendBuffer;
 		SourceBuffer.prototype.appendBuffer = function (this: SourceBuffer, data: BufferSource) {
+			const bytes = ArrayBuffer.isView(data)
+				? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+				: new Uint8Array(data);
+			let sum = 0;
+			for (let index = 0; index < bytes.length; index += Math.max(1, Math.floor(bytes.length / 64)))
+				sum += bytes[index]!;
+			const key = `${bytes.length}:${sum}`;
 			if (state.armed) {
 				state.armed = false;
 				state.thrown += 1;
+				state.failed = key;
 				throw new DOMException('The SourceBuffer is full.', 'QuotaExceededError');
 			}
-			return append.call(this, data);
+			const result = append.call(this, data);
+			if (state.failed === key) state.reappended += 1;
+			return result;
+		};
+		const remove = SourceBuffer.prototype.remove;
+		SourceBuffer.prototype.remove = function (this: SourceBuffer, start: number, end: number) {
+			if (state.thrown > 0) state.removals.push({ start, end });
+			return remove.call(this, start, end);
 		};
 	});
 	const viewerSockets: string[] = [];
@@ -412,4 +435,13 @@ test('a full SourceBuffer is trimmed and retried: playback goes on and nothing r
 	}
 	// Handled in place: no Bed had to reconnect.
 	expect(viewerSockets.length).toBe(socketsBefore);
+	// The way it was handled: played video was removed (a non-empty span), and the refused fragment went in again.
+	const probe = await page.evaluate(
+		() =>
+			(window as unknown as { quotaProbe: { removals: { start: number; end: number }[]; reappended: number } })
+				.quotaProbe,
+	);
+	expect(probe.removals.length).toBeGreaterThan(0);
+	expect(probe.removals.every((span) => span.end > span.start)).toBe(true);
+	expect(probe.reappended).toBe(1);
 });

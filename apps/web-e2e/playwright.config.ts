@@ -69,14 +69,21 @@ export default defineConfig({
 	workers: 1,
 	// The hosted-login round trip against the Vite dev server failed twice in WebKit ("Sign-in failed" on the
 	// callback) during development and has not reproduced since (96 WebKit sign-ins with full traces, no failure), so
-	// its cause is open. One retry in CI keeps that from failing a run that proves something else; the first retry
-	// records a trace, and the github reporter annotates every retried (flaky) test so a retry is never silent.
+	// its cause is open (gap G-14). One retry in CI keeps that from failing a run that proves something else, and the
+	// github reporter annotates every retried (flaky) test so a retry is never silent.
 	retries: process.env.CI ? 1 : 0,
 	forbidOnly: Boolean(process.env.CI),
 	reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
 	outputDir: 'test-results',
-	// The seeded users and tokens in a trace belong to the throwaway floci stack, so a CI trace exposes nothing real.
-	use: { baseURL: webOrigin, trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure' },
+	// A trace records every response body, including the token endpoint's, and the HTML report is uploaded from CI, so
+	// CI keeps no trace. A failed test keeps a video and a screenshot, which carry no network bodies; traces stay
+	// local, where they are not uploaded.
+	use: {
+		baseURL: webOrigin,
+		trace: process.env.CI ? 'off' : 'retain-on-failure',
+		video: 'retain-on-failure',
+		screenshot: 'only-on-failure',
+	},
 	projects: media
 		? [
 				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },

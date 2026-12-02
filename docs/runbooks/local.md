@@ -284,15 +284,15 @@ pnpm nx run web-e2e:e2e-media -- --project=media-chromium tests/focus-grid.spec.
 
 `focus-grid.spec.ts` times 20 cold and 20 warm Focus switches per browser. A switch runs from the click event to the first 720p frame presented, read from the page's Performance timeline. Cold means nothing was preloaded; warm means the pointer rested on the Bed until its 720p feed had a frame. Each browser prints one `FOCUS_SWITCH_LATENCY {...}` line, and the HTML report attaches it as `focus-switch-latency.json`. The same run proves, per browser: all four 360p buffers decode and stay bounded over 24 s, no black frame during a swap (luminance sampled on every animation frame), the other Beds keep decoding during Focus, Reconnecting appears and recovers for a lost 360p and a lost 720p connection, the keyboard model, reduced motion, and a forced `QuotaExceededError` that is trimmed and retried without a reconnect.
 
-Measured on 2026-11-29 by the full `e2e-media` run above, on an Apple silicon laptop, Podman, local loopback, four Beds, dev server (one run; the numbers move with the machine):
+Measured on 2026-12-02 by three fresh runs of the latency test (`-g latency`, all three browsers each), on an Apple silicon laptop, Podman, local loopback, four Beds, dev server. Each cell is the lowest to the highest of the three runs; each run has 20 samples per mode:
 
-| Browser  | Cold p50 | Cold p95 | Warm p50 | Warm p95 | Samples per mode |
-| -------- | -------- | -------- | -------- | -------- | ---------------- |
-| Chromium | 91 ms    | 104 ms   | 30 ms    | 37 ms    | 20               |
-| Firefox  | 108 ms   | 138 ms   | 14 ms    | 47 ms    | 20               |
-| WebKit   | 124 ms   | 162 ms   | 36 ms    | 57 ms    | 20               |
+| Browser  | Cold p50      | Cold p95      | Warm p50    | Warm p95    |
+| -------- | ------------- | ------------- | ----------- | ----------- |
+| Chromium | 93 ms         | 94 to 96 ms   | 30 to 31 ms | 47 to 48 ms |
+| Firefox  | 77 to 85 ms   | 105 to 144 ms | 13 to 14 ms | 32 to 41 ms |
+| WebKit   | 109 to 112 ms | 128 to 135 ms | 31 to 38 ms | 43 to 49 ms |
 
-An earlier run of the same suite gave cold p50 of 77 to 125 ms, cold p95 of 90 to 156 ms, warm p50 of 21 to 31 ms and warm p95 of 43 to 65 ms across the three browsers, so read these as a range and not as exact values.
+Earlier runs of the same test on other days reached a Firefox cold p95 of 210 ms and a Chromium warm p95 of 60 ms, so treat the p95 as a range of about 90 to 215 ms across browsers and not as an exact value. The budgets the test asserts (warm p95 under 500 ms, cold p95 under 4000 ms) hold with a wide margin.
 
 Local loopback has no network delay and a warm GOP cache, so these are the floor: the cold number is a connection plus the cached GOP, and a real network adds its round trips.
 
