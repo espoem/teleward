@@ -58,6 +58,12 @@ The `e2e` job in `.github/workflows/ci.yml` runs the same steps on Docker (`PODM
 - The sign-in button does nothing: the browser console shows the cause. A CORS error on the token endpoint means the web origin is not `http://localhost:5173`.
 - A token is rejected with 401 after `podman compose down -v`: the pool has a new id. Bootstrap again and restart the api.
 
+## One run at a time, and the detached trigger
+
+`pnpm identity:bootstrap` takes the lock file `.env.local.lock` (a complete file with its pid, put in place atomically, so a second run never finds it empty). A second run while the first lives stops with "Another run is in progress". A lock whose process is gone, one older than 30 minutes (the pid may belong to another program by now), and one without a readable pid for more than 10 seconds are taken over. Delete the file by hand only if none of these applies and you are sure no run is going.
+
+While the users are seeded the pre-token trigger is detached, because the trigger replaces the token scope and drops the `aws.cognito.signin.user.admin` scope that TOTP enrollment needs. It is attached again in a `finally` and on SIGINT and SIGTERM. Residual risk: a SIGKILL or a power loss inside that window (a few seconds) leaves the pool without the trigger, and the pool then issues the scopes an authorize request asks for. It cannot be caught, so the next run looks first: before it touches anything else it describes the pool, and when the trigger is missing it says so and attaches it. After a killed bootstrap, run it again before you sign in to anything.
+
 ## Patient link and Appointment scopes
 
 The api decides which Patient a login acts as from its own table `identity_patient_links` (the token's `sub` to a Patient), never from a token claim or a Cognito user attribute: anything stored in the pool could be changed by the user, a `sub` cannot. The access token carries no Patient, and a `patient` claim in a token is ignored. The bootstrap writes the seeded patient's `sub` as `E2E_PATIENT_SUB` into `.env.local`, and `pnpm scheduling:seed` links it to the demo Patient in the database. A patient with no link can sign in and gets no Appointments (403). The scopes added are `patient/Appointment.*` and `user/Appointment.*`. Run `pnpm identity:bootstrap` again to update an existing pool; it is idempotent. Only one run may be active: a second one stops at once (lock file `.env.local.lock`). Ctrl-C and SIGTERM put the pre-token trigger back before the script exits; after a SIGKILL, run the bootstrap again to attach it.

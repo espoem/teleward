@@ -1,8 +1,9 @@
 import type { UpdateUserPoolCommandInput, UserPoolType } from '@aws-sdk/client-cognito-identity-provider';
 
 // Real Cognito resets every setting an UpdateUserPool call leaves out (the password policy, the verified-attribute
-// list, the e-mail configuration, ...). So an update restates the pool as DescribeUserPool returned it and changes
-// only the pre-token-generation trigger.
+// list, the e-mail configuration, the key, issuer and ACR configurations, ...). So an update restates every field that
+// DescribeUserPool returns and UpdateUserPool accepts, and changes only the pre-token-generation trigger. The unit test
+// checks the list against the SDK's own types, so a field a later SDK adds fails the typecheck until it is restated here.
 const RESTATED = [
 	'Policies',
 	'DeletionProtection',
@@ -22,7 +23,15 @@ const RESTATED = [
 	'UserPoolAddOns',
 	'AccountRecoverySetting',
 	'UserPoolTier',
+	'DcrConfiguration',
+	'KeyConfiguration',
+	'IssuerConfiguration',
+	'AcrConfiguration',
 ] as const satisfies readonly (keyof UserPoolType & keyof UpdateUserPoolCommandInput)[];
+
+/** Whether the pool runs the pre-token-generation trigger `preTokenArn`: a pool without it issues unfiltered scopes. */
+export const hasPreTokenTrigger = (current: UserPoolType, preTokenArn: string): boolean =>
+	current.LambdaConfig?.PreTokenGeneration === preTokenArn;
 
 /**
  * The full UpdateUserPool input for `current` with the pre-token trigger set to `preTokenArn`, or removed when it is

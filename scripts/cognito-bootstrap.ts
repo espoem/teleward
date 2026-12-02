@@ -13,7 +13,7 @@ import * as z from 'zod/mini';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
 import { writePrivateFile } from './private-file.ts';
 import { acquireLock } from './run-lock.ts';
-import { poolUpdateInput } from './user-pool-update.ts';
+import { hasPreTokenTrigger, poolUpdateInput } from './user-pool-update.ts';
 import {
 	DEFAULT_RESOURCE_SERVER as RESOURCE_SERVER,
 	ROLES,
@@ -161,6 +161,19 @@ async function attachPreTokenTrigger(poolId: string, preTokenArn: string): Promi
 		`FATAL: pool ${poolId} has no pre-token-generation trigger and would issue unfiltered scopes. Rerun the bootstrap.`,
 	);
 	process.exit(1);
+}
+
+/**
+ * First step of every run on an existing pool: a run that was killed while the trigger was detached (SIGKILL cannot
+ * be caught) leaves a pool that issues unfiltered scopes. Find that and attach the trigger before anything else.
+ */
+async function repairMissingTrigger(poolId: string, preTokenArn: string): Promise<void> {
+	const { UserPool } = await idp.send(new cognito.DescribeUserPoolCommand({ UserPoolId: poolId }));
+	if (hasPreTokenTrigger(required(UserPool, 'user pool'), preTokenArn)) return;
+	console.warn(
+		`Pool ${poolId} has no pre-token-generation trigger (an earlier run stopped while it was detached, or the pool is new). Attaching it first.`,
+	);
+	await attachPreTokenTrigger(poolId, preTokenArn);
 }
 
 /**
@@ -385,6 +398,7 @@ for (const [signal, code] of [
 const previous = previousTotpSecrets();
 const poolId = await ensurePool();
 const preTokenArn = await ensurePreTokenLambda(poolId);
+await repairMissingTrigger(poolId, preTokenArn);
 await configurePool(poolId);
 const clientId = await ensureSpaClient(poolId);
 const testClientId = await ensureTestClient(poolId);

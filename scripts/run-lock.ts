@@ -1,6 +1,13 @@
 // A lock file for a script that must not run twice at once. Hand-written: the npm lock libraries
-// (proper-lockfile, lockfile) have had no release since 2022, and this needs only exclusive create plus a stale check.
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
+// (proper-lockfile, lockfile) have had no release since 2022, and this needs only an atomic create plus a stale check.
+import { linkSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+/** A lock older than this is stale even when its pid is alive: a recycled pid must not hold the lock forever. */
+export const MAX_LOCK_AGE_MS = 30 * 60_000;
+/** A lock file with no readable pid is taken as held for this long, so a file still being written is never taken. */
+export const UNREADABLE_GRACE_MS = 10_000;
 
 const isAlive = (pid: number): boolean => {
 	try {
@@ -21,32 +28,57 @@ const holderOf = (path: URL | string): number | undefined => {
 	}
 };
 
-/** Creates the lock file exclusively; undefined when it exists. */
-function tryCreate(path: URL | string): (() => void) | undefined {
-	let fd: number;
+const ageOf = (path: URL | string): number => {
 	try {
-		fd = openSync(path, 'wx', 0o600);
+		return Date.now() - statSync(path).mtimeMs;
+	} catch {
+		// Gone since we looked: the next create decides.
+		return Number.POSITIVE_INFINITY;
+	}
+};
+
+/**
+ * Creates the lock atomically; undefined when it exists. The pid goes into a temp file first and `link` puts that
+ * complete file in place (it fails with EEXIST, like an exclusive create), so no other run ever finds the lock empty.
+ */
+function tryCreate(path: URL | string): (() => void) | undefined {
+	const temp = `${path instanceof URL ? fileURLToPath(path) : path}.${process.pid}.${randomUUID()}`;
+	writeFileSync(temp, String(process.pid), { mode: 0o600, flag: 'wx' });
+	try {
+		linkSync(temp, path);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'EEXIST') return undefined;
 		throw error;
+	} finally {
+		rmSync(temp, { force: true });
 	}
-	writeSync(fd, String(process.pid));
-	closeSync(fd);
 	return () => {
 		if (holderOf(path) === process.pid) rmSync(path, { force: true });
 	};
 }
 
+/** Whether the lock a run found is stale: its holder is gone, or it is older than the longest run (a recycled pid). */
+function isStale(path: URL | string): boolean {
+	const holder = holderOf(path);
+	const age = ageOf(path);
+	if (age > MAX_LOCK_AGE_MS) return true;
+	if (holder === undefined) return age > UNREADABLE_GRACE_MS;
+	return !isAlive(holder);
+}
+
 /**
- * Takes the lock by exclusive create and returns its release. Throws while another live process holds it. A lock left
- * by a process that no longer exists (a crash, a SIGKILL) is taken over.
+ * Takes the lock and returns its release. Throws while another live process holds it. A lock left by a process that
+ * no longer exists (a crash, a SIGKILL), one older than `MAX_LOCK_AGE_MS` (the pid may belong to another program by
+ * now) and one with no readable pid for longer than `UNREADABLE_GRACE_MS` are taken over.
  */
 export function acquireLock(path: URL | string): () => void {
 	const first = tryCreate(path);
 	if (first) return first;
-	const holder = holderOf(path);
-	if (holder !== undefined && isAlive(holder)) {
-		throw new Error(`Another run is in progress (pid ${holder}, lock ${String(path)}). Wait for it to finish.`);
+	if (!isStale(path)) {
+		const holder = holderOf(path);
+		throw new Error(
+			`Another run is in progress (${holder === undefined ? 'pid unknown' : `pid ${holder}`}, lock ${String(path)}). Wait for it to finish.`,
+		);
 	}
 	rmSync(path, { force: true });
 	const second = tryCreate(path);
