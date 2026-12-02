@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { accessToken, heartbeatSeen, smokeEnv } from './k8s-smoke.ts';
+import { accessToken, directoryPath, heartbeatSeen, smokeEnv, tlsServerName } from './k8s-smoke.ts';
 
 describe('SSE heartbeat recognition', () => {
 	it.each([
@@ -48,13 +48,44 @@ describe('the smoke Gateway guard', () => {
 		);
 	});
 
-	it('lets a deliberate remote endpoint through with SMOKE_ALLOW_REMOTE_GATEWAY=1', () => {
+	it('lets a deliberate remote HTTPS endpoint through with SMOKE_ALLOW_REMOTE_GATEWAY=1', () => {
 		const env = smokeEnv({
 			...base,
-			GATEWAY_URL: 'http://teleward.example.org',
+			GATEWAY_URL: 'https://teleward.example.org',
 			SMOKE_ALLOW_REMOTE_GATEWAY: '1',
 		});
-		expect(env.GATEWAY_URL).toBe('http://teleward.example.org');
+		expect(env.GATEWAY_URL).toBe('https://teleward.example.org');
+	});
+
+	it.each([
+		['a remote HTTPS host', 'https://teleward.example.org'],
+		['an HTTPS userinfo bypass', 'https://127.0.0.1:8443@evil.example'],
+		['an HTTPS look-alike host', 'https://127.0.0.1.evil.example:8443'],
+		['HTTPS with a path', 'https://127.0.0.1:8443/evil'],
+		['HTTPS on another loopback address', 'https://127.0.0.2:8443'],
+		['HTTPS with a trailing newline', 'https://127.0.0.1:8443\n'],
+	])('refuses %s without the opt-in', (_name, gatewayUrl) => {
+		expect(() => smokeEnv({ ...base, GATEWAY_URL: gatewayUrl })).toThrow(
+			/loopback Gateway|must not contain whitespace/,
+		);
+	});
+
+	it('accepts an HTTPS port-forward on loopback, which the EKS runbook uses', () => {
+		expect(smokeEnv({ ...base, GATEWAY_URL: 'https://127.0.0.1:8443' }).GATEWAY_URL).toBe('https://127.0.0.1:8443');
+		expect(smokeEnv({ ...base, GATEWAY_URL: 'https://localhost:8443' }).GATEWAY_URL).toBe('https://localhost:8443');
+	});
+
+	it.each([
+		['the remote opt-in', { SMOKE_ALLOW_REMOTE_GATEWAY: '1' }],
+		['a Cognito bearer token', { SMOKE_ALLOW_REMOTE_GATEWAY: '1', SMOKE_BEARER_TOKEN: 'aaa.bbb.ccc' }],
+	])('never sends a bearer token over http:// to a remote host, even with %s', (_name, extra) => {
+		expect(() => smokeEnv({ ...base, ...extra, GATEWAY_URL: 'http://teleward.example.org' })).toThrow(/cleartext/);
+		expect(() => smokeEnv({ ...base, ...extra, GATEWAY_URL: 'http://10.0.0.5:8080' })).toThrow(/cleartext/);
+	});
+
+	it('takes the TLS server name from HOST_HEADER, so SNI and the certificate check match the route', () => {
+		expect(tlsServerName(smokeEnv({ ...base, GATEWAY_URL: 'https://127.0.0.1:8443' }))).toBe('teleward.local');
+		expect(tlsServerName(smokeEnv({ ...base, GATEWAY_URL: 'http://127.0.0.1:8080' }))).toBeUndefined();
 	});
 });
 
@@ -90,3 +121,9 @@ function generateTestKey() {
 	// A fresh key per test: no key material is committed, and the fixture uses its own generated pair.
 	return generateKeyPairSync('rsa', { modulusLength: 2048 });
 }
+
+describe('the web to api directory check', () => {
+	it('requests the server-rendered Directory page, which makes the web pod call the api', () => {
+		expect(directoryPath).toBe('/en/directory');
+	});
+});

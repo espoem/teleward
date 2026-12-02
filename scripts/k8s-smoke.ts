@@ -1,14 +1,14 @@
 // The seam test CI runs against the chart through the Envoy Gateway. `init` creates a throwaway
 // RSA key pair and a public JWKS for the local-only issuer fixture; `check` signs one short-lived
-// access token and asserts the four public seams (page, health, SSE heartbeat, WS upgrade refusal).
+// access token and asserts the public seams (page, health, the web to api Directory fetch, SSE heartbeat, WS upgrade refusal).
 // No credential is committed and no application auth code is changed.
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WS from 'ws';
 import * as z from 'zod/mini';
-import { isLoopbackEndpoint } from './endpoint-guard.ts';
 
 const root = new URL('../', import.meta.url);
 const smokeDir = new URL('.smoke/', root);
@@ -19,6 +19,12 @@ const ISSUER = 'http://issuer:8080/teleward-smoke';
 const CLIENT_ID = 'teleward-smoke';
 const STATION = 'icu-1';
 
+/** The Directory page is server-rendered: its loader makes the web pod call the api in-cluster. */
+export const directoryPath = '/en/directory';
+
+// Only these exact loopback forms count as a local port-forward. No userinfo, path, query or look-alike host.
+const LOOPBACK_GATEWAY = /^https?:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/;
+
 // A compact JWS: three base64url segments. The token comes from Cognito on EKS or from `init` locally.
 const JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
@@ -27,7 +33,7 @@ const SmokeEnv = z.object({
 	GATEWAY_URL: z.prefault(
 		z.pipe(
 			z.string().check(z.refine((value: string) => !/\s/.test(value), 'must not contain whitespace')),
-			z.url({ protocol: /^http$/ }),
+			z.url({ protocol: /^https?$/ }),
 		),
 		'http://127.0.0.1:8080',
 	),
@@ -41,12 +47,25 @@ const SmokeEnv = z.object({
 
 export function smokeEnv(source: NodeJS.ProcessEnv = process.env): z.output<typeof SmokeEnv> {
 	const env = z.parse(SmokeEnv, source);
-	if (env.SMOKE_ALLOW_REMOTE_GATEWAY !== '1' && !isLoopbackEndpoint(env.GATEWAY_URL)) {
+	const loopback = LOOPBACK_GATEWAY.test(env.GATEWAY_URL);
+	if (env.SMOKE_ALLOW_REMOTE_GATEWAY !== '1' && !loopback) {
 		throw new Error(
-			`GATEWAY_URL must point at a loopback Gateway (http://127.0.0.1:8080); set SMOKE_ALLOW_REMOTE_GATEWAY=1 only for a deliberate remote endpoint.`,
+			`GATEWAY_URL must point at a loopback Gateway (http://127.0.0.1:8080 or https://127.0.0.1:8443); set SMOKE_ALLOW_REMOTE_GATEWAY=1 only for a deliberate remote https:// endpoint.`,
+		);
+	}
+	// Every check sends an Authorization bearer (the locally signed token or a real Cognito one), so a
+	// cleartext hop beyond the loopback port-forward would expose it. The opt-in never waives this.
+	if (!loopback && new URL(env.GATEWAY_URL).protocol !== 'https:') {
+		throw new Error(
+			'GATEWAY_URL must use https:// for a non-loopback Gateway: the bearer token never crosses cleartext http.',
 		);
 	}
 	return env;
+}
+
+/** The TLS server name is the route hostname, so SNI selects the listener and the certificate is checked against it. */
+export function tlsServerName(env: z.output<typeof SmokeEnv>): string | undefined {
+	return new URL(env.GATEWAY_URL).protocol === 'https:' ? env.HOST_HEADER : undefined;
 }
 
 /** A heartbeat is a bare SSE comment line; data lines and CRLF are not heartbeats. */
@@ -105,9 +124,11 @@ function request(
 	headers: Record<string, string> = {},
 ): Promise<IncomingMessage> {
 	return new Promise((resolve, reject) => {
-		const req = httpRequest(
-			new URL(path, env.GATEWAY_URL),
-			{ method: 'GET', headers: { host: env.HOST_HEADER, ...headers } },
+		const url = new URL(path, env.GATEWAY_URL);
+		const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+		const req = send(
+			url,
+			{ method: 'GET', headers: { host: env.HOST_HEADER, ...headers }, servername: tlsServerName(env) },
 			resolve,
 		);
 		req.setTimeout(env.SMOKE_TIMEOUT_MS, () => req.destroy(new Error('request timed out')));
@@ -129,6 +150,18 @@ async function checkPage(env: z.output<typeof SmokeEnv>): Promise<void> {
 		throw new Error(`web page: expected 200 html, got ${response.statusCode}: ${body.slice(0, 200)}`);
 	}
 	console.log('ok: web page loads through the Gateway');
+}
+
+async function checkDirectory(env: z.output<typeof SmokeEnv>): Promise<void> {
+	// The web pod's loader fetches the api in-cluster; a NetworkPolicy that blocks it answers 503.
+	const response = await request(env, directoryPath);
+	const body = await readBody(response);
+	if (response.statusCode !== 200) {
+		throw new Error(
+			`directory: expected 200 from the web to api fetch, got ${response.statusCode}: ${body.slice(0, 200)}`,
+		);
+	}
+	console.log('ok: the web pod reaches the api (/en/directory returns 200 through the Gateway)');
 }
 
 async function checkHealth(env: z.output<typeof SmokeEnv>): Promise<void> {
@@ -169,9 +202,12 @@ async function checkSse(env: z.output<typeof SmokeEnv>, token: string): Promise<
 async function checkWebSocket(env: z.output<typeof SmokeEnv>): Promise<void> {
 	// The default 360p Rendition has no segment in the path (packages/media-protocol/src/protocol.ts).
 	const url = new URL('/streams/bed-1', env.GATEWAY_URL);
-	url.protocol = 'ws:';
+	url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
 	await new Promise<void>((resolve, reject) => {
-		const socket = new WS(url, 'teleward.media.v1', { headers: { Host: env.HOST_HEADER } });
+		const socket = new WS(url, 'teleward.media.v1', {
+			headers: { Host: env.HOST_HEADER },
+			servername: tlsServerName(env),
+		});
 		const timer = setTimeout(() => {
 			socket.terminate();
 			reject(new Error('WS: upgrade attempt timed out'));
@@ -198,6 +234,7 @@ async function check(env: z.output<typeof SmokeEnv>): Promise<void> {
 	const token = env.SMOKE_BEARER_TOKEN ?? accessToken(readFileSync(keyFile, 'utf8'));
 	await checkPage(env);
 	await checkHealth(env);
+	await checkDirectory(env);
 	await checkSse(env, token);
 	await checkWebSocket(env);
 }
