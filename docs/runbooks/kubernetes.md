@@ -106,9 +106,10 @@ not reachable from the kind node, so it cannot run its Lambda containers. It is 
 throwaway profile and has no Kubernetes probes for that reason; no application pod is privileged.
 The smoke test uses its own JWKS issuer instead of Cognito, so it is deterministic on both engines.
 
-kind's default CNI (kindnet) does not enforce NetworkPolicy. The chart still renders the default-deny
-ingress policy and its explicit allows so the EKS path is validated, but only a CNI that enforces
-policies (EKS VPC CNI) proves the isolation. CI does not install another CNI for this.
+kind 0.33.0's kindnet does enforce NetworkPolicy: in this runbook's smoke the api could not reach the
+smoke issuer until the `allow-apps-to-smoke-issuer` policy existed. The chart's default-deny ingress
+and explicit allows are therefore exercised locally as well as on EKS's VPC CNI, and CI does not
+install another CNI.
 
 ## 5. Smoke checks through the Gateway
 

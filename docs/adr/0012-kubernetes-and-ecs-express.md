@@ -61,11 +61,12 @@ public NLB in clear text.
 
 **Network isolation.** `networkPolicy.enabled` defaults on. A default-deny ingress policy in the
 release namespace is followed by explicit allows: the Envoy proxy to web, api and media-gateway,
-stream-sim to media-gateway, and, in the local profile, api and the migration Job to PostgreSQL and
-api to floci. Egress, including DNS to kube-system, is deliberately not restricted because the EKS
-services need Cognito, ECR and RDS endpoints. kind's default CNI (kindnet) does not enforce
-NetworkPolicy; EKS's VPC CNI does, so the runbook states the difference rather than installing
-another CNI in CI.
+stream-sim to media-gateway, the api and media-gateway to the smoke issuer, and, in the local
+profile, api and the migration Job to PostgreSQL and api to floci. Egress, including DNS to
+kube-system, is deliberately not restricted because the EKS services need Cognito, ECR and RDS
+endpoints. kind 0.33.0's kindnet enforces NetworkPolicy: in the local smoke the api could not reach
+the smoke issuer until its explicit allow was added. EKS's VPC CNI enforces the same policies, so the
+runbook does not install another CNI.
 
 **Local dependencies and Helm hooks.** PostgreSQL, floci and the dev Secrets are `pre-install` hooks
 at weight −10 so they exist before the `pre-install` migration Job at weight −5. Helm creates normal
@@ -93,8 +94,8 @@ handler without weakening authorization or embedding a token in the repository.
   both at 8.5.3.
 - The EKS path is documented, not executed. Costs in the runbook are estimates; the owner checks the
   Pricing API before any manual deploy.
-- NetworkPolicy is not enforced by kindnet, so the local smoke run proves the chart renders the
-  policies but not that they isolate traffic. EKS is the first environment where the policies take
-  effect; the runbook's EKS section says so.
+- kind 0.33.0's kindnet enforces NetworkPolicy, so the local smoke proves both the default-deny and
+  the explicit allows (the smoke issuer was unreachable until its allow was added). EKS's VPC CNI
+  applies the same policies; no second CNI is installed in CI.
 - The smoke issuer and dev Secrets exist only when `smoke.enabled` or `local.enabled` is true; the
   EKS profile renders neither.

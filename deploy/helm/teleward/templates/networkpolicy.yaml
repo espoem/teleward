@@ -1,7 +1,7 @@
 {{- if .Values.networkPolicy.enabled }}
 # Default-deny ingress for every pod in the release namespace. Egress is intentionally not restricted:
 # the EKS services need DNS (kube-system), Cognito, ECR and RDS endpoints, and this chart does not own
-# that list. kind's default CNI (kindnet) does not enforce NetworkPolicy; EKS VPC CNI does.
+# that list. kind 0.33.0's kindnet enforces NetworkPolicy, as does the EKS VPC CNI.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
