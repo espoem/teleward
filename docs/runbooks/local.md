@@ -105,7 +105,18 @@ podman compose down -v
 
 With the stack up, `pnpm identity:bootstrap` creates the local Cognito pool, groups, app client and seeded users and writes `.env.local`. `docs/runbooks/identity.md` covers the seeded users, running the web app and api, and the e2e suite.
 
-## 6. floci probe
+## 6. Kubernetes on kind
+
+The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
+# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
+```
+
+It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
+
+## 7. floci probe
 
 floci emulates the AWS services the stack uses. The probe starts nothing by itself; run floci first:
 
