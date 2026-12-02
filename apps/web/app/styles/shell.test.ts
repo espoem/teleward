@@ -13,6 +13,8 @@ const stylesheets = readdirSync(dir).filter((name) => name.endsWith('.css') && n
 interface Allowed {
 	declaration: string;
 	reason: string;
+	/** The only stylesheets the entry covers. Without it the declaration is allowed in every stylesheet. */
+	files?: string[];
 }
 
 const ALLOWLIST: Allowed[] = [
@@ -43,7 +45,11 @@ const ALLOWLIST: Allowed[] = [
 		reason: 'offline hatch geometry (angle and stop shares)',
 	},
 	{ declaration: 'aspect-ratio: 16 / 9', reason: 'the 360p Rendition is 640x360, so the video well is 16:9' },
-	{ declaration: 'width: 100%', reason: 'the unavailable menu button fills its list item like the links' },
+	{
+		declaration: 'width: 100%',
+		reason: 'the unavailable menu button fills its list item like the links; a tile fills its cell',
+		files: ['shell.css', 'tile.css'],
+	},
 ];
 
 const COLOUR_FUNCTION = /\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/i;
@@ -54,11 +60,14 @@ const NAMED = new Set(Object.keys(colorsNamed));
 const normalise = (text: string) => text.replaceAll(/\s+/g, ' ').trim();
 
 /** Findings in one stylesheet's source: each is a declaration that holds a literal and is not allowlisted. */
-export function literals(source: string, used = new Set<string>()): string[] {
+export function literals(source: string, used = new Set<string>(), file?: string): string[] {
 	const found: string[] = [];
 	parseCss(source).walkDecls((decl) => {
 		const declaration = normalise(`${decl.prop}: ${decl.value}`);
-		const allowed = ALLOWLIST.find((entry) => entry.declaration === declaration);
+		const allowed = ALLOWLIST.find(
+			(entry) =>
+				entry.declaration === declaration && (!entry.files || (file !== undefined && entry.files.includes(file))),
+		);
 		if (allowed) {
 			used.add(allowed.declaration);
 			return;
@@ -86,7 +95,7 @@ describe('shell stylesheets use tokens only', () => {
 	const used = new Set<string>();
 
 	it.each(stylesheets)('%s has no literal outside the allowlist', (file) => {
-		expect(literals(readFileSync(join(dir, file), 'utf8'), used)).toEqual([]);
+		expect(literals(readFileSync(join(dir, file), 'utf8'), used, file)).toEqual([]);
 	});
 
 	it('has no stale allowlist entry', () => {
@@ -119,6 +128,14 @@ describe('shell stylesheets use tokens only', () => {
 		expect(hovers.every((selector) => selector.split(',').every((part) => part.trim().startsWith('a.nav-item')))).toBe(
 			true,
 		);
+	});
+});
+
+describe('a file-scoped allowlist entry', () => {
+	it('does not cover the same declaration in another stylesheet', () => {
+		expect(literals('a { width: 100% }', new Set(), 'shell.css')).toEqual([]);
+		expect(literals('a { width: 100% }', new Set(), 'scheduling.css')).toEqual(['width: 100%']);
+		expect(literals('a { width: 100% }')).toEqual(['width: 100%']);
 	});
 });
 

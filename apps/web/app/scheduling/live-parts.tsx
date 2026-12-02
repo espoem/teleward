@@ -11,10 +11,10 @@ const NOTE = {
 		offline: 'waitingFeedOffline',
 	},
 	queue: {
-		connecting: 'alertsFeedConnecting',
-		live: 'alertsFeedLive',
-		reconnecting: 'alertsFeedReconnecting',
-		offline: 'alertsFeedOffline',
+		connecting: 'queueFeedConnecting',
+		live: 'queueFeedLive',
+		reconnecting: 'queueFeedReconnecting',
+		offline: 'queueFeedOffline',
 	},
 } as const satisfies Record<string, Record<Connection, keyof Messages>>;
 

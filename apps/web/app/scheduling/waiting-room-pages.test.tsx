@@ -147,4 +147,19 @@ describe('the Schedule page of a clinician', () => {
 		});
 		expect(screen.getByText('Nobody is waiting.')).toBeTruthy();
 	});
+	it.each([
+		['en' as const, 'live', 'The queue updates here at once.'],
+		['en' as const, 'reconnecting', 'the queue is reloaded as it stands now'],
+		['cs' as const, 'live', 'Fronta se tady mění okamžitě.'],
+		['cs' as const, 'reconnecting', 'fronta se načte znovu'],
+	])('words the queue feed for the queue, never as Alerts (%s, %s)', (locale, connection, expected) => {
+		const { app } = renderAt('/signed-in/schedule', '/signed-in/schedule', <SchedulePage />, locale);
+		act(() => {
+			app.store.dispatch(stationWatchRequested({ stationId: 'icu-1' }));
+			app.store.dispatch(stationConnectionChanged(connection as 'live' | 'reconnecting'));
+		});
+		const line = document.querySelector('.alert-feed')?.textContent ?? '';
+		expect(line).toContain(expected);
+		expect(line).not.toMatch(/Alert|upozorn/i);
+	});
 });

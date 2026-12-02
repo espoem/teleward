@@ -129,7 +129,7 @@
 
 .queue-table {
 	border-collapse: collapse;
-	width: 100%;
+	width: var(--size-fill);
 }
 
 .queue-table :is(th, td) {

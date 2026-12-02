@@ -113,6 +113,7 @@
 	--size-rail: 13rem;
 	--size-column: 14rem; /* narrowest legend and tile column */
 	--measure: 70ch;
+	--size-fill: 100%; /* a box that fills its container */
 	--shadow-raised: 0 2px 6px rgb(18 32 43 / 0.12);
 
 	/* Type */

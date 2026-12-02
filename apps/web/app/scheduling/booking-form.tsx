@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
 import {
 	bookAppointmentRequest,
 	FIELD_ERROR_CODES,
 	type BookAppointmentRequest,
+	type FieldError,
 	type FieldErrorCode,
 } from '@teleward/scheduling-protocol';
 import { useLocale, type Messages } from '~/i18n';
@@ -39,6 +40,9 @@ const FAILURE_TEXT = {
 	rejected: 'bookFailedRejected',
 	unavailable: 'bookFailedUnavailable',
 } as const satisfies Record<BookingFailure, keyof Messages>;
+
+const FORM_FIELDS: readonly string[] = ['stationId', 'start', 'reason'];
+const NO_FIELD_ERRORS: readonly FieldError[] = [];
 
 const isCode = (message: string | undefined): message is FieldErrorCode =>
 	(FIELD_ERROR_CODES as readonly string[]).includes(message ?? '');
@@ -104,6 +108,8 @@ export function BookingForm() {
 		register,
 		handleSubmit,
 		reset,
+		setError,
+		setFocus,
 		formState: { errors },
 	} = useForm<FormValues, unknown, BookAppointmentRequest>({
 		resolver,
@@ -111,6 +117,24 @@ export function BookingForm() {
 		defaultValues: { stationId: DEMO_STATION_ID, start: '', reason: '' },
 	});
 	const submitting = booking.phase === 'submitting';
+	const serverErrors = booking.phase === 'failed' ? booking.fieldErrors : NO_FIELD_ERRORS;
+	const refusedFields = serverErrors.some((error) => FORM_FIELDS.includes(error.field));
+
+	// What the api refused (RFC 9457 `errors`) goes onto the matching fields, the same way a schema error does: the
+	// code in the form state (worded by `FieldError`), the code in the native validity (so the browser's invalid
+	// state and `aria-invalid` follow), and the first field focused. The next change of a field runs the schema again.
+	useEffect(() => {
+		const known = serverErrors.filter((error) => FORM_FIELDS.includes(error.field));
+		if (known.length > 0) setAttempted(true);
+		for (const { field, code } of known) {
+			setError(field as keyof FormValues, { type: 'server', message: code });
+			const element = formRef.current?.elements.namedItem(field);
+			if (element instanceof HTMLElement && 'setCustomValidity' in element) {
+				(element as HTMLInputElement).setCustomValidity(code);
+			}
+		}
+		if (known[0]) setFocus(known[0].field as keyof FormValues);
+	}, [serverErrors, setError, setFocus]);
 	const codeOf = (field: keyof FormValues) => errors[field]?.message;
 
 	// The page's one polite live region says an error that appeared when the user left a field.
@@ -169,13 +193,14 @@ export function BookingForm() {
 			>
 				<div className="form-field">
 					<label htmlFor={`${ids}-station`}>{t.bookStation}</label>
-					<select id={`${ids}-station`} {...register('stationId')}>
+					<select id={`${ids}-station`} data-error={`${ids}-station-error`} {...register('stationId')}>
 						{STATIONS.map((station) => (
 							<option key={station} value={station}>
 								{t.bookStationIcu1}
 							</option>
 						))}
 					</select>
+					<FieldError id={`${ids}-station-error`} code={codeOf('stationId')} />
 				</div>
 				<div className="form-field">
 					<label htmlFor={`${ids}-start`}>{t.bookStart}</label>
@@ -210,7 +235,8 @@ export function BookingForm() {
 				</div>
 				{booking.phase === 'failed' && booking.failure ? (
 					<p role="alert" className="form-failure">
-						<span className="field-error-label">{t.errorPrefix}:</span> {t[FAILURE_TEXT[booking.failure]]}
+						<span className="field-error-label">{t.errorPrefix}:</span>{' '}
+						{refusedFields ? t.bookFormErrors : t[FAILURE_TEXT[booking.failure]]}
 					</p>
 				) : null}
 				<p role="status" className="sr-only">
