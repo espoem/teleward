@@ -1,4 +1,4 @@
-import { handler, type PreTokenGenerationEvent } from './pre-token-generation.ts';
+import { handler, PATIENT_ATTRIBUTE, type PreTokenGenerationEvent } from './pre-token-generation.ts';
 
 const ALL = [
 	'openid',
@@ -108,5 +108,69 @@ describe('pre-token-generation handler (real Cognito V2 event)', () => {
 			'teleward/launch',
 			'teleward/fhirUser',
 		]);
+	});
+});
+
+const WITH_APPOINTMENTS = [...ALL, 'teleward/patient/Appointment.*', 'teleward/user/Appointment.*'];
+const PATIENT_ID = '0192e5a0-7a00-7000-8000-000000000001';
+
+describe('Appointment scopes', () => {
+	it('grants a patient patient/Appointment.* and a clinician user/Appointment.*, never the other', async () => {
+		const patient = await scopeOf(event(['patient'], WITH_APPOINTMENTS));
+		expect(patient).toContain('patient/Appointment.*');
+		expect(patient).not.toContain('user/Appointment.*');
+		for (const role of ['doctor', 'nurse']) {
+			const clinician = await scopeOf(event([role], WITH_APPOINTMENTS));
+			expect(clinician).toContain('user/Appointment.*');
+			expect(clinician).not.toContain('patient/Appointment.*');
+		}
+	});
+
+	it('grants no Appointment scope to a user in several role groups', async () => {
+		expect(await scopeOf(event(['doctor', 'patient'], WITH_APPOINTMENTS))).toEqual(['openid', 'email']);
+	});
+});
+
+function claimsOf(out: PreTokenGenerationEvent): Record<string, unknown> {
+	const v1 = out.response['claimsOverrideDetails'] as { claimsToAddOrOverride: Record<string, unknown> } | undefined;
+	const v2 = out.response['claimsAndScopeOverrideDetails'] as
+		| { accessTokenGeneration: { claimsToAddOrOverride?: Record<string, unknown> } }
+		| undefined;
+	return v1?.claimsToAddOrOverride ?? v2?.accessTokenGeneration.claimsToAddOrOverride ?? {};
+}
+
+const withAttribute = (groups: string[], value: string | undefined, version = '1'): PreTokenGenerationEvent => {
+	const base = event(groups, ALL, version);
+	return {
+		...base,
+		request: { ...base.request, userAttributes: value === undefined ? {} : { [PATIENT_ATTRIBUTE]: value } },
+	};
+};
+
+describe('the patient launch-context claim', () => {
+	it('adds `patient` for a patient login with the attribute, in the V1 and the V2 event', async () => {
+		expect(claimsOf(await handler(withAttribute(['patient'], PATIENT_ID)))['patient']).toBe(PATIENT_ID);
+		expect(claimsOf(await handler(withAttribute(['patient'], PATIENT_ID, '2')))).toEqual({ patient: PATIENT_ID });
+	});
+
+	it('adds nothing for a clinician, a user without a role, several roles or no attribute', async () => {
+		for (const groups of [['doctor'], ['nurse'], [], ['doctor', 'patient']]) {
+			expect(claimsOf(await handler(withAttribute(groups, PATIENT_ID)))['patient']).toBeUndefined();
+			expect(claimsOf(await handler(withAttribute(groups, PATIENT_ID, '2')))['patient']).toBeUndefined();
+		}
+		expect(claimsOf(await handler(withAttribute(['patient'], undefined)))['patient']).toBeUndefined();
+	});
+
+	it.each([
+		['upper case', PATIENT_ID.toUpperCase()],
+		['trailing newline', `${PATIENT_ID}\n`],
+		['leading space', ` ${PATIENT_ID}`],
+		['too short', PATIENT_ID.slice(0, -1)],
+		['too long', `${PATIENT_ID}0`],
+		['not hex', PATIENT_ID.replace('0192', 'zzzz')],
+		['empty', ''],
+		['control character', `${PATIENT_ID.slice(0, 8)}\u0001${PATIENT_ID.slice(9)}`],
+	])('adds no claim for an attribute that is not a lower-case UUID (%s)', async (_name, value) => {
+		expect(claimsOf(await handler(withAttribute(['patient'], value)))['patient']).toBeUndefined();
 	});
 });

@@ -11,9 +11,11 @@ import { strToU8, zipSync } from 'fflate';
 import * as otpauth from 'otpauth';
 import * as z from 'zod/mini';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
+import { PATIENT_ATTRIBUTE } from './pre-token-generation.ts';
 import { writePrivateFile } from './private-file.ts';
 import {
 	DEFAULT_RESOURCE_SERVER as RESOURCE_SERVER,
+	DEMO_PATIENT_ID,
 	ROLES,
 	SMART_SCOPES,
 	type Role,
@@ -40,6 +42,16 @@ const LAMBDA_NAME = 'teleward-pre-token';
 // claim. The local clinicians belong to the one demo Station of the dashboard; the patient belongs to none.
 const STATION_GROUP = 'station-icu-1';
 const ENV_FILE = new URL('../.env.local', import.meta.url);
+
+// The SMART `patient` launch context: a patient's login names its Patient record in this custom attribute, and the
+// pre-token trigger turns it into the `patient` claim. The attribute is created with the pool and added to a pool
+// that predates it (Cognito never removes a custom attribute).
+const PATIENT_ATTRIBUTE_SCHEMA = {
+	Name: PATIENT_ATTRIBUTE.slice('custom:'.length),
+	AttributeDataType: 'String',
+	Mutable: true,
+	StringAttributeConstraints: { MinLength: '36', MaxLength: '36' },
+} as const;
 
 const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
 
@@ -78,6 +90,7 @@ async function ensurePool(): Promise<string> {
 			UsernameAttributes: ['email'],
 			AutoVerifiedAttributes: ['email'],
 			MfaConfiguration: 'OPTIONAL',
+			Schema: [PATIENT_ATTRIBUTE_SCHEMA],
 			Policies: {
 				PasswordPolicy: {
 					MinimumLength: 8,
@@ -172,6 +185,12 @@ async function setPreTokenTrigger(poolId: string, preTokenArn: string | undefine
 }
 
 async function configurePool(poolId: string): Promise<void> {
+	// A rerun finds the attribute already there: Cognito answers InvalidParameterException.
+	await ignoring('InvalidParameterException', () =>
+		idp.send(
+			new cognito.AddCustomAttributesCommand({ UserPoolId: poolId, CustomAttributes: [PATIENT_ATTRIBUTE_SCHEMA] }),
+		),
+	);
 	// Cognito MFA is per pool, not per group: OPTIONAL plus a TOTP device and preference on each clinician.
 	await idp.send(
 		new cognito.SetUserPoolMfaConfigCommand({
@@ -286,19 +305,27 @@ async function seedUser(
 	previous: Record<string, string | undefined>,
 ): Promise<SeededUser> {
 	const email = `${role}@teleward.local`;
+	// The local patient is linked to the demo Patient record (`pnpm scheduling:seed` creates it).
+	const linkAttributes = role === 'patient' ? [{ Name: PATIENT_ATTRIBUTE, Value: DEMO_PATIENT_ID }] : [];
 	await ignoring(['UsernameExistsException', 'AliasExistsException'], () =>
 		idp.send(
 			new cognito.AdminCreateUserCommand({
 				UserPoolId: poolId,
 				Username: email,
 				MessageAction: 'SUPPRESS',
-				UserAttributes: [
-					{ Name: 'email', Value: email },
-					{ Name: 'email_verified', Value: 'true' },
-				],
+				UserAttributes: [{ Name: 'email', Value: email }, { Name: 'email_verified', Value: 'true' }, ...linkAttributes],
 			}),
 		),
 	);
+	if (linkAttributes.length > 0) {
+		await idp.send(
+			new cognito.AdminUpdateUserAttributesCommand({
+				UserPoolId: poolId,
+				Username: email,
+				UserAttributes: linkAttributes,
+			}),
+		);
+	}
 	await idp.send(
 		new cognito.AdminSetUserPasswordCommand({
 			UserPoolId: poolId,
