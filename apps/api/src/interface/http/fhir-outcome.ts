@@ -7,6 +7,7 @@ const ISSUE_CODES: Readonly<Record<number, string>> = {
 	401: 'login',
 	403: 'forbidden',
 	404: 'not-found',
+	409: 'conflict',
 	412: 'conflict',
 	415: 'not-supported',
 	428: 'conflict',

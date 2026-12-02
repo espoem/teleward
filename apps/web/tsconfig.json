@@ -21,6 +21,9 @@
 		},
 		{
 			"path": "../../packages/monitoring-protocol"
+		},
+		{
+			"path": "../../packages/scheduling-protocol"
 		}
 	]
 }

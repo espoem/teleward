@@ -11,6 +11,8 @@ import type { SendError } from './interface/http/require-scope.js';
 import { registerFhirRoutes } from './interface/http/fhir.js';
 import { registerGraphqlRoutes } from './interface/http/graphql.js';
 import type { MonitoringConfig } from './monitoring/observation-intake.js';
+import { createSchedulingModule, type SchedulingOptions } from './scheduling/module.js';
+import { registerSchedulingRoutes } from './scheduling/interface/rest-routes.js';
 import { registerSseRoutes, type SseOptions, type WardStreams } from './monitoring/sse.js';
 import { DEFAULT_THRESHOLDS } from './monitoring/thresholds.js';
 
@@ -30,6 +32,7 @@ export interface ApiServerOptions {
 	monitoring?: MonitoringConfig;
 	/** Tuning of the SSE streams (heartbeat, poll, replay window). The defaults suit production. */
 	sse?: SseOptions;
+	scheduling?: SchedulingOptions;
 }
 
 /** The Station Observations belong to until Beds map Patients to Stations. */
@@ -89,10 +92,14 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		app.use('/fhir', limiter(sendOutcome));
 		// Clinicians read with user/*.read and write with user/*.write; patients hold patient/*.read and see only
 		// their own Patient (see compartment.ts).
-		registerFhirRoutes(app, pool, accessTokens, monitoring);
+		const scheduling = createSchedulingModule(pool, options.scheduling);
+		registerFhirRoutes(app, pool, accessTokens, monitoring, scheduling);
 		registerGraphqlRoutes(app, pool, accessTokens, [limiter(sendProblem)], { development });
 		// SSE for live Observations and Alerts: rate limit first, then the Authorization header, never a URL token.
-		app.locals['wardStreams'] = registerSseRoutes(app, pool, accessTokens, [limiter(sendProblem)], options.sse);
+		const streams = registerSseRoutes(app, pool, accessTokens, [limiter(sendProblem)], options.sse);
+		app.locals['wardStreams'] = streams;
+		// The WaitingRoom streams run on the same hub: one SSE stack, one stream cap, one shutdown.
+		registerSchedulingRoutes(app, scheduling, accessTokens, [limiter(sendProblem)], streams.hub);
 	}
 
 	// OpenAPI 3.1 description of every surface (RFC 9457 errors for REST, OperationOutcome under /fhir).

@@ -18,6 +18,9 @@
 			"path": "../../packages/monitoring-protocol/tsconfig.lib.json"
 		},
 		{
+			"path": "../../packages/scheduling-protocol/tsconfig.lib.json"
+		},
+		{
 			"path": "../../packages/identity/tsconfig.lib.json"
 		},
 		{

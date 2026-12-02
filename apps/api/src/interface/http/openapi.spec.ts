@@ -21,6 +21,10 @@ describe('openApiDocument', () => {
 				'/fhir/Patient',
 				'/fhir/Encounter/{id}',
 				'/fhir/Observation',
+				'/fhir/Appointment',
+				'/appointments',
+				'/appointments/{id}/waiting-room/events',
+				'/stations/{stationId}/waiting-room/call-next',
 			]),
 		);
 	});
@@ -45,6 +49,12 @@ describe('openApiDocument', () => {
 			expect(Object.keys(operation.responses)).toEqual(expect.arrayContaining(['401', '403', '429']));
 		}
 		expect(document.paths['/fhir/Patient/{id}']!['put']!.responses['412']).toBeDefined();
+		expect(document.paths['/appointments']!['post']!.responses['409']!.content).toHaveProperty(
+			'application/problem+json',
+		);
+		expect(document.paths['/fhir/Appointment']!['post']!.responses['409']!.content).toHaveProperty(
+			'application/fhir+json',
+		);
 	});
 
 	it('describes a problem the same way the error handlers build one', () => {

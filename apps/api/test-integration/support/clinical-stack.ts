@@ -80,3 +80,7 @@ export const CLINICIAN = 'openid user/*.read user/*.write launch fhirUser';
 export const READ_ONLY_CLINICIAN = 'openid user/*.read launch fhirUser';
 export const WRITE_ONLY = 'openid user/*.write';
 export const PATIENT = 'openid patient/*.read launch fhirUser';
+
+/** Scheduling scopes as the pre-token trigger grants them: a patient books for themself, a clinician works a Station. */
+export const PATIENT_BOOKING = 'openid patient/*.read patient/Appointment.* launch fhirUser';
+export const CLINICIAN_SCHEDULING = 'openid user/*.read user/*.write user/Appointment.* launch fhirUser';

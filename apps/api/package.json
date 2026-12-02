@@ -19,6 +19,7 @@
 		"@teleward/domain": "workspace:*",
 		"@teleward/identity": "workspace:*",
 		"@teleward/monitoring-protocol": "workspace:*",
+		"@teleward/scheduling-protocol": "workspace:*",
 		"drizzle-orm": "1.0.0-rc.6",
 		"express": "5.3.0",
 		"express-rate-limit": "8.7.5",

@@ -567,6 +567,7 @@ describe('search, Bundle and paging (F7, F10)', () => {
 			'Patient',
 			'Encounter',
 			'Observation',
+			'Appointment',
 		]);
 		expect(response.body.rest[0].resource[0].versioning).toBe('versioned');
 	});

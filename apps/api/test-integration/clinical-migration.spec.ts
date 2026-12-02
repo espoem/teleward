@@ -12,8 +12,13 @@ const NEW_MIGRATION = 'clinical_integrity';
 function legacyMigrations(): string {
 	const source = getMigrationsFolder();
 	const target = mkdtempSync(join(tmpdir(), 'legacy-migrations-'));
-	for (const name of readdirSync(source).toSorted()) {
-		if (!name.endsWith(NEW_MIGRATION)) cpSync(join(source, name), join(target, name), { recursive: true });
+	// Folder names start with a timestamp, so "before" is a plain sort: later migrations are left out too.
+	const names = readdirSync(source).toSorted();
+	for (const name of names.slice(
+		0,
+		names.findIndex((candidate) => candidate.endsWith(NEW_MIGRATION)),
+	)) {
+		cpSync(join(source, name), join(target, name), { recursive: true });
 	}
 	return target;
 }
