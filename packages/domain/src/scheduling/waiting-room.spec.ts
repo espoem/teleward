@@ -1,4 +1,4 @@
-import { DEFAULT_TRIAGE_URGENCY, isTriageUrgency } from './triage.js';
+import { DEFAULT_TRIAGE_URGENCY } from './triage.js';
 import { compareWaiting, orderWaitingRoom, positionOf, type WaitingEntry } from './waiting-room.js';
 
 const entry = (appointmentId: string, urgency: number, arrivedAt: string): WaitingEntry => ({
@@ -51,18 +51,5 @@ describe('the WaitingRoom order', () => {
 describe('triage urgency', () => {
 	it('defaults to routine (3) until the AI triage assigns one', () => {
 		expect(DEFAULT_TRIAGE_URGENCY).toBe(3);
-	});
-
-	it.each([
-		[1, true],
-		[5, true],
-		[0, false],
-		[6, false],
-		[2.5, false],
-		[Number.NaN, false],
-		['3', false],
-		[null, false],
-	])('accepts only the integers 1 to 5: %s is %s', (value, valid) => {
-		expect(isTriageUrgency(value)).toBe(valid);
 	});
 });

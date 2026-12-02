@@ -272,6 +272,72 @@ describe('FHIR Appointment', () => {
 		expect(read.body.participant).toEqual(created.body.participant);
 	});
 
+	it('refuses a hostile priority and minutesDuration with a 400 and changes no stored row', async () => {
+		const patient = await newPatient();
+		const id = await bookedAppointment(patient);
+		const current = await api('GET', `/fhir/Appointment/${id}`, bearer(clinician));
+		const put = (extra: Record<string, unknown>) =>
+			api(
+				'PUT',
+				`/fhir/Appointment/${id}`,
+				{ ...bearer(clinician), 'if-match': '*', ...FHIR },
+				{ ...current.body, ...extra },
+			);
+		const stored = async () =>
+			(await stack.pool.query('SELECT triage_urgency, version FROM scheduling_appointments WHERE id = $1', [id]))
+				.rows[0];
+		const before = await stored();
+		for (const extra of [
+			{ priority: 0 },
+			{ priority: 6 },
+			{ priority: 3.5 },
+			{ priority: '2' },
+			{ priority: null },
+			{ minutesDuration: 29 },
+			{ minutesDuration: 31 },
+			{ minutesDuration: 0 },
+			{ minutesDuration: '30' },
+		]) {
+			const response = await put(extra);
+			expect([JSON.stringify(extra), response.status]).toEqual([JSON.stringify(extra), 400]);
+			expect(response.body.resourceType).toBe('OperationOutcome');
+		}
+		const slot = nextSlot();
+		for (const extra of [
+			{ priority: 0 },
+			{ priority: 6 },
+			{ priority: 3.5 },
+			{ minutesDuration: 31 },
+			{ minutesDuration: 29 },
+		]) {
+			const create = await api(
+				'POST',
+				'/fhir/Appointment',
+				{ ...patient.headers, ...FHIR },
+				{ ...fhirBody(patient.id, slot), ...extra },
+			);
+			expect([JSON.stringify(extra), create.status]).toEqual([JSON.stringify(extra), 400]);
+		}
+		expect(await stored()).toEqual(before);
+		const none = await stack.pool.query(
+			'SELECT count(*)::int AS n FROM scheduling_appointments WHERE scheduled_at = $1',
+			[slot],
+		);
+		expect(none.rows[0].n).toBe(0);
+		// The database refuses the same numbers on its own, whatever the api would let through.
+		for (const urgency of [0, 6, -1]) {
+			await expect(
+				stack.pool.query('UPDATE scheduling_appointments SET triage_urgency = $2 WHERE id = $1', [id, urgency]),
+			).rejects.toMatchObject({ code: '23514' });
+		}
+		await expect(
+			stack.pool.query('UPDATE scheduling_appointments SET triage_urgency = $2 WHERE id = $1', [id, '3.5']),
+		).rejects.toMatchObject({ code: '22P02' });
+		// Both limits that are allowed work.
+		for (const priority of [1, 5]) expect((await put({ priority })).status).toBe(200);
+		expect((await stored()).triage_urgency).toBe(5);
+	});
+
 	it('answers errors as OperationOutcome: someone else as the participant, a chosen priority, a server id, bad shape', async () => {
 		const patient = await newPatient();
 		const other = await createPatient();
@@ -379,12 +445,6 @@ describe('FHIR Appointment', () => {
 			expect(response.status).toBe(400);
 			expect(response.body.resourceType).toBe('OperationOutcome');
 		}
-	});
-
-	it('matches the date grammar in linear time on a hostile string', async () => {
-		const started = performance.now();
-		await api('GET', `/fhir/Appointment?date=${'ge'.repeat(10)}${'0'.repeat(30)}`, bearer(clinician));
-		expect(performance.now() - started).toBeLessThan(1000);
 	});
 
 	it('updates with If-Match: 428 without it, 412 for a stale one, 200 with the new ETag, 404 for another patient', async () => {

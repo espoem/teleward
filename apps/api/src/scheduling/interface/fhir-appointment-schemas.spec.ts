@@ -1,5 +1,5 @@
 import * as z from 'zod/mini';
-import { AppointmentSearch, boundsOf, parseDateParam } from './fhir-appointment-schemas.js';
+import { AppointmentBody, AppointmentSearch, boundsOf, parseDateParam } from './fhir-appointment-schemas.js';
 
 const iso = (date: Date | undefined) => date?.toISOString();
 
@@ -51,4 +51,72 @@ describe('the date search parameter', () => {
 		expect(z.safeParse(AppointmentSearch, { status: 'booked,nope' }).success).toBe(false);
 		expect(z.safeParse(AppointmentSearch, { patient: "x' OR 1=1" }).success).toBe(false);
 	});
+});
+
+const body = (extra: Record<string, unknown>) => ({
+	resourceType: 'Appointment',
+	status: 'booked',
+	start: '2026-12-03T09:30:00.000Z',
+	reasonCode: [{ text: 'Chest pain' }],
+	participant: [
+		{ actor: { reference: 'Patient/0197a5e0-0000-7000-8000-000000000001' }, status: 'accepted' },
+		{
+			actor: { type: 'Location', identifier: { system: 'urn:teleward:station', value: 'icu-1' } },
+			status: 'accepted',
+		},
+	],
+	...extra,
+});
+const accepted = (extra: Record<string, unknown>) => z.safeParse(AppointmentBody, body(extra)).success;
+
+describe('the Appointment body numbers', () => {
+	it.each([
+		[1, true],
+		[5, true],
+		[0, false],
+		[6, false],
+		[3.5, false],
+		[-1, false],
+		['3', false],
+		[null, false],
+		[Number.NaN, false],
+		[Number.POSITIVE_INFINITY, false],
+	])('priority %j is accepted: %s', (priority, valid) => {
+		expect(accepted({ priority })).toBe(valid);
+	});
+
+	it.each([
+		[30, true],
+		[29, false],
+		[31, false],
+		[0, false],
+		[-30, false],
+		[30.5, false],
+		['30', false],
+		[null, false],
+	])('minutesDuration %j is accepted: %s', (minutesDuration, valid) => {
+		expect(accepted({ minutesDuration })).toBe(valid);
+	});
+});
+
+describe('the date scanner on hostile input', () => {
+	const hostile = [
+		'ge'.repeat(25_000),
+		`ge${'0'.repeat(49_998)}`,
+		`2026-12-03T${'0'.repeat(49_989)}`,
+		`${'2026-12-03T09:30:00'.repeat(2_632)}Z`,
+		`${'-'.repeat(49_999)}x`,
+	];
+
+	it.each(hostile.map((value) => [value.slice(0, 12), value] as const))(
+		'50,000 characters starting %j take under 200 ms and are refused',
+		(_label, value) => {
+			expect(value.length).toBeGreaterThanOrEqual(49_999);
+			const started = performance.now();
+			expect(parseDateParam(value)).toBeUndefined();
+			expect(z.safeParse(AppointmentSearch, { date: value }).success).toBe(false);
+			expect(boundsOf([value])).toBeUndefined();
+			expect(performance.now() - started).toBeLessThan(200);
+		},
+	);
 });

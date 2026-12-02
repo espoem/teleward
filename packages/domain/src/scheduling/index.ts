@@ -5,7 +5,6 @@ export {
 	canTransition,
 	holdsSlot,
 	IllegalTransitionError,
-	IN_WAITING_ROOM,
 	type AppointmentStatus,
 } from './appointment.js';
 export {
@@ -16,5 +15,5 @@ export {
 	slotEnd,
 	type BookingWindowViolation,
 } from './slot.js';
-export { DEFAULT_TRIAGE_URGENCY, isTriageUrgency, TRIAGE_URGENCIES, type TriageUrgency } from './triage.js';
+export { DEFAULT_TRIAGE_URGENCY, TRIAGE_URGENCIES, type TriageUrgency } from './triage.js';
 export { compareWaiting, orderWaitingRoom, positionOf, type WaitingEntry } from './waiting-room.js';

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { createDomainEvent, orderWaitingRoom, type AppointmentStatus } from '@teleward/domain';
 import { MAX_QUEUE, type QueueEntry } from '@teleward/scheduling-protocol';
 import { appendToOutbox } from '../../infrastructure/persistence/outbox.js';
@@ -216,8 +216,6 @@ function filtersOf(query: AppointmentSearch): Array<SQL | undefined> {
 		query.statuses ? inArray(appointments.status, [...query.statuses]) : undefined,
 		query.startFrom ? gte(appointments.scheduledAt, query.startFrom) : undefined,
 		query.startBefore ? lt(appointments.scheduledAt, query.startBefore) : undefined,
-		query.startAt ? eq(appointments.scheduledAt, query.startAt) : undefined,
-		query.notStartAt ? ne(appointments.scheduledAt, query.notStartAt) : undefined,
 		query.after ? lt(appointments.id, query.after) : undefined,
 	];
 }

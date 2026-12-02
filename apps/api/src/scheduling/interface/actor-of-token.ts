@@ -10,9 +10,9 @@ export const APPOINTMENT_SCOPES = [PATIENT_APPOINTMENT_SCOPE, CLINICIAN_APPOINTM
 /**
  * Who a verified token acts as, or `undefined` (the caller answers 403). It fails closed:
  * - a token with both Appointment scopes has no single role, so it is nobody;
- * - a patient scope needs the `patient` launch-context claim (the Patient the identity provider linked);
+ * - a patient scope needs `patientId`, which `withLinkedPatient` sets from the api's own `sub` to Patient link (never from a claim);
  * - a clinician scope needs at least one `station-<slug>` group, because a clinician works only their Stations.
- * The Patient and the Stations come from the token only, never from a request body or a query.
+ * The Patient comes from that server-side link and the Stations from the token's groups, never from a request body or a query.
  */
 export function actorOf(token: VerifiedAccessToken): Actor | undefined {
 	const patient = token.scopes.has(PATIENT_APPOINTMENT_SCOPE);

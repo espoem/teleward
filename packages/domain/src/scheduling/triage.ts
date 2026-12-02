@@ -7,6 +7,3 @@ export type TriageUrgency = (typeof TRIAGE_URGENCIES)[number];
 
 /** What every Appointment gets until ticket 22 assigns an urgency: routine. */
 export const DEFAULT_TRIAGE_URGENCY: TriageUrgency = 3;
-
-export const isTriageUrgency = (value: unknown): value is TriageUrgency =>
-	typeof value === 'number' && (TRIAGE_URGENCIES as readonly number[]).includes(value);

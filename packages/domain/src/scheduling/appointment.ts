@@ -46,6 +46,3 @@ export function assertTransition(from: AppointmentStatus, to: AppointmentStatus)
 
 /** A cancelled or missed Appointment gives its Slot back; every other status keeps it. */
 export const holdsSlot = (status: AppointmentStatus): boolean => status !== 'cancelled' && status !== 'noshow';
-
-/** The WaitingRoom of a Station is its Appointments in this status. */
-export const IN_WAITING_ROOM: AppointmentStatus = 'arrived';

@@ -103,9 +103,6 @@ export interface AppointmentSearch {
 	/** Half-open bounds on the Slot start; either may be absent. */
 	startFrom?: Date;
 	startBefore?: Date;
-	/** Exact start, for `eq` on an instant. */
-	startAt?: Date;
-	notStartAt?: Date;
 	size: number;
 	after?: string;
 }
