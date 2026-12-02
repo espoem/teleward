@@ -14,8 +14,17 @@ describe('sign-in claims', () => {
 		expect(getSession()).toMatchObject({ role: 'nurse', email: 'n@teleward.local' });
 	});
 
+	it('takes the role group and ignores Station groups beside it', async () => {
+		await completeSignInWith({ 'cognito:groups': ['station-icu-1', 'doctor', 'station-ward-b'] });
+		expect(getSession()).toMatchObject({ role: 'doctor' });
+	});
+
 	it.each([
 		['no groups', []],
+		['only a Station group', ['station-icu-1']],
+		['two role groups beside a Station group', ['doctor', 'station-icu-1', 'nurse']],
+		['a group over 128 characters', ['doctor', 'a'.repeat(129)]],
+		['more than 100 groups', ['doctor', ...Array.from({ length: 100 }, (_, i) => `g${i}`)]],
 		['several groups', ['doctor', 'nurse']],
 		['the same group twice', ['doctor', 'doctor']],
 		['an unknown role', ['admin']],
