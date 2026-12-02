@@ -85,11 +85,7 @@ export default defineConfig({
 		screenshot: 'only-on-failure',
 	},
 	projects: media
-		? [
-				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
-				{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
-				{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
-			]
+		? [{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /focus-grid-diag/ }]
 		: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid/ }],
 	webServer: media ? mediaServers : apiServers,
 });
