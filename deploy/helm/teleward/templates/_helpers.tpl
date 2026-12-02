@@ -62,9 +62,26 @@ capabilities:
       key: {{ .Values.secretRefs.mediaIngestToken.key }}
 {{- end -}}
 
-{{/* Local dependencies are hook resources: they must exist before the migration hook (weight -5). */}}
+{{/*
+Local dependencies are pre-install hooks: the migration Job (weight -5) is also a pre-install hook and
+Helm creates normal resources only after every pre-install hook has finished, so the database must be a
+hook too. They are not re-run on upgrade, which keeps PostgreSQL and floci alive across `helm upgrade`.
+Helm does not delete hook resources on uninstall; runbook §6 removes them explicitly.
+*/}}
 {{- define "teleward.localHookAnnotations" -}}
-helm.sh/hook: pre-install,pre-upgrade
+helm.sh/hook: pre-install
 helm.sh/hook-weight: "-10"
 helm.sh/hook-delete-policy: before-hook-creation
+{{- end -}}
+
+{{/* HSTS belongs only on the HTTPS routes; the local profile has no TLS listener. */}}
+{{- define "teleward.hstsFilter" -}}
+{{- if .Values.gateway.tls.enabled }}
+filters:
+  - type: ResponseHeaderModifier
+    responseHeaderModifier:
+      add:
+        - name: Strict-Transport-Security
+          value: "max-age=31536000; includeSubDomains"
+{{- end }}
 {{- end -}}

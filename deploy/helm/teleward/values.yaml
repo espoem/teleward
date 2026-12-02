@@ -3,7 +3,6 @@ nameOverride: ""
 fullnameOverride: ""
 
 imagePullPolicy: IfNotPresent
-imageTag: local
 
 images:
   web: teleward-web:local
@@ -25,6 +24,7 @@ services:
     replicas: 1
     port: 8090
   streamSim:
+    enabled: true
     replicas: 1
 
 resources:
@@ -67,10 +67,20 @@ gateway:
   className: teleward-eg
   hostname: teleward.local
   port: 80
+  # The local profile stays HTTP. The EKS profile enables TLS and serves only HTTPS with a redirect.
+  tls:
+    enabled: false
+    # Name of a kubernetes.io/tls Secret in the release namespace (cert-manager or an imported cert).
+    secretName: ""
   # Long-lived SSE and WebSocket streams: disable the request timeout and allow an hour of silence.
   # The application heartbeats are 15 s (SSE) and 25 s (WS), both far below these values.
   streamIdleTimeout: 3600s
   requestTimeout: 0s
+
+# Default-deny ingress in the release namespace, with explicit allows for the Gateway, the local
+# database, floci and stream-sim. Egress (including DNS) is deliberately not restricted.
+networkPolicy:
+  enabled: true
 
 # Secrets are referenced by name only. The chart never renders a credential from these entries.
 secretRefs:

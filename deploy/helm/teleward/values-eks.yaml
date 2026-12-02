@@ -2,10 +2,17 @@
 # No in-cluster database and no floci: local.enabled stays false. Secrets are pre-created in AWS
 # Secrets Manager and mirrored into Kubernetes Secrets by the cluster's existing secret workflow;
 # only their names appear here. Replace the placeholders before templating.
+#
+# Owner note: the sha256-REPLACE_WITH_MULTIARCH_DIGEST image placeholders are filled in by ticket 17
+# (ECS Express) when it publishes the multi-arch digests. Do not deploy this profile until they are real.
 local:
   enabled: false
 
-imageTag: sha256-REPLACE_WITH_MULTIARCH_DIGEST
+services:
+  # stream-sim is a local media producer. The EKS profile consumes real media, so it deploys no sim.
+  streamSim:
+    enabled: false
+
 images:
   web: ghcr.io/espoem/teleward-web:sha256-REPLACE_WITH_MULTIARCH_DIGEST
   api: ghcr.io/espoem/teleward-api:sha256-REPLACE_WITH_MULTIARCH_DIGEST
@@ -25,6 +32,11 @@ config:
 gateway:
   hostname: teleward.example.org
   port: 80
+  # The public EKS path serves only HTTPS. Create the Secret from a cert-manager Certificate or an
+  # imported ACM/Let's Encrypt certificate before installing; runbook §7 documents both.
+  tls:
+    enabled: true
+    secretName: teleward-tls
 
 secretRefs:
   databaseUrl:
