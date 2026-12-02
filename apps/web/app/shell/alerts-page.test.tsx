@@ -30,6 +30,22 @@ const row = (id: string, severity: 'warning' | 'critical', acknowledgedBy: strin
 	createdAt: AT,
 });
 
+const raisedEvent = (alertId: string, seq: number, value = '150') =>
+	eventReceived({
+		type: 'alert.raised',
+		seq,
+		data: {
+			alertId,
+			stationId: 'icu-1',
+			observationId: OBS,
+			severity: 'critical',
+			code: 'Heart rate',
+			value,
+			unit: '/min',
+			createdAt: AT,
+		},
+	});
+
 function setup(language: string) {
 	vi.spyOn(navigator, 'languages', 'get').mockReturnValue([language]);
 	// A request that never answers keeps an acknowledgement pending; no watch is started, so no stream opens.
@@ -138,36 +154,40 @@ describe('the Alerts page', () => {
 			const { app } = setup('en-US');
 			const region = screen.getByRole('status');
 			expect(screen.getAllByRole('status')).toHaveLength(1);
-			const raise = (alertId: string) =>
-				act(() => {
-					app.store.dispatch(
-						eventReceived({
-							type: 'alert.raised',
-							seq: 1,
-							data: {
-								alertId,
-								stationId: 'icu-1',
-								observationId: OBS,
-								severity: 'critical',
-								code: 'Heart rate',
-								value: '150',
-								unit: '/min',
-								createdAt: AT,
-							},
-						}),
-					);
-				});
 			const words = 'New critical Alert: Heart rate 150 /min.';
-			raise(IDS[0]!);
+			act(() => app.store.dispatch(raisedEvent(IDS[0]!, 1)));
 			act(() => void vi.advanceTimersByTime(100));
 			expect(region.textContent).toBe(words);
-			// A second Alert that reads exactly alike: cleared at once, spoken again a moment later, same node.
-			raise(IDS[1]!);
+			// A second Alert that reads exactly alike waits its turn, then is cleared and spoken again, same node.
+			act(() => app.store.dispatch(raisedEvent(IDS[1]!, 2)));
+			act(() => void vi.advanceTimersByTime(500));
 			expect(region.textContent).toBe('');
 			act(() => void vi.advanceTimersByTime(100));
 			expect(region.textContent).toBe(words);
 			expect(screen.getByRole('status')).toBe(region);
 			expect(screen.getAllByRole('status')).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	// Round 2, item 2: two Alerts in one tick must both be spoken, in order, one after the other.
+	it('speaks two Alerts dispatched in one act(), in order, each in its own turn', () => {
+		vi.useFakeTimers();
+		try {
+			const { app } = setup('en-US');
+			const region = screen.getByRole('status');
+			act(() => {
+				app.store.dispatch(raisedEvent(IDS[0]!, 1, '151'));
+				app.store.dispatch(raisedEvent(IDS[1]!, 2, '172'));
+			});
+			const heard: string[] = [];
+			for (let elapsed = 0; elapsed < 1500; elapsed += 50) {
+				act(() => void vi.advanceTimersByTime(50));
+				const text = region.textContent;
+				if (text && text !== heard.at(-1)) heard.push(text);
+			}
+			expect(heard).toEqual(['New critical Alert: Heart rate 151 /min.', 'New critical Alert: Heart rate 172 /min.']);
 		} finally {
 			vi.useRealTimers();
 		}

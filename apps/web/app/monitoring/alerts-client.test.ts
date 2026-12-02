@@ -20,6 +20,17 @@ function answer(body: unknown, status = 200) {
 	vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status }));
 }
 
+describe('acknowledgeAlert timeout', () => {
+	it('gives up on a request that never answers', async () => {
+		vi.stubGlobal(
+			'fetch',
+			(_url: string, init: RequestInit) =>
+				new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason))),
+		);
+		await expect(acknowledgeAlert('', 'token', row.id, 50)).rejects.toThrow(/./);
+	});
+});
+
 describe('fetchAlerts', () => {
 	it('returns well-formed rows', async () => {
 		answer({
@@ -50,6 +61,16 @@ describe('fetchAlerts', () => {
 		['an id that is no uuid', { id: 'abc' }],
 		['an id with a trailing newline', { id: `${row.id}\n` }],
 		['a station with upper case', { stationId: 'ICU-1' }],
+		['the all-zero id', { id: '00000000-0000-0000-0000-000000000000' }],
+		['the all-zero observation id', { observationId: '00000000-0000-0000-0000-000000000000' }],
+		['an overlong id', { id: `${row.id}0` }],
+		['an overlong station', { stationId: 'a'.repeat(65) }],
+		['a creation time with a trailing newline', { createdAt: `${row.createdAt}\n` }],
+		[
+			'an acknowledgement time with a trailing newline',
+			{ acknowledgedBy: 'user-1', acknowledgedAt: `${row.createdAt}\n` },
+		],
+		['an extra field', { patientName: 'Ada Lovelace' }],
 		['a bad creation time', { createdAt: '2026-13-01T00:00:00Z' }],
 		['a numeric value', { value: 150 }],
 	])('rejects a row with %s', async (_name, change) => {

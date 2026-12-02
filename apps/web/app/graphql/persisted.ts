@@ -6,15 +6,19 @@ async function sha256Hex(text: string): Promise<string> {
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** A request that has not answered by then is given up, so a button never waits forever. */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 /**
  * POSTs a persisted operation with the user's access token and resolves with the parsed JSON body.
- * Rejects on a non-2xx answer; a GraphQL error answers 200 without `data`, which the caller's schema rejects.
+ * Rejects on a non-2xx answer or when `timeoutMs` passes; a GraphQL error answers 200 without `data`, which the caller's schema rejects.
  */
 export async function persistedRequest(
 	baseUrl: string,
 	accessToken: string,
 	document: string,
 	variables: Record<string, unknown>,
+	timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<unknown> {
 	const response = await fetch(`${baseUrl}/graphql`, {
 		method: 'POST',
@@ -23,6 +27,7 @@ export async function persistedRequest(
 			extensions: { persistedQuery: { version: 1, sha256Hash: await sha256Hex(document) } },
 			variables,
 		}),
+		signal: AbortSignal.timeout(timeoutMs),
 	});
 	if (!response.ok) throw new Error(`The api answered ${response.status}.`);
 	return response.json();

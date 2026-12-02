@@ -24,6 +24,8 @@ export interface MonitoringDeps {
 	accessToken: () => string | undefined;
 	/** Reconnect delays in milliseconds: the first and the largest. */
 	backoff: { initialDelay: number; maxDelay: number };
+	/** Longest wait for a GraphQL answer in milliseconds; the default of `persistedRequest` when absent. */
+	requestTimeoutMs?: number;
 }
 
 export const defaultMonitoringDeps: MonitoringDeps = {
@@ -86,7 +88,13 @@ function openStream(
 /** Reads the Alerts over GraphQL. A failure is shown, not thrown: the stream still delivers new Alerts. */
 function* loadAlerts(deps: MonitoringDeps, stationId: string, token: string) {
 	try {
-		const rows: Awaited<ReturnType<typeof fetchAlerts>> = yield call(fetchAlerts, deps.apiBase(), token, stationId);
+		const rows: Awaited<ReturnType<typeof fetchAlerts>> = yield call(
+			fetchAlerts,
+			deps.apiBase(),
+			token,
+			stationId,
+			deps.requestTimeoutMs,
+		);
 		yield put(alertsLoaded(rows));
 	} catch {
 		yield put(alertsLoadFailed());
@@ -183,6 +191,7 @@ function* acknowledge(deps: MonitoringDeps, action: ReturnType<typeof acknowledg
 			deps.apiBase(),
 			token,
 			id,
+			deps.requestTimeoutMs,
 		);
 		yield put(acknowledgeSucceeded(result));
 	} catch {

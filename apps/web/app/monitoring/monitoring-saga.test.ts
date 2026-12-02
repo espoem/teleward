@@ -23,6 +23,7 @@ const TOKEN = 'header.payload.signature';
 const IDS = {
 	alert: '01a22b73-dd82-7b25-b92e-b9854e13d7be',
 	older: '01a22b73-0000-7b25-b92e-b9854e13d7be',
+	second: '01a22b73-dd83-7b25-b92e-b9854e13d7be',
 	obs: '01a22b73-dd7c-796d-b644-ef3f8547f037',
 	patient: '01a22b73-dd00-796d-b644-ef3f8547f037',
 };
@@ -58,6 +59,7 @@ let graphqlCalls: { hash: string; variables: Record<string, unknown>; authorizat
 let streamStatus: number;
 let alertRows: ReturnType<typeof row>[];
 let graphqlFails: boolean;
+let graphqlHangs: boolean;
 let token: string | undefined;
 let app: ReturnType<typeof createAppStore>;
 
@@ -65,6 +67,7 @@ const deps = (): MonitoringDeps => ({
 	apiBase: () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 	accessToken: () => token,
 	backoff: { initialDelay: 10, maxDelay: 20 },
+	requestTimeoutMs: 200,
 });
 
 const state = () => app.store.getState().monitoring;
@@ -77,6 +80,9 @@ async function until(predicate: () => boolean, what: string) {
 	}
 }
 
+const frame = (id: number, alertId: string, value: string) =>
+	`id: ${id}\nevent: alert.raised\ndata: ${JSON.stringify({ ...raised(alertId), value })}\n\n`;
+
 const send = (index: number, message: { id?: number; event: string; data: unknown }) =>
 	streams[index]!.res.write(
 		`${message.id === undefined ? '' : `id: ${message.id}\n`}event: ${message.event}\ndata: ${typeof message.data === 'string' ? message.data : JSON.stringify(message.data)}\n\n`,
@@ -88,6 +94,7 @@ beforeEach(async () => {
 	streamStatus = 200;
 	alertRows = [row(IDS.older, 'warning')];
 	graphqlFails = false;
+	graphqlHangs = false;
 	token = TOKEN;
 	server = createServer((req, res) => {
 		if (req.url?.startsWith('/stations/icu-1/events')) {
@@ -112,6 +119,7 @@ beforeEach(async () => {
 				const hash = parsed.extensions.persistedQuery.sha256Hash;
 				graphqlCalls.push({ hash, variables: parsed.variables, authorization: req.headers.authorization });
 				if (graphqlFails) return void res.writeHead(500).end();
+				if (graphqlHangs && hash === hashOf('acknowledge-alert')) return;
 				res.writeHead(200, { 'content-type': 'application/json' });
 				if (hash === hashOf('alerts')) res.end(JSON.stringify({ data: { alerts: alertRows } }));
 				else if (hash === hashOf('acknowledge-alert')) {
@@ -143,6 +151,17 @@ const watch = async () => {
 };
 
 describe('the live feed', () => {
+	// Round 2, item 2: a network chunk holds several events, and each raised Alert must reach the screen reader.
+	it('queues an announcement for each of two raised Alerts that arrive in one chunk', async () => {
+		await watch();
+		streams[0]!.res.write(frame(1, IDS.alert, '151') + frame(2, IDS.second, '172'));
+		await until(() => state().announcements.length === 2, 'both announcements');
+		expect(state().announcements.map((announcement) => announcement.kind === 'raised' && announcement.value)).toEqual([
+			'151',
+			'172',
+		]);
+	});
+
 	it('sends the token in the Authorization header, never in the URL, and loads the Alerts once open', async () => {
 		await watch();
 		expect(streams[0]!.req.headers.authorization).toBe(`Bearer ${TOKEN}`);
@@ -181,7 +200,7 @@ describe('the live feed', () => {
 			effectiveAt: AT,
 			severity: 'critical',
 		});
-		expect(state().announcement).toMatchObject({ kind: 'raised', severity: 'critical', value: '150' });
+		expect(state().announcements.at(-1)).toMatchObject({ kind: 'raised', severity: 'critical', value: '150' });
 		expect(selectOpenAlertCount(app.store.getState())).toBe(2);
 		send(0, {
 			id: 3,
@@ -200,7 +219,7 @@ describe('the live feed', () => {
 		await until(() => streams.length === 2, 'the reconnection');
 		expect(streams[1]!.req.headers['last-event-id']).toBe('7');
 		await until(() => state().connection === 'live', 'the stream to be live again');
-		const announced = state().announcement?.key;
+		const announced = state().announcementKey;
 		// A replay that overlaps what the client has: seq 7 again, then a new one.
 		send(1, { id: 7, event: 'alert.raised', data: raised(IDS.alert) });
 		send(1, {
@@ -209,7 +228,7 @@ describe('the live feed', () => {
 			data: { alertId: IDS.alert, stationId: 'icu-1', acknowledgedBy: 'user-2', acknowledgedAt: AT },
 		});
 		await until(() => state().alerts[IDS.alert]?.acknowledgedBy === 'user-2', 'the replayed acknowledgement');
-		expect(state().announcement?.key).toBe(announced);
+		expect(state().announcementKey).toBe(announced);
 		expect(selectAlerts(app.store.getState() as never)).toHaveLength(2);
 		// The Alert list is read once: a reconnection that resumes does not reload it.
 		expect(graphqlCalls.filter((call) => call.hash === hashOf('alerts'))).toHaveLength(1);
@@ -291,7 +310,7 @@ describe('acknowledging', () => {
 		expect(state().pending[IDS.older]).toBe(true);
 		await until(() => state().alerts[IDS.older]?.acknowledgedBy === 'user-1', 'the acknowledgement');
 		expect(state().pending).toEqual({});
-		expect(state().announcement).toMatchObject({ kind: 'acknowledged' });
+		expect(state().announcements.at(-1)).toMatchObject({ kind: 'acknowledged' });
 		const call = graphqlCalls.find((candidate) => candidate.hash === hashOf('acknowledge-alert'));
 		expect(call?.variables).toEqual({ id: IDS.older });
 		expect(call?.authorization).toBe(`Bearer ${TOKEN}`);
@@ -302,15 +321,25 @@ describe('acknowledging', () => {
 		await until(() => state().alerts[IDS.older] !== undefined, 'the Alert list');
 		graphqlFails = true;
 		app.store.dispatch(acknowledgeRequested({ id: IDS.older }));
-		await until(() => state().announcement?.kind === 'acknowledgeFailed', 'the failure');
+		await until(() => state().announcements.at(-1)?.kind === 'acknowledgeFailed', 'the failure');
 		expect(state().pending).toEqual({});
 		expect(state().alerts[IDS.older]!.acknowledgedAt).toBeNull();
+	});
+
+	it('gives up on a hung request, clears the pending mark and announces the failure', async () => {
+		await watch();
+		await until(() => state().alerts[IDS.older] !== undefined, 'the Alert list');
+		graphqlHangs = true;
+		app.store.dispatch(acknowledgeRequested({ id: IDS.older }));
+		expect(state().pending[IDS.older]).toBe(true);
+		await until(() => state().announcements.at(-1)?.kind === 'acknowledgeFailed', 'the failure');
+		expect(state().pending).toEqual({});
 	});
 
 	it('fails without a token instead of sending a request', async () => {
 		token = undefined;
 		app.store.dispatch(acknowledgeRequested({ id: IDS.older }));
-		await until(() => state().announcement?.kind === 'acknowledgeFailed', 'the failure');
+		await until(() => state().announcements.at(-1)?.kind === 'acknowledgeFailed', 'the failure');
 		expect(graphqlCalls).toHaveLength(0);
 	});
 });

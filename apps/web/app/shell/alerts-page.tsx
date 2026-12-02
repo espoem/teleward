@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useLocale, type Messages } from '~/i18n';
 import {
 	acknowledgeRequested,
+	announcementSpoken,
 	selectAlerts,
 	type Announcement,
 	type AlertView,
@@ -26,7 +27,9 @@ const FEED_NOTE = {
 } as const satisfies Record<Connection, keyof Messages>;
 
 /** Long enough for the empty text to reach the screen reader before the message replaces it. */
-const ANNOUNCE_DELAY_MS = 50;
+const CLEAR_DELAY_MS = 50;
+/** How long a message holds the region before the next one may replace it. */
+const ANNOUNCE_SPACING_MS = 500;
 
 const SEVERITY_LABEL = { warning: 'severityWarning', critical: 'severityCritical' } as const;
 
@@ -44,21 +47,28 @@ function announcementText(t: Messages, announcement: Announcement | undefined): 
 /**
  * The text a screen reader should speak, held in one live region that is mounted for the whole life of the page.
  * Assistive technology announces a change of text in an existing live region, not a new node, so the region is
- * never remounted. To speak the same words again (two Alerts that read alike) the text is cleared first and set on
- * the next tick, which is a change both times.
+ * never remounted. The queue is spoken one message at a time, first in first out: each clears the region, sets its
+ * text a moment later (a change both times, so the same words twice are read twice) and holds it for
+ * `ANNOUNCE_SPACING_MS` before the next starts. Two Alerts in one tick or one network chunk are both spoken.
  */
-function useAnnouncement(announcement: Announcement | undefined, t: Messages): string {
+function useAnnouncements(queue: readonly Announcement[], t: Messages): string {
+	const dispatch = useDispatch();
 	const [spoken, setSpoken] = useState('');
-	const key = announcement?.key;
-	const text = announcementText(t, announcement);
+	const head = queue[0];
+	const key = head?.key;
+	const text = announcementText(t, head);
 	useEffect(() => {
 		if (key === undefined) return;
 		setSpoken('');
-		const timer = setTimeout(() => setSpoken(text), ANNOUNCE_DELAY_MS);
-		return () => clearTimeout(timer);
+		const set = setTimeout(() => setSpoken(text), CLEAR_DELAY_MS);
+		const next = setTimeout(() => dispatch(announcementSpoken(key)), CLEAR_DELAY_MS + ANNOUNCE_SPACING_MS);
+		return () => {
+			clearTimeout(set);
+			clearTimeout(next);
+		};
 		// `text` follows `key`: an announcement is spoken once, in the language it was raised in.
 		// oxlint-disable-next-line react-hooks/exhaustive-deps
-	}, [key]);
+	}, [key, dispatch]);
 	return spoken;
 }
 
@@ -117,8 +127,8 @@ export function AlertsPage() {
 	const alerts = useSelector(selectAlerts);
 	const connection = useSelector((state: RootState) => state.monitoring.connection);
 	const loadFailed = useSelector((state: RootState) => state.monitoring.alertsLoadFailed);
-	const announcement = useSelector((state: RootState) => state.monitoring.announcement);
-	const spoken = useAnnouncement(announcement, t);
+	const announcements = useSelector((state: RootState) => state.monitoring.announcements);
+	const spoken = useAnnouncements(announcements, t);
 
 	return (
 		<>

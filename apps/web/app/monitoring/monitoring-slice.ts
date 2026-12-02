@@ -27,7 +27,7 @@ export interface VitalReading {
 	severity: Severity | undefined;
 }
 
-/** What a screen reader hears next. `key` changes on every announcement, so a repeated message is read again. */
+/** What a screen reader hears next. Each has its own `key`, so a repeated message is read again. */
 export type Announcement =
 	| { key: number; kind: 'raised'; severity: 'warning' | 'critical'; code: string; value: string; unit: string | null }
 	| { key: number; kind: 'acknowledged' }
@@ -44,7 +44,10 @@ export interface MonitoringState {
 	vitals: Partial<Record<Vital, VitalReading>>;
 	/** Alerts whose acknowledgement is in flight. */
 	pending: Record<string, true>;
-	announcement: Announcement | undefined;
+	/** What a screen reader has still to hear, oldest first. The page takes one at a time and reports it spoken. */
+	announcements: Announcement[];
+	/** The key of the last announcement queued, so keys stay unique after the queue empties. */
+	announcementKey: number;
 }
 
 const initialState: MonitoringState = {
@@ -54,7 +57,8 @@ const initialState: MonitoringState = {
 	alerts: {},
 	vitals: {},
 	pending: {},
-	announcement: undefined,
+	announcements: [],
+	announcementKey: 0,
 };
 
 const toView = (row: AlertRow): AlertView => ({
@@ -69,7 +73,8 @@ const toView = (row: AlertRow): AlertView => ({
 });
 
 function announce(state: MonitoringState, next: NewAnnouncement) {
-	state.announcement = { ...next, key: (state.announcement?.key ?? 0) + 1 } as Announcement;
+	state.announcementKey += 1;
+	state.announcements.push({ ...next, key: state.announcementKey } as Announcement);
 }
 
 const slice = createSlice({
@@ -140,6 +145,10 @@ const slice = createSlice({
 			if (alert && !alert.acknowledgedAt) Object.assign(alert, { acknowledgedBy, acknowledgedAt });
 			announce(state, { kind: 'acknowledged' });
 		},
+		/** The page has spoken this announcement (or given up on it): the next one may start. */
+		announcementSpoken(state, action: PayloadAction<number>) {
+			state.announcements = state.announcements.filter((announcement) => announcement.key !== action.payload);
+		},
 		acknowledgeFailed(state, action: PayloadAction<{ id: string }>) {
 			delete state.pending[action.payload.id];
 			announce(state, { kind: 'acknowledgeFailed' });
@@ -157,6 +166,7 @@ export const {
 	acknowledgeRequested,
 	acknowledgeSucceeded,
 	acknowledgeFailed,
+	announcementSpoken,
 } = slice.actions;
 export const monitoringReducer = slice.reducer;
 
