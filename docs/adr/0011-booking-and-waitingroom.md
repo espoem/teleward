@@ -16,6 +16,7 @@ Ticket 15 adds the Scheduling context: a patient books a Slot, arrives, waits in
 - Appointment states are the FHIR R4 `Appointment.status` values: `proposed`, `booked`, `arrived`, `fulfilled`, `cancelled`, `noshow`. The domain holds the allowed moves in one frozen table and refuses any other with `IllegalTransitionError`. A table-driven test walks all 36 pairs. `fulfilled`, `cancelled` and `noshow` are final.
 - FHIR R4 has no "in progress" Appointment status: once the consultation starts, the Encounter carries it. "Call next" therefore moves the Appointment to `fulfilled` and opens an `in-progress` Encounter that links back to it.
 - A Slot is 30 minutes on the UTC half hour grid, from now to 90 days ahead. The same rules sit in the schema shared by the web form and the api (zod/mini in `packages/scheduling-protocol`) and, for the shape of each field, in CHECK constraints.
+- `@teleward/scheduling-protocol` is ESM-only and says so: `sideEffects: false`, `files` limited to `dist`, an `exports` map with `types`, `import` and `default`. Check it with `pnpm dlx publint packages/scheduling-protocol` and, from inside the package, `pnpm dlx @arethetypeswrong/cli --pack .`; its `.attw.json` selects the `esm-only` profile, so the missing CommonJS entry is not reported as a failure.
 
 ### Booking
 
