@@ -6,8 +6,8 @@ proven on kind; EKS is documented here but is never created by CI. See [ADR 0012
 
 ## 1. Pinned tools
 
-`mise.toml` pins kind 0.33.0, Helm 4.3.2, kubeconform 0.8.0, kubectl 1.37.0 (the kind node image is
-Kubernetes 1.37.0) and eksctl 0.232.0. Envoy Gateway is installed at v1.10.0 from its OCI chart, which
+`mise.toml` pins kind 0.33.0, Helm 4.3.2, kubeconform 0.8.0, kubectl 1.37.3 (the kind node image is
+Kubernetes 1.37.0, one patch behind, within kubectl's supported skew) and eksctl 0.232.0. Envoy Gateway is installed at v1.10.0 from its OCI chart, which
 bundles the Gateway API v1.6.1 CRDs. The kubeconform JSON schema is pinned to commit
 `e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1` of `yannh/kubernetes-json-schema`, path `v1.37.0-standalone`.
 

@@ -133,7 +133,7 @@ Ports bind to loopback only, so nobody on your network can reach the emulator. f
 
 **floci trust boundary.** floci runs as root with the container engine socket mounted (needed to emulate Lambda and RDS). Ports bind to loopback only, so do not run untrusted code on the machine while it is up; stop it with `podman compose stop floci` when not needed.
 
-## 7. Web design checks
+## 8. Web design checks
 
 The web app's tokens, shell and status marks are covered by unit tests, two design scans and the browser flow ([ADR 0005](../adr/0005-visual-world-and-design-tokens.md)).
 
@@ -147,7 +147,7 @@ The first run of the `impeccable` launcher downloads its engine (version in `.cl
 
 Preview a theme without changing the operating system: in the browser console on the signed-in page run `document.documentElement.dataset.theme = 'dark'` (or `'light'`; `delete document.documentElement.dataset.theme` returns to the system setting). The sign-in flow needs the stack and `pnpm identity:bootstrap` (see `docs/runbooks/identity.md`); with floci's hosted login the seeded `doctor`, `nurse` and `patient` users show the clinician shell twice and the no-access notice once.
 
-## 8. Quality gates
+## 9. Quality gates
 
 GitHub Actions workflows are linted by zizmor (pinned in `mise.toml`) through the `zizmor` step in `hk.pkl`, which runs in `hk check --all` and the pre-commit hook. The step runs offline, so no GitHub token is needed to commit:
 
@@ -158,7 +158,7 @@ mise exec -- hk check --all
 
 CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
 
-## 9. FHIR validation
+## 10. FHIR validation
 
 Validate the committed sample resources with the pinned HL7 validator:
 
@@ -181,7 +181,7 @@ The api runs the SQL migrations on start when `AUTO_MIGRATE=true` (the e2e targe
 pnpm nx run web-e2e:e2e
 ```
 
-## 10. Media path (one live Bed tile)
+## 11. Media path (one live Bed tile)
 
 The media path is stream-sim (ffmpeg in a pinned container), media-gateway and the web tile ([ADR 0006](../adr/0006-media-path.md)). ffmpeg always runs from `docker.io/mwader/static-ffmpeg` pinned by digest, never from the host binary, which has no libx264. Pick your container engine once per shell (`podman` on macOS, `docker` is the default):
 
@@ -204,7 +204,7 @@ node apps/stream-sim/dist/main.js &
 pnpm --filter @teleward/web dev
 ```
 
-Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows the Bed grid; with the default `STREAM_IDS` Bed 1 is Live and the other three are Offline (section 11 runs all four). The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
+Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows the Bed grid; with the default `STREAM_IDS` Bed 1 is Live and the other three are Offline (section 12 runs all four). The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
 
 - `MEDIA_INGEST_TOKEN` (gateway, stream-sim): the producer secret, 32 to 256 characters. No default.
 - `PORT` and `HOST` (gateway): the listen address, default `8090` on `127.0.0.1`. ECS sets `HOST=0.0.0.0`.
@@ -233,7 +233,7 @@ podman run --rm --entrypoint /usr/local/bin/ffmpeg teleward-stream-sim:local -hi
 ```sh
 pnpm nx run media-gateway:integration     # real ffmpeg container -> stream-sim -> gateway -> viewers
 pnpm -C apps/web-e2e exec playwright install chromium firefox webkit   # once
-pnpm nx run web-e2e:e2e-media             # the live tile and the grid (section 11) in three engines
+pnpm nx run web-e2e:e2e-media             # the live tile and the grid (section 12) in three engines
 ```
 
 `web-e2e:e2e-media` starts the gateway, stream-sim and the web dev server itself, with a new producer secret on each run, and needs the floci stack and `pnpm identity:bootstrap` from above (no api, no PostgreSQL). The integration target needs only the container engine. The plain `web-e2e:e2e` target still runs Chromium against the api and skips the live tile.
@@ -250,13 +250,13 @@ podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c
 cmp /tmp/bed-3s.fmp4 apps/media-gateway/test/fixtures/bed-3s.fmp4 && echo identical
 ```
 
-## 11. Station grid and Focus switching
+## 12. Station grid and Focus switching
 
 The Stations page shows four Beds, each live at 360p in its own warm buffer. Pointing at a Bed, or moving the keyboard onto its Focus button, preloads its 720p feed; Focus then swaps to 720p with no black frame ([ADR 0010](../adr/0010-grid-and-focus-switching.md)).
 
 ### Run four Beds
 
-Start the stack as in section 10, then publish four Beds. Each Bed runs two ffmpeg containers (360p and 720p), so this starts eight:
+Start the stack as in section 11, then publish four Beds. Each Bed runs two ffmpeg containers (360p and 720p), so this starts eight:
 
 ```sh
 export CONTAINER_ENGINE=podman
@@ -307,7 +307,7 @@ Earlier runs of the same test on other days reached a Firefox cold p95 of 210 ms
 
 Local loopback has no network delay and a warm GOP cache, so these are the floor: the cold number is a connection plus the cached GOP, and a real network adds its round trips.
 
-## 17. Public directory
+## 13. Public directory
 
 The directory consumer Lambda validates `provider.upserted` events and upserts `directory_providers` ([ADR 0008](../adr/0008-public-directory-and-contract-consumer.md)). Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`. Tests that need PostgreSQL use Testcontainers; point it at Podman first:
 
@@ -334,7 +334,7 @@ podman build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN 
 
 The consumer depends on the published `@espoem/proxyloom-contracts@0.1.0`; installing it needs the package token from section 2.
 
-## 18. Vitals and Alerts
+## 14. Vitals and Alerts
 
 Observations that cross a Threshold raise Alerts, stream to the browser over SSE, and reach the notifier Lambda through the outbox, EventBridge and SQS ([ADR 0009](../adr/0009-vitals-alerts-and-outbox.md)). Settings of the api:
 
