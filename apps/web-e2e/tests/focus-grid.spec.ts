@@ -84,6 +84,10 @@ test('every Bed keeps a warm 360p buffer, and each buffer stays bounded', async 
 
 test('Focus swaps to 720p with no black frame while the other tiles stay live', async ({ page }) => {
 	test.setTimeout(180_000);
+	// Focus puts the other Beds below the first row. WebKit on Linux stops decoding a video that is outside the viewport
+	// (measured in CI: 25 frames a second while visible, none while scrolled out, back within a second of scrolling in),
+	// so a short viewport would measure that policy and not the app. This viewport keeps every tile in view.
+	await page.setViewportSize({ width: 1280, height: 2400 });
 	await openGrid(page);
 	const hd = tile(page, 2).locator('video[data-rendition="720p"]');
 	const sd = tile(page, 2).locator('video:not([data-rendition])');
@@ -145,6 +149,13 @@ test('Focus swaps to 720p with no black frame while the other tiles stay live', 
 	expect(await sd.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(640);
 
 	// The other Beds stayed live at 360p the whole time, and the focused Bed's 360p buffer is still warm underneath.
+	const viewportHeight = await page.evaluate(() => window.innerHeight);
+	for (const number of [1, 3, 4]) {
+		const box = (await tile(page, number).boundingBox())!;
+		expect(box.y + box.height, `Bed ${number} must be in view for its frames to count`).toBeLessThanOrEqual(
+			viewportHeight,
+		);
+	}
 	const othersAfter = await Promise.all(others.map((video) => decodedFrames(video.first())));
 	for (const [index, frames] of othersAfter.entries()) expect(frames - othersBefore[index]!).toBeGreaterThan(100);
 	for (const number of [1, 3, 4]) await expect(tile(page, number).getByText('Live', { exact: true })).toBeVisible();
