@@ -1,0 +1,99 @@
+{{- if .Values.smoke.enabled }}
+# Test-only OIDC issuer. scripts/k8s-smoke.ts generates the key pair before helm install, passes the
+# public JWKS here with --set-file, and signs a short-lived access token from the private half. The
+# api verifies that token against this JWKS exactly as it verifies Cognito in a deployed environment.
+# This component is never part of the EKS profile and holds no production credential.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smoke-issuer-jwks
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+data:
+  jwks.json: |
+{{ required "smoke.jwks is required when smoke.enabled" .Values.smoke.jwks | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smoke-issuer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+    app.kubernetes.io/component: smoke-issuer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "teleward.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: smoke-issuer
+  template:
+    metadata:
+      labels:
+        {{- include "teleward.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: smoke-issuer
+    spec:
+      serviceAccountName: {{ include "teleward.serviceAccountName" . }}
+      securityContext:
+        {{- include "teleward.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: smoke-issuer
+          image: node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "teleward.containerSecurityContext" . | nindent 12 }}
+          command:
+            - node
+            - -e
+            - "const f=require('fs'),h=require('http'),j=f.readFileSync('/etc/jwks/jwks.json');h.createServer((q,s)=>{s.writeHead(200,{'content-type':'application/json'});s.end(j)}).listen(8080,'0.0.0.0')"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /.well-known/jwks.json
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /.well-known/jwks.json
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - name: jwks
+              mountPath: /etc/jwks
+              readOnly: true
+      volumes:
+        - name: jwks
+          configMap:
+            name: smoke-issuer-jwks
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: issuer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+    app.kubernetes.io/component: smoke-issuer
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: smoke-issuer
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+{{- end }}

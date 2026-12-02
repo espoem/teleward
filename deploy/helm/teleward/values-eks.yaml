@@ -1,0 +1,35 @@
+# EKS profile: external RDS PostgreSQL 18.7 and real AWS endpoints (Cognito, EventBridge).
+# No in-cluster database and no floci: local.enabled stays false. Secrets are pre-created in AWS
+# Secrets Manager and mirrored into Kubernetes Secrets by the cluster's existing secret workflow;
+# only their names appear here. Replace the placeholders before templating.
+local:
+  enabled: false
+
+imageTag: sha256-REPLACE_WITH_MULTIARCH_DIGEST
+images:
+  web: ghcr.io/espoem/teleward-web:sha256-REPLACE_WITH_MULTIARCH_DIGEST
+  api: ghcr.io/espoem/teleward-api:sha256-REPLACE_WITH_MULTIARCH_DIGEST
+  mediaGateway: ghcr.io/espoem/teleward-media-gateway:sha256-REPLACE_WITH_MULTIARCH_DIGEST
+  streamSim: ghcr.io/espoem/teleward-stream-sim:sha256-REPLACE_WITH_MULTIARCH_DIGEST
+
+config:
+  publicBaseUrl: https://teleward.example.org
+  directoryApiUrl: http://api:3000
+  cognitoIssuer: https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_REPLACE
+  cognitoClientId: REPLACE_WITH_APP_CLIENT_ID
+  monitoringStationId: icu-1
+  apiTrustProxyHops: 1
+  mediaTrustProxyHops: 1
+  allowClusterWs: false
+
+gateway:
+  hostname: teleward.example.org
+  port: 80
+
+secretRefs:
+  databaseUrl:
+    name: teleward-database
+    key: DATABASE_URL
+  mediaIngestToken:
+    name: teleward-media
+    key: MEDIA_INGEST_TOKEN

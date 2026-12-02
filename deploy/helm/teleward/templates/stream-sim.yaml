@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stream-sim
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stream-sim
+spec:
+  replicas: {{ .Values.services.streamSim.replicas }}
+  selector:
+    matchLabels:
+      {{- include "teleward.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: stream-sim
+  template:
+    metadata:
+      labels:
+        {{- include "teleward.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: stream-sim
+    spec:
+      serviceAccountName: {{ include "teleward.serviceAccountName" . }}
+      securityContext:
+        {{- include "teleward.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: stream-sim
+          image: {{ .Values.images.streamSim }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "teleward.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: GATEWAY_URL
+              value: ws://media-gateway:{{ .Values.services.mediaGateway.port }}
+            - name: SIM_ALLOW_CLUSTER_WS
+              value: {{ .Values.config.allowClusterWs | ternary "1" "0" | quote }}
+            - name: FFMPEG_MODE
+              value: binary
+            - name: STREAM_IDS
+              value: {{ .Values.config.streamIds | quote }}
+            - name: RENDITIONS
+              value: {{ .Values.config.renditions | quote }}
+            {{- include "teleward.ingestTokenEnv" . | nindent 12 }}
+          # The sim has no HTTP surface: probe the ffmpeg child, exactly as its image HEALTHCHECK does.
+          livenessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - "const f=require('fs');process.exit(f.readdirSync('/proc').filter(p=>/^[0-9]+$/.test(p)).some(p=>{try{return f.readFileSync('/proc/'+p+'/comm','utf8').trim()==='ffmpeg'}catch{return false}})?0:1)"
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - "const f=require('fs');process.exit(f.readdirSync('/proc').filter(p=>/^[0-9]+$/.test(p)).some(p=>{try{return f.readFileSync('/proc/'+p+'/comm','utf8').trim()==='ffmpeg'}catch{return false}})?0:1)"
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources.streamSim | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

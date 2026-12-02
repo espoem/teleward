@@ -1,0 +1,28 @@
+# kind profile. Every value under local.devSecrets is a development-only fake credential:
+# it is safe to commit precisely because nothing outside this throwaway cluster accepts it.
+local:
+  enabled: true
+  postgres:
+    database: teleward
+    user: teleward
+  floci:
+    region: eu-north-1
+    socketPath: /var/run/docker.sock
+  devSecrets:
+    # Matches the root compose.yaml password. Never reuse it outside a local cluster.
+    databaseUrl: postgresql://teleward:teleward_local_password@postgres:5432/teleward
+    postgresPassword: teleward_local_password
+    # 32+ visible ASCII characters, as required by apps/media-gateway/src/config.ts.
+    mediaIngestToken: local-dev-ingest-token-0123456789abcd
+
+config:
+  publicBaseUrl: http://teleward.local
+  directoryApiUrl: http://api:3000
+  # floci's local pool. CI overwrites these two values with the ids its identity bootstrap creates.
+  cognitoIssuer: http://floci:4566/local
+  cognitoClientId: local
+  allowClusterWs: true
+
+gateway:
+  hostname: teleward.local
+  port: 80
