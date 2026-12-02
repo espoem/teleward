@@ -89,17 +89,21 @@ export function createStreamHub(options: SseOptions = {}): StreamHub {
 		open.add(controller);
 		res.on('close', () => controller.abort());
 		const timeout = setTimeout(() => controller.abort(), config.maxStreamMs);
-		res.status(200).set({
-			'Content-Type': 'text/event-stream',
-			'Cache-Control': 'no-store',
-			'X-Accel-Buffering': 'no',
-		});
-		res.flushHeaders();
 		try {
-			await stream(config, target, after, res, controller.signal);
+			// A first connection starts at the newest event. That event is read before the headers go out, so a client
+			// that has the 200 knows every later event reaches it; read after, an event between the two would be lost.
+			const newest = after === undefined ? await target.log.latestSeq(target.scope) : undefined;
+			res.status(200).set({
+				'Content-Type': 'text/event-stream',
+				'Cache-Control': 'no-store',
+				'X-Accel-Buffering': 'no',
+			});
+			res.flushHeaders();
+			await stream(config, target, after, newest, res, controller.signal);
 		} catch (error) {
 			// An aborted stream is the normal end; anything else ends this stream only, and the client reconnects.
 			if (!controller.signal.aborted) console.error('SSE stream failed; the client will reconnect.', error);
+			if (!res.headersSent) sendProblem(res, 503, 'The stream is unavailable. Retry shortly.');
 		} finally {
 			clearTimeout(timeout);
 			open.delete(controller);
@@ -122,6 +126,7 @@ async function stream(
 	config: Config,
 	{ log, scope, present }: StreamTarget,
 	after: number | undefined,
+	newest: number | undefined,
 	res: Response,
 	signal: AbortSignal,
 ): Promise<void> {
@@ -135,7 +140,7 @@ async function stream(
 
 	await write(`retry: ${RECONNECT_MS}\n\n`);
 	// A first connection starts at the newest event (the client loads its state first); a reconnection resumes.
-	let cursor = after === undefined ? await log.latestSeq(scope) : await replayStart(log, config, scope, after, write);
+	let cursor = after === undefined ? (newest ?? 0) : await replayStart(log, config, scope, after, write);
 
 	while (!signal.aborted) {
 		// The replay window bounds the tail too: an event stamped before it that appears late is not delivered.

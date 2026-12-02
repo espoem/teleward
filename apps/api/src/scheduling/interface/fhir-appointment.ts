@@ -72,6 +72,13 @@ const ELEMENT_OF_FIELD: Record<string, string> = { stationId: 'participant', sta
 const statusesOf = (value: string | undefined): AppointmentStatus[] | undefined =>
 	value === undefined ? undefined : [...new Set(value.split(',') as AppointmentStatus[])];
 
+/** Two instants are the same moment however they are written (`:00Z` and `:00.000Z`). Both were validated as ISO instants. */
+const sameInstant = (text: string, moment: Date): boolean => new Date(text).getTime() === moment.getTime();
+
+/** An absent `end` is fine; a given one must be the end of the Slot that starts at `start`, as a moment. */
+const isSlotEnd = (end: string | undefined, start: Date): boolean =>
+	end === undefined || sameInstant(end, slotEnd(start));
+
 const actorOrForbid = (res: Response): Actor | undefined => {
 	const actor = actorOf(accessTokenOf(res));
 	if (!actor) sendOutcome(res, 403, 'The access token is not linked to a Patient or a Station.');
@@ -164,9 +171,7 @@ export function registerAppointmentFhirRoutes(
 			...(body.data.id === undefined ? [] : ['id']),
 			...(body.data.status === 'proposed' || body.data.status === 'booked' ? [] : ['status']),
 			...(body.data.priority === undefined || body.data.priority === DEFAULT_TRIAGE_URGENCY ? [] : ['priority']),
-			...(body.data.end === undefined || body.data.end === slotEnd(new Date(body.data.start)).toISOString()
-				? []
-				: ['end']),
+			...(isSlotEnd(body.data.end, new Date(body.data.start)) ? [] : ['end']),
 		];
 		if (refused.length > 0) return sendOutcome(res, 400, 'Invalid Appointment resource.', refused);
 		// The Patient comes from the token. A body that names another one is refused, never trusted.
@@ -218,9 +223,9 @@ export function registerAppointmentFhirRoutes(
 		const { patientId, stationId } = participantsOf(body.data);
 		const changed = [
 			...(patientId === stored.patientId && stationId === stored.stationId ? [] : ['participant']),
-			...(new Date(body.data.start).getTime() === stored.start.getTime() ? [] : ['start']),
+			...(sameInstant(body.data.start, stored.start) ? [] : ['start']),
 			...(body.data.reasonCode[0]!.text === stored.reason ? [] : ['reasonCode']),
-			...(body.data.end === undefined || body.data.end === slotEnd(stored.start).toISOString() ? [] : ['end']),
+			...(isSlotEnd(body.data.end, stored.start) ? [] : ['end']),
 		];
 		if (changed.length > 0)
 			return sendOutcome(res, 400, 'Only the status and the priority of an Appointment can change.', changed);

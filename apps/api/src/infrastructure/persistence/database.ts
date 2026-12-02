@@ -1,3 +1,4 @@
+import { Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -74,21 +75,38 @@ export const TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY = 0x74656c6577617264n;
  * Applies pending migrations on one dedicated session that holds the advisory lock, so a
  * second runner waits until the first finished. The session has no query timeout: waiting for
  * the lock or rewriting a table may take longer than the pool's 5 s request budget.
+ *
+ * `signal` aborts the run: the session's socket is destroyed, so a run that waits for the lock, or sits in a
+ * migration, ends at once (the server rolls the open transaction back) and the call rejects with the abort reason.
  */
 export async function runMigrations(
 	connectionString = process.env.DATABASE_URL,
 	migrationsFolder = getMigrationsFolder(),
+	signal?: AbortSignal,
 ): Promise<void> {
 	if (!connectionString) throw new Error('DATABASE_URL is not set (mise.toml sets the local one)');
-	const client = new Client({ connectionString, connectionTimeoutMillis: 3000 });
-	await client.connect();
+	signal?.throwIfAborted();
+	// Owning the socket lets an abort close the session while a query waits on the server.
+	const socket = new Socket();
+	const client = new Client({ connectionString, connectionTimeoutMillis: 3000, stream: () => socket });
+	// A destroyed session reports its end as an error; the abort is the reason the caller gets.
+	client.on('error', () => undefined);
+	const abort = () => socket.destroy();
+	signal?.addEventListener('abort', abort, { once: true });
 	const key = TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY.toString();
 	try {
+		await client.connect();
 		await client.query('SELECT pg_advisory_lock($1::bigint)', [key]);
 		await migrate(drizzle({ client, relations }), { migrationsFolder });
+	} catch (error) {
+		signal?.throwIfAborted();
+		throw error;
 	} finally {
-		// Closing the session releases the lock even if unlocking fails; never mask a migration error.
-		await client.query('SELECT pg_advisory_unlock($1::bigint)', [key]).catch(() => undefined);
-		await client.end();
+		signal?.removeEventListener('abort', abort);
+		if (!signal?.aborted) {
+			// Closing the session releases the lock even if unlocking fails; never mask a migration error.
+			await client.query('SELECT pg_advisory_unlock($1::bigint)', [key]).catch(() => undefined);
+			await client.end();
+		}
 	}
 }

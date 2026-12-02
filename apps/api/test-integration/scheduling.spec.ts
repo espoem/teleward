@@ -401,6 +401,31 @@ describe('FHIR Appointment', () => {
 		await drainQueue();
 	});
 
+	it('compares `end` as a moment: the same end written without milliseconds or with an offset is accepted, another one is a 400', async () => {
+		const patient = await newPatient();
+		const id = await bookedAppointment(patient);
+		const current = (await api('GET', `/fhir/Appointment/${id}`, bearer(clinician))).body;
+		const put = (body: unknown) =>
+			api('PUT', `/fhir/Appointment/${id}`, { ...bearer(clinician), 'if-match': '*', ...FHIR }, body);
+		const end = new Date(current.end);
+		expect(current.end).toMatch(/\.000Z$/);
+		const plain = end.toISOString().replace('.000Z', 'Z');
+		expect((await put({ ...current, end: new Date(end.getTime() + 60_000).toISOString() })).status).toBe(400);
+		expect((await put({ ...current, end: plain, status: 'cancelled' })).status).toBe(200);
+		// Creating takes the same spelling.
+		const slot = nextSlot();
+		const created = await api(
+			'POST',
+			'/fhir/Appointment',
+			{ ...patient.headers, ...FHIR },
+			{
+				...fhirBody(patient.id, slot),
+				end: new Date(new Date(slot).getTime() + 30 * 60_000).toISOString().replace('.000Z', 'Z'),
+			},
+		);
+		expect(created.status).toBe(201);
+	});
+
 	it('changes only status and priority: another start, reason or Patient is a 400; fulfilled and an illegal move are refused', async () => {
 		const patient = await newPatient();
 		const id = await bookedAppointment(patient);
@@ -411,7 +436,10 @@ describe('FHIR Appointment', () => {
 		expect((await put({ ...current, reasonCode: [{ text: 'Another reason' }] })).status).toBe(400);
 		expect((await put(fhirBody(await createPatient(), current.start))).status).toBe(400);
 		expect((await put({ ...current, status: 'fulfilled' })).status).toBe(403);
-		expect((await put({ ...current, status: 'proposed' })).status).toBe(409);
+		const refused = await put({ ...current, status: 'proposed' });
+		expect(refused.status).toBe(409);
+		// A fixed public text: no status or other state name of the domain.
+		expect(JSON.stringify(refused.body)).not.toMatch(/booked|proposed|arrived|cancelled|noshow|fulfilled|cannot move/);
 		const cancelled = await put({ ...current, status: 'cancelled' });
 		expect(cancelled.status).toBe(200);
 		expect((await put({ ...current, status: 'booked' })).status).toBe(409);

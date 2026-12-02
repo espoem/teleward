@@ -21,8 +21,10 @@ export function sendSchedulingError(res: Response, error: unknown, fhir: boolean
 	if (error instanceof SlotTakenError) return send(409, 'The Slot is already taken.', 'start', 'slot-taken');
 	if (error instanceof AppointmentNotFoundError) return send(404, 'Appointment not found.');
 	if (error instanceof UnknownPatientError) return send(403, 'The access token is not linked to a Patient on file.');
-	if (error instanceof IllegalTransitionError)
-		return send(409, `The Appointment cannot move from ${error.from} to ${error.to}.`, 'status', 'invalid');
+	// A fixed public text: the domain's own message names its states and may change with them.
+	if (error instanceof IllegalTransitionError) {
+		return send(409, 'The Appointment cannot change to that status now.', 'status', 'invalid');
+	}
 	if (error instanceof QueueFullError) return send(409, 'The WaitingRoom is full.');
 	if (error instanceof VersionConflictError) return send(412, 'If-Match does not match the current version.');
 	if (error instanceof NotPermittedError) {
