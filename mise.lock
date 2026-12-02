@@ -33,20 +33,20 @@ checksum = "blake3:20d2638d5c862713b86d1a866ec441038476ac4f16fa728bf3b7b38d39f6c
 url = "https://awscli.amazonaws.com/AWSCLIV2-2.42.5.pkg"
 
 [[tools.eksctl]]
-version = "0.232.0"
+version = "0.231.0"
 backend = "aqua:eksctl-io/eksctl"
-specifiers = ["0.232.0"]
+specifiers = ["0.231.0"]
 
 [tools.eksctl."platforms.linux-x64"]
-checksum = "sha256:e71bc17ffbc177ff4c2bb0d844c81cd052420b5ea492f003120f1e73398f3373"
-url = "https://github.com/eksctl-io/eksctl/releases/download/v0.232.0/eksctl_Linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/eksctl-io/eksctl/releases/assets/768700242"
+checksum = "sha256:13cd1c4ae6ad3f74ea27aa1117c72e34ffa4ca8ff6d709261f7b1d7f411dc435"
+url = "https://github.com/eksctl-io/eksctl/releases/download/v0.231.0/eksctl_Linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/eksctl-io/eksctl/releases/assets/606503168"
 provenance = "cosign"
 
 [tools.eksctl."platforms.macos-arm64"]
-checksum = "sha256:40f8b447f8b2cc8484d46a43930296d64282008c98c14a023c37a1cc44d74ee5"
-url = "https://github.com/eksctl-io/eksctl/releases/download/v0.232.0/eksctl_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/eksctl-io/eksctl/releases/assets/768700232"
+checksum = "sha256:1e368bf18faf28bd3042bbf1ae1cc2430de8a80d60995898ccfca0423349f140"
+url = "https://github.com/eksctl-io/eksctl/releases/download/v0.231.0/eksctl_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/eksctl-io/eksctl/releases/assets/606503115"
 provenance = "cosign"
 
 [[tools."github:docker/compose"]]
@@ -177,17 +177,17 @@ url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform
 url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612680"
 
 [[tools.kubectl]]
-version = "1.37.3"
+version = "1.37.2"
 backend = "aqua:kubernetes/kubernetes/kubectl"
-specifiers = ["1.37.3"]
+specifiers = ["1.37.2"]
 
 [tools.kubectl."platforms.linux-x64"]
-checksum = "sha256:9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c"
-url = "https://dl.k8s.io/v1.37.3/bin/linux/amd64/kubectl"
+checksum = "sha256:c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4"
+url = "https://dl.k8s.io/v1.37.2/bin/linux/amd64/kubectl"
 
 [tools.kubectl."platforms.macos-arm64"]
-checksum = "sha256:7ac1234e7731e902e5ab2153e2ed29bbe7abddd7b0be5ffd94afb7df47da8f27"
-url = "https://dl.k8s.io/v1.37.3/bin/darwin/arm64/kubectl"
+checksum = "sha256:55701af0d51815ee335f240e48acf0959c3c23017ed3fa816e880c4a92bae581"
+url = "https://dl.k8s.io/v1.37.2/bin/darwin/arm64/kubectl"
 
 [[tools.node]]
 version = "26.13.1"
