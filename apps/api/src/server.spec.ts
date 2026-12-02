@@ -9,7 +9,7 @@ describe('api HTTP seam', () => {
 		} as unknown as pg.Pool;
 
 		const server = createApiServer({ pool: mockPool });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 		try {
@@ -29,7 +29,7 @@ describe('api HTTP seam', () => {
 		} as unknown as pg.Pool;
 
 		const server = createApiServer({ pool: mockPool });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 		try {
@@ -47,7 +47,7 @@ describe('api HTTP seam', () => {
 		} as unknown as pg.Pool;
 
 		const server = createApiServer({ pool: mockPool });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 		try {
@@ -67,7 +67,7 @@ describe('api HTTP seam', () => {
 
 async function withServer<T>(options: Parameters<typeof createApiServer>[0], run: (base: string) => Promise<T>) {
 	const server = createApiServer(options);
-	await new Promise<void>((resolve) => server.listen(0, resolve));
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 	try {
 		return await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
 	} finally {
