@@ -2,10 +2,10 @@ import { createSelector, createSlice, type PayloadAction } from '@reduxjs/toolki
 import type { Severity, WardEvent } from '@teleward/monitoring-protocol';
 import type { Vital } from '~/shell/status-mark';
 import type { AlertRow } from './alerts-client';
+import type { Connection } from '~/sse/sse-stream';
 import { vitalOf } from './vitals';
 
-/** Where the live connection is, as the page shows it. `offline` means the sign-in is gone: nothing retries. */
-export type Connection = 'connecting' | 'live' | 'reconnecting' | 'offline';
+export type { Connection };
 
 export interface AlertView {
 	id: string;
