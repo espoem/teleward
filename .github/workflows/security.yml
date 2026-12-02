@@ -136,6 +136,7 @@ jobs:
             trivy image \
               --severity HIGH,CRITICAL \
               --ignore-unfixed \
+              --ignorefile .trivyignore \
               --exit-code 1 \
               "teleward-${service}:local"
           done
