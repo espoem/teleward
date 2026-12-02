@@ -4,6 +4,17 @@ import { DEFAULT_MAX_BOX_BYTES, Fmp4FormatError, Fmp4Splitter, type Segment } fr
 /** Three seconds of real ffmpeg output (apps/stream-sim ffmpegArgs, `-t 3`): ftyp, moov, 3 GOPs, mfra. */
 const fixture = readFileSync(new URL('../test/fixtures/bed-3s.fmp4', import.meta.url));
 
+/** Best of five runs, in ms: the minimum filters out a runner pausing the process. */
+const fastestMs = (run: () => unknown): number => {
+	let best = Number.POSITIVE_INFINITY;
+	for (let attempt = 0; attempt < 5; attempt += 1) {
+		const started = performance.now();
+		run();
+		best = Math.min(best, performance.now() - started);
+	}
+	return best;
+};
+
 const box = (type: string, payload: Buffer = Buffer.alloc(0)) => {
 	const header = Buffer.alloc(8);
 	header.writeUInt32BE(8 + payload.length, 0);
@@ -75,10 +86,18 @@ describe('Fmp4Splitter on real ffmpeg output', () => {
 		expect(init!.bytes.equals(before)).toBe(true);
 	});
 
-	it('processes the fixture one byte at a time in under 200 ms', () => {
-		const started = performance.now();
-		feed(chunked(fixture, 1));
-		expect(performance.now() - started).toBeLessThan(200);
+	it('processes the fixture one byte at a time in linear time', () => {
+		// Sixteen times the media segments costs about 16x when linear and about 256x when quadratic. The ratio
+		// holds on a loaded runner, where a wall-clock limit flakes (G-19).
+		const [init] = feed([fixture]);
+		const media = fixture.subarray(init!.bytes.length);
+		const once = chunked(fixture, 1);
+		const sixteenTimes = chunked(Buffer.concat([fixture, ...Array.from({ length: 15 }, () => media)]), 1);
+		feed(sixteenTimes);
+		const single = fastestMs(() => feed(once));
+		const sixteen = fastestMs(() => feed(sixteenTimes));
+		// 64 sits between the two growth rates with a 4x margin on each side for runner noise.
+		expect(sixteen).toBeLessThan(Math.max(single, 1) * 64);
 	});
 });
 
@@ -246,10 +265,15 @@ describe('Fmp4Splitter hostile input', () => {
 		expect(() => splitter.push(sizeField(1025))).toThrow(Fmp4FormatError);
 	});
 
-	it('scans 50k tiny boxes in under 200 ms', () => {
-		const stream = Buffer.concat([ftyp, moov, ...Array.from({ length: 50_000 }, () => box('free'))]);
-		const started = performance.now();
-		expect(feed([stream])).toHaveLength(1);
-		expect(performance.now() - started).toBeLessThan(200);
+	it('scans tiny boxes in linear time', () => {
+		// A wall-clock limit flakes on a loaded runner (G-19). The ratio between two sizes does not:
+		// 16x the boxes costs about 16x when the scan is linear and about 256x when it is quadratic.
+		const smallStream = Buffer.concat([ftyp, moov, ...Array.from({ length: 5_000 }, () => box('free'))]);
+		const largeStream = Buffer.concat([ftyp, moov, ...Array.from({ length: 80_000 }, () => box('free'))]);
+		expect(feed([largeStream])).toHaveLength(1);
+		const small = fastestMs(() => feed([smallStream]));
+		const large = fastestMs(() => feed([largeStream]));
+		// 64 sits between the two growth rates with a 4x margin on each side for runner noise.
+		expect(large).toBeLessThan(Math.max(small, 1) * 64);
 	});
 });
