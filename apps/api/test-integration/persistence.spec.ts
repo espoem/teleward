@@ -1,8 +1,14 @@
 import type { AddressInfo } from 'node:net';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { Client } from 'pg';
 import { eq } from 'drizzle-orm';
 import { createDomainEvent } from '@teleward/domain';
-import { createDatabase, createDatabasePool, runMigrations } from '../src/infrastructure/persistence/database.js';
+import {
+	createDatabase,
+	createDatabasePool,
+	runMigrations,
+	TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY,
+} from '../src/infrastructure/persistence/database.js';
 import { appendToOutbox } from '../src/infrastructure/persistence/outbox.js';
 import { PatientMapper, type PatientEntity } from '../src/infrastructure/persistence/patient-mapper.js';
 import {
@@ -14,25 +20,19 @@ import {
 	outbox,
 } from '../src/infrastructure/persistence/schema.js';
 import { createApiServer } from '../src/server.js';
+import { createTestDatabase, type TestDatabase } from './support/database.js';
 
 describe('PostgreSQL 18.7 Persistence Integration', () => {
-	let container: StartedPostgreSqlContainer;
+	let database: TestDatabase;
 	let connectionUri: string;
 
 	beforeAll(async () => {
-		container = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine')
-			.withDatabase('teleward')
-			.withUsername('teleward')
-			.withPassword('teleward_test_password')
-			.start();
-
-		connectionUri = container.getConnectionUri();
-	}, 60000);
+		database = await createTestDatabase('persistence');
+		connectionUri = database.connectionUri;
+	});
 
 	afterAll(async () => {
-		if (container) {
-			await container.stop();
-		}
+		await database?.drop();
 	});
 
 	it('runs Drizzle 1.0.0-rc.6 migrations against PostgreSQL 18.7 and verifies bounded context tables exist', async () => {
@@ -163,13 +163,9 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 	});
 
 	it('serializes concurrent runMigrations calls on a fresh database', async () => {
-		// Use a fresh database name to avoid leftover state from other tests.
-		const adminPool = createDatabasePool(connectionUri);
-		const dbName = `teleward_conc_${Date.now()}`;
-		await adminPool.query(`CREATE DATABASE ${dbName}`);
-		await adminPool.end();
-
-		const baseUri = connectionUri.replace(/\/[^/]*$/, `/${dbName}`);
+		// A database of its own, so no state of other tests is there.
+		const fresh = await createTestDatabase('conc');
+		const baseUri = fresh.connectionUri;
 		const poolA = createDatabasePool(baseUri);
 		const dbA = createDatabase(poolA);
 
@@ -179,10 +175,38 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 			expect(Array.isArray(rows)).toBe(true);
 		} finally {
 			await poolA.end();
-			const cleanupPool = createDatabasePool(connectionUri);
-			await cleanupPool.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
-			await cleanupPool.end();
+			await fresh.drop();
 		}
+	});
+
+	it('stops a startup migration that waits for the advisory lock when its signal aborts (SIGTERM during start)', async () => {
+		const fresh = await createTestDatabase('abort');
+		const holder = new Client({ connectionString: fresh.connectionUri });
+		await holder.connect();
+		await holder.query('SELECT pg_advisory_lock($1::bigint)', [TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY.toString()]);
+		try {
+			const abort = new AbortController();
+			const waiting = runMigrations(fresh.connectionUri, undefined, abort.signal);
+			const outcome = waiting.then(
+				() => 'finished',
+				(error: unknown) => (error === abort.signal.reason ? 'aborted' : String(error)),
+			);
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			const started = Date.now();
+			abort.abort(new Error('shutting down'));
+			expect(await outcome).toBe('aborted');
+			expect(Date.now() - started).toBeLessThan(2000);
+			// Another run still works once the holder lets go: the aborted one left no lock or session behind.
+			await holder.query('SELECT pg_advisory_unlock($1::bigint)', [TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY.toString()]);
+			await runMigrations(fresh.connectionUri);
+		} finally {
+			await holder.end();
+			await fresh.drop();
+		}
+	});
+
+	it('refuses to start a migration whose signal is already aborted', async () => {
+		await expect(runMigrations(connectionUri, undefined, AbortSignal.abort(new Error('gone')))).rejects.toThrow('gone');
 	});
 
 	it('inserts outbox row together with state change in a transaction (both persist)', async () => {

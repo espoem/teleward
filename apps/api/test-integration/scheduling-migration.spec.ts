@@ -1,13 +1,13 @@
 import { cpSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import * as z from 'zod/mini';
 import { APPOINTMENT_STATUSES } from '@teleward/domain';
 import { StationId } from '@teleward/monitoring-protocol';
 import { Reason, SlotStart } from '@teleward/scheduling-protocol';
 import { getMigrationsFolder, runMigrations } from '../src/infrastructure/persistence/database.js';
+import { createTestDatabase, type TestDatabase } from './support/database.js';
 
 // The scheduling migration over rows the stub table could hold, and the parity of the model (zod/mini) and the
 // database (CHECK constraints) over one hostile table per bounded field (review checklist C and G).
@@ -34,21 +34,16 @@ async function withClient<T>(uri: string, run: (client: Client) => Promise<T>): 
 
 const modelAccepts = (schema: z.ZodMiniType, value: unknown) => z.safeParse(schema, value).success;
 
-let container: StartedPostgreSqlContainer;
-
-beforeAll(async () => {
-	container = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine').start();
-}, 60_000);
+const databases: TestDatabase[] = [];
 
 afterAll(async () => {
-	await container?.stop();
+	await Promise.all(databases.map((database) => database.drop()));
 });
 
 async function freshDatabase(name: string): Promise<string> {
-	await withClient(container.getConnectionUri(), (admin) => admin.query(`CREATE DATABASE ${name}`));
-	const url = new URL(container.getConnectionUri());
-	url.pathname = `/${name}`;
-	return url.toString();
+	const database = await createTestDatabase(name);
+	databases.push(database);
+	return database.connectionUri;
 }
 
 describe('the scheduling migration over legacy rows', () => {
