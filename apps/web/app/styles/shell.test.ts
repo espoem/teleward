@@ -80,7 +80,7 @@ export function literals(source: string, used = new Set<string>()): string[] {
 
 describe('shell stylesheets use tokens only', () => {
 	it('finds the stylesheets', () => {
-		expect(stylesheets).toEqual(['app.css', 'base.css', 'shell.css', 'tile.css']);
+		expect(stylesheets).toEqual(['app.css', 'base.css', 'scheduling.css', 'shell.css', 'tile.css']);
 	});
 
 	const used = new Set<string>();

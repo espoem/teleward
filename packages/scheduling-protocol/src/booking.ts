@@ -55,15 +55,18 @@ export type BookAppointmentRequest = z.infer<typeof BookAppointmentRequest>;
 
 /**
  * The request plus the rule that depends on the clock: a Slot must start in the future and within 90 days. The
- * clock is a parameter so the server and the tests control it; the form passes the browser's.
+ * clock is a parameter so the server and the tests control it; the form passes the browser's. The rule sits on the
+ * field itself, so the form reports it while other fields are still wrong.
  */
 export const bookAppointmentRequest = (now: () => Date) => {
-	const violates = (request: BookAppointmentRequest, expected: BookingWindowViolation) =>
-		bookingWindowViolation(new Date(request.start), now()) === expected;
-	return BookAppointmentRequest.check(
-		z.refine((request) => !violates(request, 'in-the-past'), { path: ['start'], error: 'in-the-past' }),
-		z.refine((request) => !violates(request, 'too-far-ahead'), { path: ['start'], error: 'too-far-ahead' }),
-	);
+	const violates = (start: string, expected: BookingWindowViolation) =>
+		bookingWindowViolation(new Date(start), now()) === expected;
+	return z.extend(BookAppointmentRequest, {
+		start: SlotStart.check(
+			z.refine((start) => !violates(start, 'in-the-past'), { error: 'in-the-past' }),
+			z.refine((start) => !violates(start, 'too-far-ahead'), { error: 'too-far-ahead' }),
+		),
+	});
 };
 
 export interface FieldError {
