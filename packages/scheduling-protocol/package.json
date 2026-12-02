@@ -29,7 +29,34 @@
 		"tslib": "2.9.1",
 		"zod": "4.6.7"
 	},
+	"devDependencies": {
+		"@arethetypeswrong/cli": "0.18.5",
+		"publint": "0.3.25"
+	},
 	"nx": {
-		"name": "scheduling-protocol"
+		"name": "scheduling-protocol",
+		"targets": {
+			"package-check": {
+				"executor": "nx:run-commands",
+				"options": {
+					"commands": [
+						"pnpm exec publint",
+						"pnpm exec attw --pack ."
+					],
+					"parallel": false,
+					"cwd": "packages/scheduling-protocol"
+				},
+				"dependsOn": [
+					"build"
+				],
+				"cache": false
+			},
+			"test": {
+				"dependsOn": [
+					"^build",
+					"package-check"
+				]
+			}
+		}
 	}
 }
