@@ -6,8 +6,10 @@
 	"devDependencies": {
 		"@aws-sdk/client-cognito-identity-provider": "3.1179.0",
 		"@aws-sdk/client-lambda": "3.1179.0",
+		"@types/ws": "8.18.2",
 		"fflate": "0.8.3",
 		"otpauth": "9.6.0",
+		"ws": "8.23.1",
 		"zod": "4.6.7"
 	},
 	"nx": {
