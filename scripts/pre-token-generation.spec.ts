@@ -1,4 +1,4 @@
-import { handler, PATIENT_ATTRIBUTE, type PreTokenGenerationEvent } from './pre-token-generation.ts';
+import { handler, type PreTokenGenerationEvent } from './pre-token-generation.ts';
 
 const ALL = [
 	'openid',
@@ -139,38 +139,22 @@ function claimsOf(out: PreTokenGenerationEvent): Record<string, unknown> {
 	return v1?.claimsToAddOrOverride ?? v2?.accessTokenGeneration.claimsToAddOrOverride ?? {};
 }
 
-const withAttribute = (groups: string[], value: string | undefined, version = '1'): PreTokenGenerationEvent => {
+/** A user whose attributes try to name a Patient, in any spelling a user could write. */
+const withAttribute = (groups: string[], name: string, version = '1'): PreTokenGenerationEvent => {
 	const base = event(groups, ALL, version);
-	return {
-		...base,
-		request: { ...base.request, userAttributes: value === undefined ? {} : { [PATIENT_ATTRIBUTE]: value } },
-	};
+	return { ...base, request: { ...base.request, userAttributes: { [name]: PATIENT_ID } } };
 };
 
-describe('the patient launch-context claim', () => {
-	it('adds `patient` for a patient login with the attribute, in the V1 and the V2 event', async () => {
-		expect(claimsOf(await handler(withAttribute(['patient'], PATIENT_ID)))['patient']).toBe(PATIENT_ID);
-		expect(claimsOf(await handler(withAttribute(['patient'], PATIENT_ID, '2')))).toEqual({ patient: PATIENT_ID });
-	});
-
-	it('adds nothing for a clinician, a user without a role, several roles or no attribute', async () => {
-		for (const groups of [['doctor'], ['nurse'], [], ['doctor', 'patient']]) {
-			expect(claimsOf(await handler(withAttribute(groups, PATIENT_ID)))['patient']).toBeUndefined();
-			expect(claimsOf(await handler(withAttribute(groups, PATIENT_ID, '2')))['patient']).toBeUndefined();
-		}
-		expect(claimsOf(await handler(withAttribute(['patient'], undefined)))['patient']).toBeUndefined();
-	});
-
-	it.each([
-		['upper case', PATIENT_ID.toUpperCase()],
-		['trailing newline', `${PATIENT_ID}\n`],
-		['leading space', ` ${PATIENT_ID}`],
-		['too short', PATIENT_ID.slice(0, -1)],
-		['too long', `${PATIENT_ID}0`],
-		['not hex', PATIENT_ID.replace('0192', 'zzzz')],
-		['empty', ''],
-		['control character', `${PATIENT_ID.slice(0, 8)}\u0001${PATIENT_ID.slice(9)}`],
-	])('adds no claim for an attribute that is not a lower-case UUID (%s)', async (_name, value) => {
-		expect(claimsOf(await handler(withAttribute(['patient'], value)))['patient']).toBeUndefined();
-	});
+describe('the patient link', () => {
+	// The api maps `sub` to a Patient in its own table. A claim built from a user attribute is what a user could forge.
+	it.each([['custom:patient_id'], ['custom:patient'], ['patient'], ['patient_id']])(
+		'never turns the attribute %s into a claim, for any role, in the V1 and the V2 event',
+		async (attribute) => {
+			for (const groups of [['patient'], ['doctor'], [], ['doctor', 'patient']]) {
+				for (const version of ['1', '2']) {
+					expect(claimsOf(await handler(withAttribute(groups, attribute, version)))['patient']).toBeUndefined();
+				}
+			}
+		},
+	);
 });

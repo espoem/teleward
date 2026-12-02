@@ -3,6 +3,8 @@ import express, { type Express, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type pg from 'pg';
 import type { AccessTokenVerifier } from '@teleward/identity';
+import { withLinkedPatient } from './identity/linked-patient.js';
+import { createDatabase } from './infrastructure/persistence/database.js';
 import { createDirectoryRouter } from './interface/http/directory-routes.js';
 import { errorHandler, sendProblem } from './interface/http/problem.js';
 import { sendOutcome } from './interface/http/fhir-outcome.js';
@@ -50,13 +52,14 @@ export function createExpressApp(options: ApiServerOptions): Express {
 
 	const {
 		pool,
-		accessTokens,
 		rateLimitPerMinute = 300,
 		directoryRateLimitPerMinute = 600,
 		trustProxyHops = 0,
 		development = false,
 		monitoring = { stationId: DEFAULT_STATION_ID, thresholds: DEFAULT_THRESHOLDS },
 	} = options;
+	// The Patient of a patient token comes from the api's own link table, never from the token (see linked-patient.ts).
+	const accessTokens = options.accessTokens && withLinkedPatient(options.accessTokens, createDatabase(pool));
 	// Off unless set, so a client cannot choose its rate-limit identity with a forged X-Forwarded-For.
 	if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 

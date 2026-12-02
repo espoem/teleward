@@ -19,6 +19,8 @@ const Env = z.object({
 	E2E_NURSE_TOTP_SECRET: nonEmpty,
 	E2E_PATIENT_EMAIL: z.email(),
 	E2E_PATIENT_PASSWORD: nonEmpty,
+	/** The patient's Cognito `sub`; `scheduling:seed` links it to the demo Patient in the api's database. */
+	E2E_PATIENT_SUB: nonEmpty,
 });
 
 type Role = 'doctor' | 'nurse' | 'patient';

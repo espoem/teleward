@@ -62,7 +62,7 @@ for (const account of accounts) {
 			expect(response.status()).toBe(200);
 			const bundle = (await response.json()) as { resourceType: string; type: string; entry?: unknown[] };
 			expect(bundle).toMatchObject({ resourceType: 'Bundle', type: 'searchset' });
-			// The seeded patient account is linked to one Patient (`custom:patient_id`), so a patient token sees at most that one.
+			// The seeded patient account is linked to one Patient (the api's `sub` link), so a patient token sees at most that one.
 			if (account.role === 'patient') expect((bundle.entry ?? []).length).toBeLessThanOrEqual(1);
 		});
 	});

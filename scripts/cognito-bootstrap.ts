@@ -11,11 +11,11 @@ import { strToU8, zipSync } from 'fflate';
 import * as otpauth from 'otpauth';
 import * as z from 'zod/mini';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
-import { PATIENT_ATTRIBUTE } from './pre-token-generation.ts';
 import { writePrivateFile } from './private-file.ts';
+import { acquireLock } from './run-lock.ts';
+import { poolUpdateInput } from './user-pool-update.ts';
 import {
 	DEFAULT_RESOURCE_SERVER as RESOURCE_SERVER,
-	DEMO_PATIENT_ID,
 	ROLES,
 	SMART_SCOPES,
 	type Role,
@@ -42,16 +42,8 @@ const LAMBDA_NAME = 'teleward-pre-token';
 // claim. The local clinicians belong to the one demo Station of the dashboard; the patient belongs to none.
 const STATION_GROUP = 'station-icu-1';
 const ENV_FILE = new URL('../.env.local', import.meta.url);
-
-// The SMART `patient` launch context: a patient's login names its Patient record in this custom attribute, and the
-// pre-token trigger turns it into the `patient` claim. The attribute is created with the pool and added to a pool
-// that predates it (Cognito never removes a custom attribute).
-const PATIENT_ATTRIBUTE_SCHEMA = {
-	Name: PATIENT_ATTRIBUTE.slice('custom:'.length),
-	AttributeDataType: 'String',
-	Mutable: true,
-	StringAttributeConstraints: { MinLength: '36', MaxLength: '36' },
-} as const;
+// One run at a time: two runs would each create a pool and leave `.env.local` pointing at one of them.
+const LOCK_FILE = new URL('../.env.local.lock', import.meta.url);
 
 const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
 
@@ -90,7 +82,6 @@ async function ensurePool(): Promise<string> {
 			UsernameAttributes: ['email'],
 			AutoVerifiedAttributes: ['email'],
 			MfaConfiguration: 'OPTIONAL',
-			Schema: [PATIENT_ATTRIBUTE_SCHEMA],
 			Policies: {
 				PasswordPolicy: {
 					MinimumLength: 8,
@@ -172,25 +163,18 @@ async function attachPreTokenTrigger(poolId: string, preTokenArn: string): Promi
 	process.exit(1);
 }
 
-/** Sets the pool's trigger. UpdateUserPool replaces unspecified settings on real Cognito, so it restates them. */
+/**
+ * Sets the pool's trigger. UpdateUserPool resets unspecified settings on real Cognito, so the call restates the
+ * pool as DescribeUserPool returns it (see user-pool-update.ts).
+ */
 async function setPreTokenTrigger(poolId: string, preTokenArn: string | undefined): Promise<void> {
+	const { UserPool } = await idp.send(new cognito.DescribeUserPoolCommand({ UserPoolId: poolId }));
 	await idp.send(
-		new cognito.UpdateUserPoolCommand({
-			UserPoolId: poolId,
-			MfaConfiguration: 'OPTIONAL',
-			AutoVerifiedAttributes: ['email'],
-			LambdaConfig: preTokenArn ? { PreTokenGeneration: preTokenArn } : {},
-		}),
+		new cognito.UpdateUserPoolCommand(poolUpdateInput(poolId, required(UserPool, 'user pool'), preTokenArn)),
 	);
 }
 
 async function configurePool(poolId: string): Promise<void> {
-	// A rerun finds the attribute already there: Cognito answers InvalidParameterException.
-	await ignoring('InvalidParameterException', () =>
-		idp.send(
-			new cognito.AddCustomAttributesCommand({ UserPoolId: poolId, CustomAttributes: [PATIENT_ATTRIBUTE_SCHEMA] }),
-		),
-	);
 	// Cognito MFA is per pool, not per group: OPTIONAL plus a TOTP device and preference on each clinician.
 	await idp.send(
 		new cognito.SetUserPoolMfaConfigCommand({
@@ -259,6 +243,8 @@ const ensureTestClient = (poolId: string) =>
 interface SeededUser {
 	email: string;
 	totpSecret: string | undefined;
+	/** The identity provider's stable user id (`sub`); the api links a patient's `sub` to a Patient record. */
+	subject: string;
 }
 
 /** Secrets of a previous run, so an enrolled TOTP device survives a rerun. */
@@ -305,27 +291,19 @@ async function seedUser(
 	previous: Record<string, string | undefined>,
 ): Promise<SeededUser> {
 	const email = `${role}@teleward.local`;
-	// The local patient is linked to the demo Patient record (`pnpm scheduling:seed` creates it).
-	const linkAttributes = role === 'patient' ? [{ Name: PATIENT_ATTRIBUTE, Value: DEMO_PATIENT_ID }] : [];
 	await ignoring(['UsernameExistsException', 'AliasExistsException'], () =>
 		idp.send(
 			new cognito.AdminCreateUserCommand({
 				UserPoolId: poolId,
 				Username: email,
 				MessageAction: 'SUPPRESS',
-				UserAttributes: [{ Name: 'email', Value: email }, { Name: 'email_verified', Value: 'true' }, ...linkAttributes],
+				UserAttributes: [
+					{ Name: 'email', Value: email },
+					{ Name: 'email_verified', Value: 'true' },
+				],
 			}),
 		),
 	);
-	if (linkAttributes.length > 0) {
-		await idp.send(
-			new cognito.AdminUpdateUserAttributesCommand({
-				UserPoolId: poolId,
-				Username: email,
-				UserAttributes: linkAttributes,
-			}),
-		);
-	}
 	await idp.send(
 		new cognito.AdminSetUserPasswordCommand({
 			UserPoolId: poolId,
@@ -340,11 +318,12 @@ async function seedUser(
 			new cognito.AdminAddUserToGroupCommand({ UserPoolId: poolId, Username: email, GroupName: STATION_GROUP }),
 		);
 	}
-	if (!REQUIRES_MFA[role]) return { email, totpSecret: undefined };
-
 	const user = await idp.send(new cognito.AdminGetUserCommand({ UserPoolId: poolId, Username: email }));
+	const subject = required(user.UserAttributes?.find((attribute) => attribute.Name === 'sub')?.Value, 'user sub');
+	if (!REQUIRES_MFA[role]) return { email, totpSecret: undefined, subject };
+
 	const kept = previous[`E2E_${role.toUpperCase()}_TOTP_SECRET`];
-	if (kept && user.UserMFASettingList?.includes('SOFTWARE_TOKEN_MFA')) return { email, totpSecret: kept };
+	if (kept && user.UserMFASettingList?.includes('SOFTWARE_TOKEN_MFA')) return { email, totpSecret: kept, subject };
 	if (user.UserMFASettingList?.includes('SOFTWARE_TOKEN_MFA')) {
 		// Enrolled by a run whose secret is gone: switch the device off so it can be enrolled again.
 		await idp.send(
@@ -355,7 +334,7 @@ async function seedUser(
 			}),
 		);
 	}
-	return { email, totpSecret: await enrollTotp(poolId, clientId, email) };
+	return { email, totpSecret: await enrollTotp(poolId, clientId, email), subject };
 }
 
 function renderEnv(poolId: string, clientId: string, testClientId: string, users: Record<Role, SeededUser>): string {
@@ -381,9 +360,13 @@ function renderEnv(poolId: string, clientId: string, testClientId: string, users
 		lines.push(`${prefix}_EMAIL=${users[role].email}`, `${prefix}_PASSWORD=${env.TELEWARD_LOCAL_PASSWORD}`);
 		if (users[role].totpSecret) lines.push(`${prefix}_TOTP_SECRET=${users[role].totpSecret}`);
 	}
+	// The patient's `sub`, for `pnpm scheduling:seed`: it links the account to the demo Patient in the api's database.
+	lines.push(`E2E_PATIENT_SUB=${users.patient.subject}`);
 	return `${lines.join('\n')}\n`;
 }
 
+// Released on every exit path, including an uncaught error and `process.exit`.
+process.once('exit', acquireLock(LOCK_FILE));
 const previous = previousTotpSecrets();
 const poolId = await ensurePool();
 const preTokenArn = await ensurePreTokenLambda(poolId);
@@ -391,14 +374,28 @@ await configurePool(poolId);
 const clientId = await ensureSpaClient(poolId);
 const testClientId = await ensureTestClient(poolId);
 const users = {} as Record<Role, SeededUser>;
+
 // The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
-// enrollment needs. Detach it while users are seeded and always attach it again, so a failed run cannot leave
-// the pool issuing tokens without the scope decisions.
-await setPreTokenTrigger(poolId, undefined);
+// enrollment needs. Detach it while users are seeded and attach it again on every exit path: the `finally` below,
+// and Ctrl-C or SIGTERM (a SIGKILL cannot be caught; the next run attaches it again).
+let detached = false;
+for (const [signal, code] of [
+	['SIGINT', 130],
+	['SIGTERM', 143],
+] as const) {
+	process.once(signal, () => {
+		console.error(`${signal}: attaching the pre-token trigger again before exit.`);
+		const done = detached ? attachPreTokenTrigger(poolId, preTokenArn) : Promise.resolve();
+		void done.finally(() => process.exit(code));
+	});
+}
 try {
+	detached = true;
+	await setPreTokenTrigger(poolId, undefined);
 	for (const role of ROLES) users[role] = await seedUser(poolId, testClientId, role, previous);
 } finally {
 	await attachPreTokenTrigger(poolId, preTokenArn);
+	detached = false;
 }
 writePrivateFile(ENV_FILE, renderEnv(poolId, clientId, testClientId, users));
 console.log(`Cognito bootstrap complete: pool ${poolId}, client ${clientId}. Wrote .env.local.`);

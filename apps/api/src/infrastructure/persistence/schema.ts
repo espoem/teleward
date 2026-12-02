@@ -72,6 +72,22 @@ export const users = pgTable('identity_users', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Identity: which Patient a login may act as. The api owns this link, and only the api and the bootstrap write it:
+// the access token's `sub` (assigned by the identity provider, not editable by the user) maps to one Patient. No
+// token claim or user attribute is trusted for it. A login without a row acts for no Patient (fail closed).
+export const patientLinks = pgTable(
+	'identity_patient_links',
+	{
+		subject: text('subject').primaryKey(),
+		patientId: uuid('patient_id')
+			.notNull()
+			.unique()
+			.references(() => clinicalPatients.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [check('identity_patient_links_subject_text', sql`${table.subject} ~ '^[\\x21-\\x7e]{1,128}$'`)],
+);
+
 // 2. Scheduling bounded context: Appointments. A Slot is the 30-minute window starting at `scheduled_at` (UTC, on
 // the hour or half hour) at one Station. Status is the FHIR R4 AppointmentStatus subset of the domain model.
 export const APPOINTMENT_STATUS_LIST = APPOINTMENT_STATUSES;

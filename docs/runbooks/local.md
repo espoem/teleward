@@ -294,13 +294,13 @@ The stream is `GET /stations/:stationId/events` with the access token in an `Aut
 
 ## 19. Booking and the WaitingRoom
 
-A patient books a Slot, arrives and watches their position; a clinician calls the next patient ([ADR 0011](../adr/0011-booking-and-waitingroom.md)). The seeded patient account is linked to a fixed demo Patient through the Cognito attribute `custom:patient_id`. The bootstrap of section 5 sets the attribute and the row of that Patient must exist, so after the api has migrated the database run the idempotent seed (it refuses a database that is not on localhost):
+A patient books a Slot, arrives and watches their position; a clinician calls the next patient ([ADR 0011](../adr/0011-booking-and-waitingroom.md)). The seeded patient account is linked to a fixed demo Patient by the api's own table `identity_patient_links` (the account's `sub` to the Patient), not by anything in the token. The bootstrap of section 5 writes the account's `sub` into `.env.local` as `E2E_PATIENT_SUB`; after the api has migrated the database, the idempotent seed creates the Patient and the link. It refuses a database that is not on this machine, and a `DATABASE_URL` with a `host`, `hostaddr` or `service` parameter:
 
 ```sh
 mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward pnpm scheduling:seed
 ```
 
-Run `pnpm identity:bootstrap` again after pulling this change and sign in again, so the token carries the `patient` claim and the `Appointment` scopes. Then, in the web app (`http://localhost:5173`):
+Run `pnpm identity:bootstrap` and then the seed again after pulling this change, and sign in again, so the token carries the `Appointment` scopes and the seed links the new `sub`. Then, in the web app (`http://localhost:5173`):
 
 1. Sign in as the patient. The page "My appointments" holds the booking form. Errors appear after you touch a field and leave it (`:user-invalid`), and go away when the value is fixed.
 2. Book a time on the hour or half hour, 1 minute to 90 days ahead. The same Slot cannot be booked twice (409, "That Slot was just taken").

@@ -72,7 +72,7 @@ describe('access (F1)', () => {
 
 	it('gives a patient token only its own Patient and a patient token with no link an error', async () => {
 		const [mine, other] = await seedPatients(production, 2, 'Scoped');
-		const own = await persistedPage(production, await production.token(PATIENT, { patient: mine }), { first: 50 });
+		const own = await persistedPage(production, await production.patientToken(PATIENT, mine!), { first: 50 });
 		expect(own.body.data.patients.edges.map((edge: any) => edge.node.id)).toEqual([mine]);
 		expect(own.body.data.patients.totalCount).toBe(1);
 		expect(JSON.stringify(own.body)).not.toContain(other);

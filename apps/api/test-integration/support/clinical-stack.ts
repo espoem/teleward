@@ -16,6 +16,8 @@ export interface ClinicalStack {
 	base: string;
 	/** A signed access token carrying exactly these scopes and claims. */
 	token(scope: string, claims?: Record<string, unknown>): Promise<string>;
+	/** A token of a new login that the api's own link table maps to this Patient (which must exist). */
+	patientToken(scope: string, patientId: string): Promise<string>;
 	stop(): Promise<void>;
 }
 
@@ -49,6 +51,11 @@ export async function startClinicalStack(
 		connectionUri,
 		base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 		token: (scope, claims = {}) => sign(privateKey, scope, claims),
+		async patientToken(scope, patientId) {
+			const sub = crypto.randomUUID();
+			await pool.query('INSERT INTO identity_patient_links (subject, patient_id) VALUES ($1, $2)', [sub, patientId]);
+			return sign(privateKey, scope, { sub });
+		},
 		async stop() {
 			const closed = new Promise<void>((resolve) => server.close(() => resolve()));
 			server.endStreams();

@@ -112,7 +112,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Encounter** (Scheduling's use): the in-progress consultation "call next" opens. It links to the Appointment it fulfils and to the Patient.
 - **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until the AI triage of ticket 22 assigns it; a clinician can change it by hand.
 - **Position**: where a patient stands in the WaitingRoom, 1 for the next to be called. A patient sees only their own.
-- **Patient claim**: the `patient` claim of an access token, the id of the Patient the account is linked to. The api reads who is booking from it, never from the request.
+- **Patient link**: the api's own row that maps a login's `sub` to one Patient (`identity_patient_links`). The api reads who is booking from it, never from the request or from a token claim.
 - **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
 - **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
 - **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.

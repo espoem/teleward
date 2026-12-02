@@ -25,20 +25,8 @@ function granted(groups: readonly string[]): readonly string[] {
 	return roles.length === 1 ? ROLE_SCOPES[roles[0]!] : [];
 }
 
-/** The Cognito custom attribute that links a patient's login to their Patient record. */
-export const PATIENT_ATTRIBUTE = 'custom:patient_id';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/**
- * The SMART `patient` launch-context claim: the Patient a `patient/*` token is limited to. Only a user whose single
- * role is `patient` gets it, and only when the attribute holds a lower-case UUID. The api validates it again.
- */
-function patientClaim(event: PreTokenGenerationEvent): Record<string, string> {
-	const groups = event.request.groupConfiguration?.groupsToOverride ?? [];
-	const roles = ROLES.filter((role) => groups.includes(role));
-	const id = event.request.userAttributes?.[PATIENT_ATTRIBUTE];
-	return roles.length === 1 && roles[0] === 'patient' && id !== undefined && UUID.test(id) ? { patient: id } : {};
-}
+// No claim names a Patient. The api maps the token's `sub` to a Patient in its own table, because every user
+// attribute or claim that originates in the pool could be influenced by the user. See docs/adr/0011.
 
 export async function handler(event: PreTokenGenerationEvent): Promise<PreTokenGenerationEvent> {
 	const requested = event.request.scopes ?? [];
@@ -55,19 +43,17 @@ export async function handler(event: PreTokenGenerationEvent): Promise<PreTokenG
 		// Real Cognito (V2 event): remove everything not kept from the access token. The scopes that stay keep
 		// their resource server prefix; the api strips it with the same normalizeScope.
 		const suppressed = requested.filter((scope) => !kept.includes(scope));
-		const claims = patientClaim(event);
 		event.response = {
 			claimsAndScopeOverrideDetails: {
 				accessTokenGeneration: {
 					scopesToSuppress: suppressed,
-					...(claims.patient ? { claimsToAddOrOverride: claims } : {}),
 				},
 			},
 		};
 	} else {
 		// floci (V1 event): replace the scope claim with the kept scopes in their bare form.
 		const scope = kept.map((name) => normalizeScope(name, DEFAULT_RESOURCE_SERVER)).join(' ');
-		event.response = { claimsOverrideDetails: { claimsToAddOrOverride: { scope, ...patientClaim(event) } } };
+		event.response = { claimsOverrideDetails: { claimsToAddOrOverride: { scope } } };
 	}
 	return event;
 }

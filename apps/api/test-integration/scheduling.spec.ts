@@ -47,10 +47,10 @@ async function createPatient(name = 'Waiting Patient'): Promise<string> {
 	return ((await response.json()) as { id: string }).id;
 }
 
-/** A patient with a token that carries their id, as the pre-token trigger issues it. */
+/** A patient whose login the api links to their Patient record by `sub`. */
 async function newPatient(name?: string): Promise<{ id: string; headers: Record<string, string> }> {
 	const id = await createPatient(name);
-	return { id, headers: bearer(await stack.token(PATIENT_BOOKING, { patient: id })) };
+	return { id, headers: bearer(await stack.patientToken(PATIENT_BOOKING, id)) };
 }
 
 const json = (headers: Record<string, string>) => ({ ...headers, 'content-type': 'application/json' });
@@ -164,6 +164,33 @@ describe('booking', () => {
 		expect((await book({})).status).toBe(401);
 		const both = bearer(await stack.token(`${PATIENT_BOOKING} user/Appointment.*`, { patient: crypto.randomUUID() }));
 		expect((await book(both)).status).toBe(403);
+	});
+
+	it('ignores a `patient` claim: a login linked to one Patient cannot act as another by forging the claim', async () => {
+		const victim = await newPatient('Victim');
+		const victimAppointment = await bookedAppointment(victim);
+		const mine = await createPatient('Attacker');
+		const sub = crypto.randomUUID();
+		await stack.pool.query('INSERT INTO identity_patient_links (subject, patient_id) VALUES ($1, $2)', [sub, mine]);
+		const forged = bearer(
+			await stack.token(PATIENT_BOOKING, { sub, patient: victim.id, 'custom:patient_id': victim.id }),
+		);
+		expect((await join(victim, victimAppointment)).status).toBe(200);
+		expect((await api('GET', `/appointments/${victimAppointment}/waiting-room`, forged)).status).toBe(404);
+		expect((await api('GET', `/fhir/Appointment/${victimAppointment}`, forged)).status).toBe(404);
+		const seen = await api('GET', `/fhir/Appointment?patient=${victim.id}`, forged);
+		expect(seen.body.entry ?? []).toEqual([]);
+		expect((await book(forged, nextSlot())).status).toBe(201);
+		const stored = await stack.pool.query('SELECT patient_id FROM scheduling_appointments ORDER BY id DESC LIMIT 1');
+		expect(stored.rows[0].patient_id).toBe(mine);
+	});
+
+	it('fails closed without a link: a patient token whose sub maps to no Patient gets 403 even when it claims one', async () => {
+		const someone = await newPatient('Someone');
+		const unlinked = bearer(await stack.token(PATIENT_BOOKING, { patient: someone.id }));
+		expect((await book(unlinked)).status).toBe(403);
+		expect((await api('GET', '/fhir/Appointment', unlinked)).status).toBe(403);
+		expect((await api('GET', `/appointments/${crypto.randomUUID()}/waiting-room`, unlinked)).status).toBe(403);
 	});
 
 	it('gives one of many simultaneous bookings of a Slot the Slot and the rest a 409 (the unique index decides)', async () => {

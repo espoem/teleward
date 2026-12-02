@@ -128,7 +128,7 @@ describe('write scopes (F2)', () => {
 
 	it('denies a patient token every write', async () => {
 		const { id } = await createPatient();
-		const patient = await stack.token(PATIENT, { patient: id });
+		const patient = await stack.patientToken(PATIENT, id);
 		expect((await call('POST', '/fhir/Patient', patient, patientBody())).status).toBe(403);
 		expect((await call('PUT', `/fhir/Patient/${id}`, patient, patientBody(), { 'if-match': '*' })).status).toBe(403);
 	});
@@ -142,7 +142,7 @@ describe('patient compartment (F2)', () => {
 		const otherEncounter = await call('POST', '/fhir/Encounter', doctor, encounterBody(other.id));
 		const myObservation = await call('POST', '/fhir/Observation', doctor, observationBody(mine.id));
 		const otherObservation = await call('POST', '/fhir/Observation', doctor, observationBody(other.id));
-		const token = await stack.token(PATIENT, { patient: mine.id });
+		const token = await stack.patientToken(PATIENT, mine.id);
 
 		expect((await call('GET', `/fhir/Patient/${mine.id}`, token)).status).toBe(200);
 		expect((await call('GET', `/fhir/Encounter/${myEncounter.body.id}`, token)).status).toBe(200);
@@ -177,10 +177,21 @@ describe('patient compartment (F2)', () => {
 		}
 	});
 
+	it('ignores a `patient` claim in the token: only the api link names the Patient', async () => {
+		const mine = await createPatient();
+		const other = await createPatient();
+		const linked = await stack.patientToken(PATIENT, mine.id);
+		const forgedSub = JSON.parse(Buffer.from(linked.split('.')[1]!, 'base64url').toString()).sub as string;
+		const forged = await stack.token(PATIENT, { sub: forgedSub, patient: other.id });
+		const response = await call('GET', `/fhir/Patient/${other.id}`, forged);
+		expect(response.status).toBe(404);
+		expect((await call('GET', `/fhir/Patient/${mine.id}`, forged)).status).toBe(200);
+	});
+
 	it('ignores a patient id the client sends outside the token', async () => {
 		const mine = await createPatient();
 		const other = await createPatient();
-		const token = await stack.token(PATIENT, { patient: mine.id });
+		const token = await stack.patientToken(PATIENT, mine.id);
 		const response = await call('GET', `/fhir/Patient/${other.id}`, token, undefined, { 'x-patient': other.id });
 		expect(response.status).toBe(404);
 	});
