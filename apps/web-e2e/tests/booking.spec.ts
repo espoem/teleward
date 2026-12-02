@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { localDatabaseConfig } from '../../../scripts/local-database.ts';
+import { DEMO_PATIENT_ID } from '../../../scripts/seed-demo-patient.ts';
 import { apiUrl, loadEnv } from '../support/env.ts';
 import { linkDemoPatient } from '../support/seed.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
@@ -32,7 +35,7 @@ function freshSlot(): { local: string; instant: string } {
 
 async function withDatabase<T>(run: (client: Client) => Promise<T>): Promise<T> {
 	if (!DATABASE_URL) throw new Error('DATABASE_URL must point at the database the api uses');
-	const client = new Client({ connectionString: DATABASE_URL });
+	const client = new Client(localDatabaseConfig(DATABASE_URL));
 	await client.connect();
 	try {
 		return await run(client);
@@ -53,6 +56,19 @@ test.beforeAll(async () => {
 		),
 	);
 });
+
+// Closes what an earlier test or run left open for the demo Patient, so the page lists only what this test books.
+test.beforeEach(async () => {
+	await withDatabase((client) =>
+		client.query(
+			"UPDATE scheduling_appointments SET status = 'cancelled', version = version + 1 WHERE patient_id = $1 AND status IN ('proposed', 'booked', 'arrived')",
+			[DEMO_PATIENT_ID],
+		),
+	);
+});
+
+/** A reason no other test or run used: the one handle that finds this test's own rows on the page and in the database. */
+const uniqueReason = (base: string) => `${base} ${randomUUID().slice(0, 8)}`;
 
 const reason = (page: Page) => page.getByLabel('Reason for the visit');
 const when = (page: Page) => page.getByLabel('Date and time');
@@ -96,8 +112,9 @@ test('a patient books: errors show after interaction, never before, and clear wh
 
 	// Fix both: the errors go away, and the field says so to assistive technology.
 	const slot = freshSlot();
+	const chestPain = uniqueReason('Chest pain since morning');
 	await when(page).fill(slot.local);
-	await reason(page).fill('Chest pain since morning');
+	await reason(page).fill(chestPain);
 	await expect(page.locator('.field-error:visible')).toHaveCount(0);
 	await expect(reason(page)).toHaveAttribute('aria-invalid', 'false');
 	await expect(reason(page)).not.toHaveAttribute('aria-describedby', new RegExp(errorId!));
@@ -106,7 +123,7 @@ test('a patient books: errors show after interaction, never before, and clear wh
 	await expect(page.getByRole('heading', { name: 'Appointment booked' })).toBeVisible();
 
 	// The Appointment is a FHIR resource of the patient, listed on the page and through the FHIR search.
-	await expect(page.getByRole('listitem').filter({ hasText: 'Chest pain since morning' })).toBeVisible();
+	await expect(page.getByRole('listitem').filter({ hasText: chestPain })).toBeVisible();
 	const search = await request.get(`${apiUrl}/fhir/Appointment?status=booked`, {
 		headers: { authorization: `Bearer ${accessToken}` },
 	});
@@ -128,25 +145,28 @@ test('a patient sees their position update live while a clinician calls the next
 }) => {
 	const slotMine = freshSlot();
 	const slotEarlier = freshSlot();
+	const coughReason = uniqueReason('Cough and fever');
+	const earlierReason = uniqueReason('Earlier visit');
 	// Someone arrived five minutes ago: they are ahead of the patient, so the patient joins at number 2.
-	const earlier = await withDatabase(async (client) => {
+	const earlierAppointmentId = await withDatabase(async (client) => {
 		const patient = await client.query(
 			"INSERT INTO clinical_patients (name, birth_date) VALUES ('E2E Earlier Patient', '1985-05-05') RETURNING id",
 		);
-		await client.query(
-			"INSERT INTO scheduling_appointments (patient_id, station_id, scheduled_at, reason, status, arrived_at) VALUES ($1, $2, $3, 'Earlier visit', 'arrived', now() - interval '5 minutes')",
-			[patient.rows[0].id, STATION, slotEarlier.instant],
+		const appointment = await client.query(
+			"INSERT INTO scheduling_appointments (patient_id, station_id, scheduled_at, reason, status, arrived_at) VALUES ($1, $2, $3, $4, 'arrived', now() - interval '5 minutes') RETURNING id",
+			[patient.rows[0].id, STATION, slotEarlier.instant, earlierReason],
 		);
-		return patient.rows[0].id as string;
+		return appointment.rows[0].id as string;
 	});
-	expect(earlier).toBeTruthy();
 
 	await signInThroughHostedLogin(page, patientAccount);
-	await book(page, slotMine, 'Cough and fever');
+	await book(page, slotMine, coughReason);
 	await expect(page.getByRole('heading', { name: 'Appointment booked' })).toBeVisible();
+	// The row of this test's own booking, once the refreshed list shows it.
 	await page
+		.getByRole('listitem')
+		.filter({ hasText: coughReason })
 		.getByRole('link', { name: /Open the appointment/ })
-		.first()
 		.click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Your visit' })).toBeVisible();
 	await expect(page.getByText('Not arrived', { exact: true })).toBeVisible();
@@ -184,12 +204,17 @@ test('a patient sees their position update live while a clinician calls the next
 		await clinicianContext.close();
 	}
 
-	// Each call opened an in-progress Encounter linked to its Appointment.
-	const encounters = await withDatabase((client) =>
-		client.query(
-			"SELECT count(*)::int AS n FROM clinical_encounters e JOIN scheduling_appointments a ON a.id = e.appointment_id WHERE a.station_id = $1 AND a.reason IN ('Earlier visit', 'Cough and fever') AND e.status = 'in-progress'",
-			[STATION],
-		),
-	);
-	expect(encounters.rows[0].n).toBeGreaterThanOrEqual(2);
+	// Each of the two calls opened an in-progress Encounter linked to its own Appointment (the ids this test created).
+	const encounters = await withDatabase(async (client) => {
+		const mine = await client.query('SELECT id FROM scheduling_appointments WHERE patient_id = $1 AND reason = $2', [
+			DEMO_PATIENT_ID,
+			coughReason,
+		]);
+		expect(mine.rows).toHaveLength(1);
+		return client.query(
+			"SELECT count(*)::int AS n FROM clinical_encounters WHERE appointment_id = ANY($1) AND status = 'in-progress'",
+			[[earlierAppointmentId, mine.rows[0].id]],
+		);
+	});
+	expect(encounters.rows[0].n).toBe(2);
 });

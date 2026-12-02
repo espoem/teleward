@@ -8,6 +8,8 @@ import { Client } from 'pg';
 import { DEMO_PATIENT_ID } from '../packages/domain/src/identity/scopes.ts';
 import { localDatabaseConfig } from './local-database.ts';
 
+export { DEMO_PATIENT_ID };
+
 /** Inserts the demo Patient when it is missing and points the link at `patientSubject`. True when it created the Patient. */
 export async function seedDemoPatient(databaseUrl: string, patientSubject: string): Promise<boolean> {
 	const client = new Client(localDatabaseConfig(databaseUrl));
