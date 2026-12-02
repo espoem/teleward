@@ -17,14 +17,15 @@ for (const account of accounts) {
 			await expect(page.getByText(`Role: ${account.role}`)).toBeVisible();
 			expect(await storageLengths(page)).toEqual({ local: 0, session: 0 });
 
-			// The shell is role-aware and fails closed: clinicians get the four entries, a patient only a notice.
+			// The shell is role-aware and fails closed: clinicians get the four entries, a patient the booking page and no menu.
 			const menu = page.getByRole('navigation', { name: 'Main' });
 			if (account.role === 'patient') {
 				await expect(menu).toHaveCount(0);
-				await expect(page.getByRole('heading', { level: 1, name: 'No access to the monitoring area' })).toBeVisible();
+				await expect(page.getByRole('heading', { level: 1, name: 'My appointments' })).toBeVisible();
+				await expect(page.getByRole('heading', { name: 'No access to the monitoring area' })).toHaveCount(0);
 			} else {
 				await expect(menu.getByRole('listitem')).toHaveText([/^Stations/, /^Alerts/, /^Patients/, /^Schedule/]);
-				await expect(menu.getByRole('link')).toHaveCount(3);
+				await expect(menu.getByRole('link')).toHaveCount(4);
 				await expect(page.getByRole('heading', { level: 1, name: 'Stations' })).toBeVisible();
 			}
 
@@ -50,24 +51,19 @@ for (const account of accounts) {
 			const scopes = scopesOf(accessToken);
 			// The trigger grants each role exactly its own SMART scopes; only clinicians write.
 			expect(scopes.includes('patient/*.read')).toBe(account.role === 'patient');
+			expect(scopes.includes('patient/Appointment.*')).toBe(account.role === 'patient');
+			expect(scopes.includes('user/Appointment.*')).toBe(account.role !== 'patient');
 			expect(scopes.includes('user/*.read')).toBe(account.role !== 'patient');
 			expect(scopes.includes('user/*.write')).toBe(account.role !== 'patient');
 			const response = await request.get(`${apiUrl}/fhir/Patient`, {
 				headers: { authorization: `Bearer ${accessToken}` },
 			});
 
-			if (account.role === 'patient') {
-				// A patient token the identity provider linked to no Patient reads nothing. FHIR errors are OperationOutcomes.
-				expect(response.status()).toBe(403);
-				expect(response.headers()['content-type']).toContain('application/fhir+json');
-				expect(await response.json()).toMatchObject({
-					resourceType: 'OperationOutcome',
-					issue: [{ code: 'forbidden' }],
-				});
-			} else {
-				expect(response.status()).toBe(200);
-				expect(await response.json()).toMatchObject({ resourceType: 'Bundle', type: 'searchset' });
-			}
+			expect(response.status()).toBe(200);
+			const bundle = (await response.json()) as { resourceType: string; type: string; entry?: unknown[] };
+			expect(bundle).toMatchObject({ resourceType: 'Bundle', type: 'searchset' });
+			// The seeded patient account is linked to one Patient (`custom:patient_id`), so a patient token sees at most that one.
+			if (account.role === 'patient') expect((bundle.entry ?? []).length).toBeLessThanOrEqual(1);
 		});
 	});
 }

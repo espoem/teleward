@@ -1,0 +1,195 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Client } from 'pg';
+import { seedDemoPatient } from '../../../scripts/seed-demo-patient.ts';
+import { loadEnv } from '../support/env.ts';
+import { signInThroughHostedLogin } from '../support/sign-in.ts';
+
+// Booking and the WaitingRoom through the real stack: hosted login, the api on PostgreSQL, the web app in a browser.
+// One patient account (linked to the demo Patient by `custom:patient_id`) books and waits; a clinician of the Station
+// calls the next patient from a second browser context.
+const { accounts } = loadEnv();
+const patientAccount = accounts.find((account) => account.role === 'patient')!;
+const doctor = accounts.find((account) => account.role === 'doctor')!;
+const DATABASE_URL = process.env.DATABASE_URL;
+const STATION = 'icu-1';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const used = new Set<string>();
+
+/** A Slot no other test of this run uses, 3 to 80 days ahead, on the hour or half hour (local time). */
+function freshSlot(): { local: string; instant: string } {
+	for (;;) {
+		const date = new Date();
+		date.setDate(date.getDate() + 3 + Math.floor(Math.random() * 77));
+		date.setHours(6 + Math.floor(Math.random() * 12), Math.random() < 0.5 ? 0 : 30, 0, 0);
+		const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+		if (!used.has(local)) {
+			used.add(local);
+			return { local, instant: date.toISOString() };
+		}
+	}
+}
+
+async function withDatabase<T>(run: (client: Client) => Promise<T>): Promise<T> {
+	if (!DATABASE_URL) throw new Error('DATABASE_URL must point at the database the api uses');
+	const client = new Client({ connectionString: DATABASE_URL });
+	await client.connect();
+	try {
+		return await run(client);
+	} finally {
+		await client.end();
+	}
+}
+
+test.beforeAll(async () => {
+	if (!DATABASE_URL) throw new Error('DATABASE_URL must point at the database the api uses');
+	// The seeded patient account is linked to this Patient; the api migrated the database when it started.
+	await seedDemoPatient(DATABASE_URL);
+	// The database outlives a run: close what earlier runs left open, so the queue starts empty and Slots are free.
+	await withDatabase((client) =>
+		client.query(
+			"UPDATE scheduling_appointments SET status = 'cancelled', version = version + 1 WHERE station_id = $1 AND status IN ('proposed', 'booked', 'arrived')",
+			[STATION],
+		),
+	);
+});
+
+const reason = (page: Page) => page.getByLabel('Reason for the visit');
+const when = (page: Page) => page.getByLabel('Date and time');
+
+async function book(page: Page, slot: { local: string }, why: string) {
+	await when(page).fill(slot.local);
+	await reason(page).fill(why);
+	await page.getByRole('button', { name: 'Book' }).click();
+}
+
+test('a patient books: errors show after interaction, never before, and clear when fixed', async ({
+	page,
+	request,
+}) => {
+	const accessToken = await signInThroughHostedLogin(page, patientAccount);
+	await expect(page.getByRole('heading', { level: 1, name: 'My appointments' })).toBeVisible();
+
+	// Nothing is wrong on arrival: no error text and no red field before the user has touched anything.
+	await expect(page.locator('.field-error:visible')).toHaveCount(0);
+	await expect(reason(page)).toHaveAttribute('aria-invalid', 'false');
+	const quietBorder = await reason(page).evaluate((element) => getComputedStyle(element).borderTopWidth);
+
+	// A reason that is too short: after the user leaves the field, `:user-invalid` styles it and the text appears.
+	await reason(page).fill('x');
+	await when(page).focus();
+	const tooShort = page.getByText('Write at least 3 characters.');
+	await expect(tooShort).toBeVisible();
+	await expect(reason(page)).toHaveAttribute('aria-invalid', 'true');
+	const errorId = await tooShort.getAttribute('id');
+	await expect(reason(page)).toHaveAttribute('aria-describedby', new RegExp(errorId!));
+	expect(await reason(page).evaluate((element) => getComputedStyle(element).borderTopWidth)).not.toBe(quietBorder);
+	expect(await reason(page).evaluate((element) => element.matches(':user-invalid'))).toBe(true);
+
+	// A time in the past is refused with its own words.
+	await when(page).fill('2020-01-01T10:00');
+	// Playwright's `fill` sets the value without a keystroke; one real edit of a segment is the user's touch.
+	await when(page).press('ArrowUp');
+	await when(page).press('ArrowDown');
+	await reason(page).focus();
+	await expect(page.getByText('Pick a time in the future.')).toBeVisible();
+
+	// Fix both: the errors go away, and the field says so to assistive technology.
+	const slot = freshSlot();
+	await when(page).fill(slot.local);
+	await reason(page).fill('Chest pain since morning');
+	await expect(page.locator('.field-error:visible')).toHaveCount(0);
+	await expect(reason(page)).toHaveAttribute('aria-invalid', 'false');
+	await expect(reason(page)).not.toHaveAttribute('aria-describedby', new RegExp(errorId!));
+
+	await page.getByRole('button', { name: 'Book' }).click();
+	await expect(page.getByRole('heading', { name: 'Appointment booked' })).toBeVisible();
+
+	// The Appointment is a FHIR resource of the patient, listed on the page and through the FHIR search.
+	await expect(page.getByRole('listitem').filter({ hasText: 'Chest pain since morning' })).toBeVisible();
+	const search = await request.get('http://localhost:3000/fhir/Appointment?status=booked', {
+		headers: { authorization: `Bearer ${accessToken}` },
+	});
+	expect(search.status()).toBe(200);
+	const bundle = (await search.json()) as {
+		entry?: Array<{ resource: { start: string; reasonCode: Array<{ text: string }> } }>;
+	};
+	expect(bundle.entry?.map((entry) => entry.resource.start)).toContain(slot.instant);
+
+	// The same Slot again: the api refuses it, and the page says so in words.
+	await page.getByRole('button', { name: 'Book another' }).click();
+	await book(page, slot, 'Second try for the same Slot');
+	await expect(page.getByRole('alert')).toContainText('That Slot was just taken. Pick another time.');
+});
+
+test('a patient sees their position update live while a clinician calls the next patient', async ({
+	page,
+	browser,
+}) => {
+	const slotMine = freshSlot();
+	const slotEarlier = freshSlot();
+	// Someone arrived five minutes ago: they are ahead of the patient, so the patient joins at number 2.
+	const earlier = await withDatabase(async (client) => {
+		const patient = await client.query(
+			"INSERT INTO clinical_patients (name, birth_date) VALUES ('E2E Earlier Patient', '1985-05-05') RETURNING id",
+		);
+		await client.query(
+			"INSERT INTO scheduling_appointments (patient_id, station_id, scheduled_at, reason, status, arrived_at) VALUES ($1, $2, $3, 'Earlier visit', 'arrived', now() - interval '5 minutes')",
+			[patient.rows[0].id, STATION, slotEarlier.instant],
+		);
+		return patient.rows[0].id as string;
+	});
+	expect(earlier).toBeTruthy();
+
+	await signInThroughHostedLogin(page, patientAccount);
+	await book(page, slotMine, 'Cough and fever');
+	await expect(page.getByRole('heading', { name: 'Appointment booked' })).toBeVisible();
+	await page
+		.getByRole('link', { name: /Open the appointment/ })
+		.first()
+		.click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Your visit' })).toBeVisible();
+	await expect(page.getByText('Not arrived', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'I have arrived' }).click();
+	await expect(page.getByText('Waiting', { exact: true })).toBeVisible();
+	await expect(page.locator('.queue-number')).toHaveText('2');
+	await expect(page.getByText('Live', { exact: true })).toBeVisible();
+
+	// The clinician of the Station, in a second browser: the queue lists both, the earlier one first.
+	const clinicianContext = await browser.newContext();
+	try {
+		const clinician = await clinicianContext.newPage();
+		await signInThroughHostedLogin(clinician, doctor);
+		await clinician.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Schedule' }).click();
+		await expect(clinician).toHaveURL('/signed-in/schedule');
+		await expect(clinician.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible();
+		const rows = clinician.getByRole('row');
+		await expect(rows.nth(1)).toContainText('E2E Earlier Patient');
+		await expect(rows.nth(2)).toContainText('Demo Patient');
+
+		// Call next: the earlier patient is called, and the patient's page moves to number 1 without a reload.
+		await clinician.getByRole('button', { name: 'Call next patient' }).click();
+		await expect(clinician.getByTestId('last-called')).toHaveText('Called: E2E Earlier Patient');
+		await expect(page.locator('.queue-number')).toHaveText('1');
+		await expect(page.getByRole('status').filter({ hasText: 'You are number 1 in the queue.' })).toBeAttached();
+		await expect(clinician.getByRole('row')).toHaveCount(2);
+
+		// Call next again: now it is the patient's turn, and their page says so at once.
+		await clinician.getByRole('button', { name: 'Call next patient' }).click();
+		await expect(clinician.getByTestId('last-called')).toHaveText('Called: Demo Patient');
+		await expect(page.getByText('The doctor is ready for you.').first()).toBeVisible();
+		await expect(page.getByText('Called', { exact: true })).toBeVisible();
+		await expect(clinician.getByText('Nobody is waiting.')).toBeVisible();
+	} finally {
+		await clinicianContext.close();
+	}
+
+	// Each call opened an in-progress Encounter linked to its Appointment.
+	const encounters = await withDatabase((client) =>
+		client.query(
+			"SELECT count(*)::int AS n FROM clinical_encounters e JOIN scheduling_appointments a ON a.id = e.appointment_id WHERE a.station_id = $1 AND a.reason IN ('Earlier visit', 'Cough and fever') AND e.status = 'in-progress'",
+			[STATION],
+		),
+	);
+	expect(encounters.rows[0].n).toBeGreaterThanOrEqual(2);
+});
