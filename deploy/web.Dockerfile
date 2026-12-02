@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+# The web image serves the production React Router build with @react-router/serve, the small pinned
+# production server from the framework itself. SPA mode was rejected because the Directory SEO loaders
+# and the root HydrateFallback make it fail; see docs/adr/0012-kubernetes-and-ecs-express.md.
+# Every FROM is a multi-arch index digest (linux/amd64 and linux/arm64); the tag lets Renovate track updates.
+# The builder always runs on the build platform, so a cross-platform build never emulates Node.
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+WORKDIR /app
+# Manifest-first: the dependency layers below change only with the lockfile or the pnpm version.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+# The GitHub Packages token enters as a BuildKit secret, never as ARG or ENV (see deploy/api.Dockerfile).
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm fetch --ignore-scripts'
+COPY . .
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm install --frozen-lockfile && \
+      pnpm exec nx build web && \
+      pnpm deploy --filter @teleward/web --prod /app/deployed'
+# Keep only the server, the static assets and the production dependencies that serve them.
+RUN mkdir -p /app/runtime && \
+    cp -r /app/deployed/node_modules /app/deployed/package.json /app/runtime/ && \
+    cp -r /app/apps/web/build /app/runtime/build
+
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+# The runtime needs neither npm nor npx, so drop them (smaller image, fewer scanner findings).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
+    groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
+COPY --from=builder --chown=1001:1001 /app/runtime ./
+USER 1001:1001
+EXPOSE 3000
+# TCP probe: the framework has no health route, and adding one would change the public route tree.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["node", "-e", "require('net').connect(3000,'127.0.0.1').on('connect',function(){process.exit(0)}).on('error',function(){process.exit(1)})"]
+CMD ["node_modules/.bin/react-router-serve", "build/server/index.js"]

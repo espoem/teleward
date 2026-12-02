@@ -40,4 +40,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=builder --chown=1001:1001 /app/runtime ./
 USER 1001:1001
 EXPOSE 3000
+# GET /health checks the database and is the same probe the Helm chart uses.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "--import", "./dist/telemetry.js", "dist/main.js"]
