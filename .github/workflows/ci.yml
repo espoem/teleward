@@ -289,3 +289,100 @@ jobs:
           cache: true
       - name: Validate FHIR samples
         run: bash scripts/fhir-validate.sh
+
+  kubernetes-smoke:
+    name: Helm chart and Gateway seam smoke (kind, Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read # checkout the repository
+      packages: read # fetch @espoem packages during the image builds
+    env:
+      DO_NOT_TRACK: "1"
+      DISABLE_TELEMETRY: "1"
+      CLUSTER_NAME: teleward-smoke
+      GATEWAY_URL: http://127.0.0.1:8080
+      HOST_HEADER: teleward.local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          # Reaches only the pnpm install and the image builds below, never the running cluster.
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork pull requests receive no token; scoped to this step
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Build the four images
+        env:
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork pull requests receive no token; the Dockerfile reads it as a BuildKit secret
+        run: |
+          for service in api web media-gateway stream-sim; do
+            docker build -f "deploy/${service}.Dockerfile" \
+              --secret id=npm_token,env=NODE_AUTH_TOKEN \
+              -t "teleward-${service}:local" .
+          done
+      - name: Validate chart with helm lint, template and kubeconform
+        run: bash scripts/k8s-validate.sh
+      - name: Create kind cluster
+        run: kind create cluster --name "$CLUSTER_NAME" --config deploy/kind.yaml --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Load images into kind
+        run: |
+          for service in api web media-gateway stream-sim; do
+            kind load docker-image "teleward-${service}:local" --name "$CLUSTER_NAME"
+          done
+      - name: Install Envoy Gateway
+        run: |
+          helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 \
+            --namespace envoy-gateway-system --create-namespace --wait --timeout 5m
+      - name: Create the throwaway smoke issuer key
+        run: node scripts/k8s-smoke.ts init
+      - name: Install the chart
+        run: |
+          helm install teleward deploy/helm/teleward \
+            --namespace teleward --create-namespace \
+            --values deploy/helm/teleward/values-local.yaml \
+            --set smoke.enabled=true \
+            --set-file smoke.jwks=.smoke/jwks.json \
+            --set config.cognitoIssuer=http://issuer:8080/teleward-smoke \
+            --set config.cognitoClientId=teleward-smoke \
+            --wait --wait-for-jobs --timeout 5m
+          for deployment in web api media-gateway stream-sim smoke-issuer; do
+            kubectl -n teleward rollout status "deployment/${deployment}" --timeout=3m
+          done
+      - name: Expose the Gateway to the smoke script
+        run: |
+          service=$(kubectl get services -A \
+            -l gateway.envoyproxy.io/owning-gateway-name=teleward \
+            -o jsonpath='{.items[0].metadata.name}')
+          namespace=$(kubectl get services -A \
+            -l gateway.envoyproxy.io/owning-gateway-name=teleward \
+            -o jsonpath='{.items[0].metadata.namespace}')
+          test -n "$service"
+          kubectl -n "$namespace" port-forward "service/${service}" 8080:80 &
+          for _ in $(seq 1 30); do
+            if curl -fsS -H "Host: ${HOST_HEADER}" "${GATEWAY_URL}/health" >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Run the public seam smoke checks
+        run: node scripts/k8s-smoke.ts check
+      - name: Cluster logs on failure
+        if: failure()
+        run: |
+          kubectl -n teleward get pods
+          kubectl -n teleward describe pods
+          kubectl -n envoy-gateway-system get pods
+      - name: Delete the cluster
+        if: always()
+        run: kind delete cluster --name "$CLUSTER_NAME"
