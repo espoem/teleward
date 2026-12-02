@@ -50,8 +50,8 @@ export function scopesOfClaim(claim: string, resourceServer: string): Set<string
 }
 
 /**
- * The Patient record of the local demo patient (`patient@teleward.local`). The bootstrap writes it into the login's
- * `custom:patient_id` attribute and `pnpm scheduling:seed` creates the record. A fixed value, local only: a real
+ * The Patient record of the local demo patient (`patient@teleward.local`). `pnpm scheduling:seed` creates the record
+ * and links the login's `sub` to it in the api's `identity_patient_links` table. A fixed value, local only: a real
  * deployment links each login to its own Patient when the patient registers.
  */
 export const DEMO_PATIENT_ID = '0192e5a0-7a00-7000-8000-000000000001';
