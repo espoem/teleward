@@ -67,48 +67,52 @@ function NoAccess({ role, email, onSignOut }: Pick<ShellProps, 'role' | 'email' 
 
 /**
  * The signed-in shell: graphite rail with the role-aware menu, the user and role, and sign-out around the page.
- * A role outside doctor and nurse gets the notice instead (fails closed, docs/adr/0003).
+ * A patient gets the rail without a menu (the booking pages are their whole area); any other role outside doctor and
+ * nurse gets the notice instead (fails closed, docs/adr/0003).
  */
 export function Shell({ role, email, alertCount, onSignOut, children }: ShellProps) {
 	const { t } = useLocale();
-	if (!isClinician(role)) return <NoAccess role={role} email={email} onSignOut={onSignOut} />;
+	if (!isClinician(role) && role !== 'patient') return <NoAccess role={role} email={email} onSignOut={onSignOut} />;
+	const items = menuFor(role);
 	return (
 		<div className="shell">
 			<div className="rail">
 				<p className="rail-brand">{t.appName}</p>
-				<nav aria-label={t.navLabel}>
-					<ul className="rail-list">
-						{menuFor(role).map((item) => {
-							const badge =
-								item.id === 'alerts' && alertCount > 0 ? (
-									<>
-										<span className="count" aria-hidden="true">
-											{alertCount}
-										</span>
-										<span className="sr-only">{t.alertCount(alertCount)}</span>
-									</>
-								) : null;
-							return (
-								<li key={item.id}>
-									{item.to ? (
-										<NavLink to={item.to} end className="nav-item">
-											{t[item.label]}
-											{badge}
-										</NavLink>
-									) : (
-										<button type="button" aria-disabled="true" className="nav-item nav-item-unavailable">
-											<span>
-												{t[item.label]}
-												<span className="nav-note">{t.navUnavailable}</span>
+				{items.length > 0 ? (
+					<nav aria-label={t.navLabel}>
+						<ul className="rail-list">
+							{items.map((item) => {
+								const badge =
+									item.id === 'alerts' && alertCount > 0 ? (
+										<>
+											<span className="count" aria-hidden="true">
+												{alertCount}
 											</span>
-											{badge}
-										</button>
-									)}
-								</li>
-							);
-						})}
-					</ul>
-				</nav>
+											<span className="sr-only">{t.alertCount(alertCount)}</span>
+										</>
+									) : null;
+								return (
+									<li key={item.id}>
+										{item.to ? (
+											<NavLink to={item.to} end className="nav-item">
+												{t[item.label]}
+												{badge}
+											</NavLink>
+										) : (
+											<button type="button" aria-disabled="true" className="nav-item nav-item-unavailable">
+												<span>
+													{t[item.label]}
+													<span className="nav-note">{t.navUnavailable}</span>
+												</span>
+												{badge}
+											</button>
+										)}
+									</li>
+								);
+							})}
+						</ul>
+					</nav>
+				) : null}
 				<div className="rail-me">
 					<LanguageSwitch />
 					<Identity role={role} email={email} onSignOut={onSignOut} />

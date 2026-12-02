@@ -1,9 +1,9 @@
 import type { AddressInfo } from 'node:net';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { Pool } from 'pg';
 import { createDatabase, createDatabasePool, runMigrations } from '../src/infrastructure/persistence/database.js';
 import { directoryProviders } from '../src/infrastructure/persistence/schema.js';
 import { createApiServer } from '../src/server.js';
+import { createTestDatabase, type TestDatabase } from './support/database.js';
 
 interface Seed {
 	name: string;
@@ -23,15 +23,15 @@ const SEEDS: Seed[] = [
 const names = (page: { items: { name: string }[] }) => page.items.map((item) => item.name);
 
 describe('directory HTTP seam against PostgreSQL 18.7', () => {
-	let container: StartedPostgreSqlContainer;
+	let database: TestDatabase;
 	let pool: Pool;
 	let base: string;
 	let close: () => Promise<void>;
 	const ids = new Map<string, string>();
 
 	beforeAll(async () => {
-		container = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine').start();
-		const uri = container.getConnectionUri();
+		database = await createTestDatabase('directory');
+		const uri = database.connectionUri;
 		await runMigrations(uri);
 		pool = createDatabasePool(uri);
 		const rows = await createDatabase(pool)
@@ -70,7 +70,7 @@ describe('directory HTTP seam against PostgreSQL 18.7', () => {
 			.returning();
 		for (const row of rows) ids.set(row.name, row.id);
 		const server = createApiServer({ pool, directoryRateLimitPerMinute: 10_000 });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		close = () => new Promise<void>((resolve) => server.close(() => resolve()));
 	});
@@ -78,7 +78,7 @@ describe('directory HTTP seam against PostgreSQL 18.7', () => {
 	afterAll(async () => {
 		await close?.();
 		await pool?.end();
-		await container?.stop();
+		await database?.drop();
 	});
 
 	async function list(query = '') {

@@ -11,7 +11,11 @@ import {
 
 export interface PreTokenGenerationEvent {
 	version?: string;
-	request: { scopes?: string[]; groupConfiguration?: { groupsToOverride?: string[] | null } };
+	request: {
+		scopes?: string[];
+		userAttributes?: Record<string, string>;
+		groupConfiguration?: { groupsToOverride?: string[] | null };
+	};
 	response: Record<string, unknown>;
 }
 
@@ -20,6 +24,9 @@ function granted(groups: readonly string[]): readonly string[] {
 	const roles = ROLES.filter((role) => groups.includes(role));
 	return roles.length === 1 ? ROLE_SCOPES[roles[0]!] : [];
 }
+
+// No claim names a Patient. The api maps the token's `sub` to a Patient in its own table, because every user
+// attribute or claim that originates in the pool could be influenced by the user. See docs/adr/0011.
 
 export async function handler(event: PreTokenGenerationEvent): Promise<PreTokenGenerationEvent> {
 	const requested = event.request.scopes ?? [];
@@ -37,7 +44,11 @@ export async function handler(event: PreTokenGenerationEvent): Promise<PreTokenG
 		// their resource server prefix; the api strips it with the same normalizeScope.
 		const suppressed = requested.filter((scope) => !kept.includes(scope));
 		event.response = {
-			claimsAndScopeOverrideDetails: { accessTokenGeneration: { scopesToSuppress: suppressed } },
+			claimsAndScopeOverrideDetails: {
+				accessTokenGeneration: {
+					scopesToSuppress: suppressed,
+				},
+			},
 		};
 	} else {
 		// floci (V1 event): replace the scope claim with the kept scopes in their bare form.

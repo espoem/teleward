@@ -1,9 +1,9 @@
 import { cpSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import { getMigrationsFolder, runMigrations } from '../src/infrastructure/persistence/database.js';
+import { createTestDatabase, type TestDatabase } from './support/database.js';
 
 // The outbox order migration over outbox rows written before aggregate versions existed.
 // This migration and every one after it (the counter CHECK builds on it) are left out of the legacy set.
@@ -20,18 +20,18 @@ function legacyMigrations(): string {
 }
 
 describe('outbox order migration over legacy rows (checklist G)', () => {
-	let container: StartedPostgreSqlContainer;
+	let database: TestDatabase;
 
 	beforeAll(async () => {
-		container = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine').start();
-	}, 60_000);
+		database = await createTestDatabase('outbox');
+	});
 
 	afterAll(async () => {
-		await container?.stop();
+		await database?.drop();
 	});
 
 	it('numbers old rows per aggregate in write order, starts the counter after them, and binds new rows', async () => {
-		const uri = container.getConnectionUri();
+		const uri = database.connectionUri;
 		await runMigrations(uri, legacyMigrations());
 		const client = new Client({ connectionString: uri });
 		await client.connect();

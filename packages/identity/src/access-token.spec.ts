@@ -43,6 +43,13 @@ describe('createAccessTokenVerifier', () => {
 		expect((await verify(await sign())).subject).toBeUndefined();
 	});
 
+	it('never takes a Patient from the token: a patient claim is ignored, whatever it holds', async () => {
+		const patient = '0192e5a0-7a00-7000-8000-000000000001';
+		for (const claims of [{ patient }, { 'custom:patient_id': patient }, { patient: 'not-a-uuid' }]) {
+			expect((await verify(await sign(claims))).patientId).toBeUndefined();
+		}
+	});
+
 	it('returns the Stations named by station-<slug> groups and ignores every other group', async () => {
 		const { stations } = await verify(
 			await sign({ 'cognito:groups': ['doctor', 'station-icu-1', 'station-ward-b', 'stationicu', 'icu-3'] }),

@@ -50,17 +50,18 @@ describe.each(['doctor', 'nurse'] as const)('the shell for a %s', (role) => {
 		expect(screen.getByText(`Role: ${role}`)).toBeTruthy();
 	});
 
-	it('marks the open page as current and the pages that do not exist yet as unavailable', async () => {
+	it('marks the open page as current and links every entry to its page', async () => {
 		renderShell({ role });
 		const nav = within(await screen.findByRole('navigation', { name: 'Main' }));
 		expect(nav.getByRole('link', { name: 'Stations' }).getAttribute('aria-current')).toBe('page');
-		// A focusable button, not a link: it takes keyboard focus, does nothing, and says why in visible text.
-		const entry = nav.getByRole('button', { name: /Schedule/ });
-		expect(entry.getAttribute('aria-disabled')).toBe('true');
-		expect(entry.tabIndex).toBe(0);
-		expect(entry.getAttribute('href')).toBeNull();
-		expect(within(entry).getByText('not available yet').classList.contains('sr-only')).toBe(false);
-		expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Stations', 'Alerts', 'Patients']);
+		expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
+			'Stations',
+			'Alerts',
+			'Patients',
+			'Schedule',
+		]);
+		expect(nav.getByRole('link', { name: 'Schedule' }).getAttribute('href')).toBe('/signed-in/schedule');
+		expect(nav.queryByRole('button')).toBeNull();
 	});
 });
 
@@ -85,7 +86,7 @@ describe('the Alerts count', () => {
 	});
 });
 
-describe.each(['patient', 'owner', '', 'Doctor', 'doctor '])('the shell for the role %j', (role) => {
+describe.each(['owner', '', 'Doctor', 'doctor '])('the shell for the role %j', (role) => {
 	it('fails closed: no menu, no Station page, only a notice and Sign out', async () => {
 		renderShell({ role: role as ShellProps['role'] });
 		expect(await screen.findByRole('heading', { level: 1, name: 'No access to the monitoring area' })).toBeTruthy();
@@ -106,10 +107,13 @@ describe('the role line for roles the app does not know', () => {
 	);
 });
 
-describe('the patient notice', () => {
-	it('keeps the role line, because sign-in e2e reads it', async () => {
+describe('the shell for a patient', () => {
+	it('has no clinician menu, shows the page it was given, and keeps the role line sign-in e2e reads', async () => {
 		renderShell({ role: 'patient' });
 		expect(await screen.findByText('Role: patient')).toBeTruthy();
+		expect(screen.queryByRole('navigation')).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'No access to the monitoring area' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 	});
 });
 

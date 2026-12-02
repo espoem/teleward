@@ -12,8 +12,11 @@ export default defineConfig(() => ({
 		globals: true,
 		environment: 'node',
 		include: ['test-integration/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+		// One shared PostgreSQL container for the run (a database per suite); see support/postgres-global-setup.ts.
+		globalSetup: ['./test-integration/support/postgres-global-setup.ts'],
 		testTimeout: 60000,
-		hookTimeout: 60000,
+		// A suite's hooks start the api, run migrations and, in two suites, an own container: a cold image pull on CI fits.
+		hookTimeout: 180000,
 		reporters: ['default'],
 	},
 }));

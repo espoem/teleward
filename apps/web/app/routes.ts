@@ -7,6 +7,8 @@ export default [
 		index('routes/stations.tsx'),
 		route('patients', 'routes/patients.tsx'),
 		route('alerts', 'routes/alerts.tsx'),
+		route('schedule', 'routes/schedule.tsx'),
+		route('appointments/:id', 'routes/appointment.tsx'),
 	]),
 	route(':lang/directory', 'routes/directory/index.tsx'),
 	route(':lang/directory/:id', 'routes/directory/detail.tsx'),

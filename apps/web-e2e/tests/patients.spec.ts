@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { loadEnv } from '../support/env.ts';
+import { apiUrl, loadEnv } from '../support/env.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
 
 const { accounts } = loadEnv();
 const doctor = accounts.find((account) => account.role === 'doctor')!;
-const apiUrl = 'http://localhost:3000';
 
 test('a Patient recorded through the FHIR API appears in the dashboard list read over GraphQL', async ({
 	page,

@@ -1,19 +1,19 @@
 import { cp, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import { getMigrationsFolder, runMigrations } from '../src/infrastructure/persistence/database.js';
+import { createTestDatabase, type TestDatabase } from './support/database.js';
 
 const BASELINE = '20261128234037_sturdy_chameleon';
 
 describe('directory read model migration', () => {
-	let container: StartedPostgreSqlContainer;
+	let database: TestDatabase;
 	let client: Client;
 
 	beforeAll(async () => {
-		container = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine').start();
-		const uri = container.getConnectionUri();
+		database = await createTestDatabase('directory');
+		const uri = database.connectionUri;
 		// Apply only the baseline migration first, as an already-deployed database would have it.
 		const baselineOnly = await mkdtemp(join(tmpdir(), 'baseline-'));
 		await cp(join(getMigrationsFolder(), BASELINE), join(baselineOnly, BASELINE), { recursive: true });
@@ -28,7 +28,7 @@ describe('directory read model migration', () => {
 
 	afterAll(async () => {
 		await client?.end();
-		await container?.stop();
+		await database?.drop();
 	});
 
 	it('applies over rows of the old placeholder table and clears them', async () => {

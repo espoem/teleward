@@ -72,10 +72,10 @@ pnpm nx run api:migrate
 ```sh
 pnpm nx run api:build
 pnpm identity:bootstrap   # the api needs COGNITO_ISSUER and COGNITO_CLIENT_ID from .env.local
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 ```
 
-The command loads `dist/telemetry.js` first; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+The command loads `dist/lifecycle.js` first (it catches SIGTERM and SIGINT while the heavy modules load, so the api drains and exits 0) and `dist/telemetry.js` second; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
 
 ### Rate limit
 
@@ -105,18 +105,7 @@ podman compose down -v
 
 With the stack up, `pnpm identity:bootstrap` creates the local Cognito pool, groups, app client and seeded users and writes `.env.local`. `docs/runbooks/identity.md` covers the seeded users, running the web app and api, and the e2e suite.
 
-## 6. Kubernetes on kind
-
-The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
-
-```sh
-mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
-# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
-```
-
-It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
-
-## 7. floci probe
+## 6. floci probe
 
 floci emulates the AWS services the stack uses. The probe starts nothing by itself; run floci first:
 
@@ -133,7 +122,7 @@ Ports bind to loopback only, so nobody on your network can reach the emulator. f
 
 **floci trust boundary.** floci runs as root with the container engine socket mounted (needed to emulate Lambda and RDS). Ports bind to loopback only, so do not run untrusted code on the machine while it is up; stop it with `podman compose stop floci` when not needed.
 
-## 8. Web design checks
+## 7. Web design checks
 
 The web app's tokens, shell and status marks are covered by unit tests, two design scans and the browser flow ([ADR 0005](../adr/0005-visual-world-and-design-tokens.md)).
 
@@ -147,7 +136,7 @@ The first run of the `impeccable` launcher downloads its engine (version in `.cl
 
 Preview a theme without changing the operating system: in the browser console on the signed-in page run `document.documentElement.dataset.theme = 'dark'` (or `'light'`; `delete document.documentElement.dataset.theme` returns to the system setting). The sign-in flow needs the stack and `pnpm identity:bootstrap` (see `docs/runbooks/identity.md`); with floci's hosted login the seeded `doctor`, `nurse` and `patient` users show the clinician shell twice and the no-access notice once.
 
-## 9. Quality gates
+## 8. Quality gates
 
 GitHub Actions workflows are linted by zizmor (pinned in `mise.toml`) through the `zizmor` step in `hk.pkl`, which runs in `hk check --all` and the pre-commit hook. The step runs offline, so no GitHub token is needed to commit:
 
@@ -158,7 +147,7 @@ mise exec -- hk check --all
 
 CI runs the same linter online in the dedicated `zizmor` job in `.github/workflows/ci.yml`, with `GH_TOKEN` scoped to that step and `contents: read` as the only job permission. Fix every finding; dismiss one only with an inline `# zizmor: ignore[<rule>]` comment that states why it does not apply. Keep `${{ }}` expressions out of `run:`: pass them through `env:` and validate them first, as the commitlint step does for its two 40-hex SHAs.
 
-## 10. FHIR validation
+## 9. FHIR validation
 
 Validate the committed sample resources with the pinned HL7 validator:
 
@@ -181,7 +170,9 @@ The api runs the SQL migrations on start when `AUTO_MIGRATE=true` (the e2e targe
 pnpm nx run web-e2e:e2e
 ```
 
-## 11. Media path (one live Bed tile)
+When port 3000 belongs to another process, set `E2E_API_URL` and Playwright starts the api there, for example `mise exec -- env E2E_API_URL=http://localhost:3100 pnpm nx run web-e2e:e2e`. Add `DATABASE_URL=...` in the same `env` to point the api and the booking spec at a PostgreSQL on another port (mise sets the default one and overrides a plain export).
+
+## 10. Media path (one live Bed tile)
 
 The media path is stream-sim (ffmpeg in a pinned container), media-gateway and the web tile ([ADR 0006](../adr/0006-media-path.md)). ffmpeg always runs from `docker.io/mwader/static-ffmpeg` pinned by digest, never from the host binary, which has no libx264. Pick your container engine once per shell (`podman` on macOS, `docker` is the default):
 
@@ -204,7 +195,7 @@ node apps/stream-sim/dist/main.js &
 pnpm --filter @teleward/web dev
 ```
 
-Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows the Bed grid; with the default `STREAM_IDS` Bed 1 is Live and the other three are Offline (section 12 runs all four). The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
+Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack on the Stations page shows the Bed grid; with the default `STREAM_IDS` Bed 1 is Live and the other three are Offline (section 11 runs all four). The first start pulls the ffmpeg image. Stop with `kill %1 %2` (the gateway and stream-sim stop their sockets and the ffmpeg container). Settings, all optional except the secret:
 
 - `MEDIA_INGEST_TOKEN` (gateway, stream-sim): the producer secret, 32 to 256 characters. No default.
 - `PORT` and `HOST` (gateway): the listen address, default `8090` on `127.0.0.1`. ECS sets `HOST=0.0.0.0`.
@@ -233,7 +224,7 @@ podman run --rm --entrypoint /usr/local/bin/ffmpeg teleward-stream-sim:local -hi
 ```sh
 pnpm nx run media-gateway:integration     # real ffmpeg container -> stream-sim -> gateway -> viewers
 pnpm -C apps/web-e2e exec playwright install chromium firefox webkit   # once
-pnpm nx run web-e2e:e2e-media             # the live tile and the grid (section 12) in three engines
+pnpm nx run web-e2e:e2e-media             # the live tile and the grid (section 11) in three engines
 ```
 
 `web-e2e:e2e-media` starts the gateway, stream-sim and the web dev server itself, with a new producer secret on each run, and needs the floci stack and `pnpm identity:bootstrap` from above (no api, no PostgreSQL). The integration target needs only the container engine. The plain `web-e2e:e2e` target still runs Chromium against the api and skips the live tile.
@@ -250,13 +241,13 @@ podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c
 cmp /tmp/bed-3s.fmp4 apps/media-gateway/test/fixtures/bed-3s.fmp4 && echo identical
 ```
 
-## 12. Station grid and Focus switching
+## 11. Station grid and Focus switching
 
 The Stations page shows four Beds, each live at 360p in its own warm buffer. Pointing at a Bed, or moving the keyboard onto its Focus button, preloads its 720p feed; Focus then swaps to 720p with no black frame ([ADR 0010](../adr/0010-grid-and-focus-switching.md)).
 
 ### Run four Beds
 
-Start the stack as in section 11, then publish four Beds. Each Bed runs two ffmpeg containers (360p and 720p), so this starts eight:
+Start the stack as in section 10, then publish four Beds. Each Bed runs two ffmpeg containers (360p and 720p), so this starts eight:
 
 ```sh
 export CONTAINER_ENGINE=podman
@@ -307,7 +298,7 @@ Earlier runs of the same test on other days reached a Firefox cold p95 of 210 ms
 
 Local loopback has no network delay and a warm GOP cache, so these are the floor: the cold number is a connection plus the cached GOP, and a real network adds its round trips.
 
-## 13. Public directory
+## 17. Public directory
 
 The directory consumer Lambda validates `provider.upserted` events and upserts `directory_providers` ([ADR 0008](../adr/0008-public-directory-and-contract-consumer.md)). Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`. Tests that need PostgreSQL use Testcontainers; point it at Podman first:
 
@@ -334,7 +325,7 @@ podman build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN 
 
 The consumer depends on the published `@espoem/proxyloom-contracts@0.1.0`; installing it needs the package token from section 2.
 
-## 14. Vitals and Alerts
+## 18. Vitals and Alerts
 
 Observations that cross a Threshold raise Alerts, stream to the browser over SSE, and reach the notifier Lambda through the outbox, EventBridge and SQS ([ADR 0009](../adr/0009-vitals-alerts-and-outbox.md)). Settings of the api:
 
@@ -360,3 +351,41 @@ mise exec -- pnpm nx run web:test                # the live feed, the Alerts pag
 ```
 
 The stream is `GET /stations/:stationId/events` with the access token in an `Authorization: Bearer` header, never in the URL, and an optional `Last-Event-ID` header to resume. A client gets `retry:`, replayed events if any, then `: heartbeat` comments at most every 15 seconds. A `403` means the token lacks `user/*.read` or the `station-<slug>` group, `429` means the rate limit, and `503` means 200 streams are already open. `apps/api/test-integration/support/sse-client.ts` is a ready fetch-based reader to copy for a script; the sign-in flow of section 5 gives the token.
+
+## 19. Booking and the WaitingRoom
+
+A patient books a Slot, arrives and watches their position; a clinician calls the next patient ([ADR 0011](../adr/0011-booking-and-waitingroom.md)). The seeded patient account is linked to a fixed demo Patient by the api's own table `identity_patient_links` (the account's `sub` to the Patient), not by anything in the token. The bootstrap of section 5 writes the account's `sub` into `.env.local` as `E2E_PATIENT_SUB`; after the api has migrated the database, the idempotent seed creates the Patient and the link. It refuses a database that is not on this machine, and a `DATABASE_URL` with a `host`, `hostaddr` or `service` parameter:
+
+```sh
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward pnpm scheduling:seed
+```
+
+Run `pnpm identity:bootstrap` and then the seed again after pulling this change, and sign in again, so the token carries the `Appointment` scopes and the seed links the new `sub`. Then, in the web app (`http://localhost:5173`):
+
+1. Sign in as the patient. The page "My appointments" holds the booking form. Errors appear after you touch a field and leave it (`:user-invalid`), and go away when the value is fixed.
+2. Pick a date, then a time from the list, 1 minute to 90 days ahead. The list holds the Slots of that day in your time zone, so where the offset is not a whole half hour (Nepal, +05:45) the times read :15 and :45. The same Slot cannot be booked twice (409, "That Slot was just taken").
+3. Open the appointment and press "I have arrived". The page shows your position, and updates it without a reload.
+4. In a second browser sign in as the doctor (a member of `station-icu-1`), open Schedule and press "Call next patient". The patient's page says the doctor is ready, and an in-progress Encounter exists for the Appointment.
+
+The API: `POST /appointments`, `POST /appointments/:id/waiting-room` (join), `GET /appointments/:id/waiting-room` (position snapshot), `GET /appointments/:id/waiting-room/events` (the patient's SSE stream), `GET /stations/:stationId/waiting-room`, its `/events` stream and `POST /stations/:stationId/waiting-room/call-next` (clinicians), and the FHIR `Appointment` resource under `/fhir` (search by `patient`, `date`, `status`). Every WaitingRoom stream takes the access token in an `Authorization: Bearer` header and an optional `Last-Event-ID`, as in section 18.
+
+Tests. Both suites start PostgreSQL through Testcontainers on free ports (set the Podman variables from section 3 first):
+
+```sh
+mise exec -- pnpm nx run api:integration   # booking, double booking, join, ordering, concurrent call next, SSE replay
+mise exec -- pnpm nx run web:test          # the form, the sagas, the patient and Schedule pages
+mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward AUTO_MIGRATE=true pnpm nx run web-e2e:e2e   # booking.spec.ts: validation, position, call next
+```
+
+The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
+
+## 20. Kubernetes on kind
+
+The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
+# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
+```
+
+It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.

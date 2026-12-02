@@ -1,0 +1,150 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "04245f3a-97d4-4709-946b-a51bfaddae62",
+	"prevIds": ["681ac001-6719-47d3-ac55-c4f26200d7fe"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "identity_patient_links"],
+			"writes": [
+				"s|tbl|public.identity_patient_links",
+				"n|tbl|public.identity_patient_links",
+				"e|tbl|public.identity_patient_links",
+				"n|rel|public.identity_patient_links",
+				"n|type|public.identity_patient_links",
+				"n|rel|public.identity_patient_links_pkey",
+				"n|rel|public.identity_patient_links_patient_id_key"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "identity_patient_links"],
+			"writes": [
+				"s|fk|public.identity_patient_links.identity_patient_links_patient_id_clinical_patients_id_fkey",
+				"n|fk|public.identity_patient_links.identity_patient_links_patient_id_clinical_patients_id_fkey",
+				"e|fk|public.identity_patient_links.identity_patient_links_patient_id_clinical_patients_id_fkey",
+				"n|con|public.identity_patient_links.identity_patient_links_patient_id_clinical_patients_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.identity_patient_links",
+				"n|sch|public",
+				"n|tbl|public.clinical_patients",
+				"n|sch|public",
+				"n|col|public.identity_patient_links.patient_id",
+				"n|col|public.clinical_patients.id",
+				"e|uniqueness|public.clinical_patients.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "identity_patient_links",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "subject",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "patient_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "created_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "identity_patient_links_patient_id_clinical_patients_id_fkey",
+				"nameExplicit": false,
+				"columns": ["patient_id"],
+				"schemaTo": "public",
+				"tableTo": "clinical_patients",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "identity_patient_links_pkey",
+				"columns": ["subject"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "identity_patient_links_patient_id_key",
+				"nameExplicit": false,
+				"columns": ["patient_id"],
+				"nullsNotDistinct": false,
+				"entityType": "uniques"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_patient_links",
+				"name": "identity_patient_links_subject_text",
+				"value": "\"subject\" ~ '^[\\x21-\\x7e]{1,128}$'",
+				"entityType": "checks"
+			}
+		}
+	]
+}

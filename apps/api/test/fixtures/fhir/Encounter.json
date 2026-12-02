@@ -4,6 +4,7 @@
 	"status": "finished",
 	"class": { "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB" },
 	"subject": { "reference": "Patient/example-patient" },
+	"appointment": [{ "reference": "Appointment/example-appointment" }],
 	"period": { "start": "2026-01-01T10:00:00Z", "end": "2026-01-01T10:30:00Z" },
 	"reasonCode": [{ "text": "Routine check" }]
 }

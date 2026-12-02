@@ -12,6 +12,8 @@ import * as otpauth from 'otpauth';
 import * as z from 'zod/mini';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
 import { writePrivateFile } from './private-file.ts';
+import { acquireLock } from './run-lock.ts';
+import { hasPreTokenTrigger, poolUpdateInput } from './user-pool-update.ts';
 import {
 	DEFAULT_RESOURCE_SERVER as RESOURCE_SERVER,
 	ROLES,
@@ -40,6 +42,8 @@ const LAMBDA_NAME = 'teleward-pre-token';
 // claim. The local clinicians belong to the one demo Station of the dashboard; the patient belongs to none.
 const STATION_GROUP = 'station-icu-1';
 const ENV_FILE = new URL('../.env.local', import.meta.url);
+// One run at a time: two runs would each create a pool and leave `.env.local` pointing at one of them.
+const LOCK_FILE = new URL('../.env.local.lock', import.meta.url);
 
 const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
 
@@ -159,15 +163,27 @@ async function attachPreTokenTrigger(poolId: string, preTokenArn: string): Promi
 	process.exit(1);
 }
 
-/** Sets the pool's trigger. UpdateUserPool replaces unspecified settings on real Cognito, so it restates them. */
+/**
+ * First step of every run on an existing pool: a run that was killed while the trigger was detached (SIGKILL cannot
+ * be caught) leaves a pool that issues unfiltered scopes. Find that and attach the trigger before anything else.
+ */
+async function repairMissingTrigger(poolId: string, preTokenArn: string): Promise<void> {
+	const { UserPool } = await idp.send(new cognito.DescribeUserPoolCommand({ UserPoolId: poolId }));
+	if (hasPreTokenTrigger(required(UserPool, 'user pool'), preTokenArn)) return;
+	console.warn(
+		`Pool ${poolId} has no pre-token-generation trigger (an earlier run stopped while it was detached, or the pool is new). Attaching it first.`,
+	);
+	await attachPreTokenTrigger(poolId, preTokenArn);
+}
+
+/**
+ * Sets the pool's trigger. UpdateUserPool resets unspecified settings on real Cognito, so the call restates the
+ * pool as DescribeUserPool returns it (see user-pool-update.ts).
+ */
 async function setPreTokenTrigger(poolId: string, preTokenArn: string | undefined): Promise<void> {
+	const { UserPool } = await idp.send(new cognito.DescribeUserPoolCommand({ UserPoolId: poolId }));
 	await idp.send(
-		new cognito.UpdateUserPoolCommand({
-			UserPoolId: poolId,
-			MfaConfiguration: 'OPTIONAL',
-			AutoVerifiedAttributes: ['email'],
-			LambdaConfig: preTokenArn ? { PreTokenGeneration: preTokenArn } : {},
-		}),
+		new cognito.UpdateUserPoolCommand(poolUpdateInput(poolId, required(UserPool, 'user pool'), preTokenArn)),
 	);
 }
 
@@ -240,6 +256,8 @@ const ensureTestClient = (poolId: string) =>
 interface SeededUser {
 	email: string;
 	totpSecret: string | undefined;
+	/** The identity provider's stable user id (`sub`); the api links a patient's `sub` to a Patient record. */
+	subject: string;
 }
 
 /** Secrets of a previous run, so an enrolled TOTP device survives a rerun. */
@@ -313,11 +331,12 @@ async function seedUser(
 			new cognito.AdminAddUserToGroupCommand({ UserPoolId: poolId, Username: email, GroupName: STATION_GROUP }),
 		);
 	}
-	if (!REQUIRES_MFA[role]) return { email, totpSecret: undefined };
-
 	const user = await idp.send(new cognito.AdminGetUserCommand({ UserPoolId: poolId, Username: email }));
+	const subject = required(user.UserAttributes?.find((attribute) => attribute.Name === 'sub')?.Value, 'user sub');
+	if (!REQUIRES_MFA[role]) return { email, totpSecret: undefined, subject };
+
 	const kept = previous[`E2E_${role.toUpperCase()}_TOTP_SECRET`];
-	if (kept && user.UserMFASettingList?.includes('SOFTWARE_TOKEN_MFA')) return { email, totpSecret: kept };
+	if (kept && user.UserMFASettingList?.includes('SOFTWARE_TOKEN_MFA')) return { email, totpSecret: kept, subject };
 	if (user.UserMFASettingList?.includes('SOFTWARE_TOKEN_MFA')) {
 		// Enrolled by a run whose secret is gone: switch the device off so it can be enrolled again.
 		await idp.send(
@@ -328,7 +347,7 @@ async function seedUser(
 			}),
 		);
 	}
-	return { email, totpSecret: await enrollTotp(poolId, clientId, email) };
+	return { email, totpSecret: await enrollTotp(poolId, clientId, email), subject };
 }
 
 function renderEnv(poolId: string, clientId: string, testClientId: string, users: Record<Role, SeededUser>): string {
@@ -354,24 +373,43 @@ function renderEnv(poolId: string, clientId: string, testClientId: string, users
 		lines.push(`${prefix}_EMAIL=${users[role].email}`, `${prefix}_PASSWORD=${env.TELEWARD_LOCAL_PASSWORD}`);
 		if (users[role].totpSecret) lines.push(`${prefix}_TOTP_SECRET=${users[role].totpSecret}`);
 	}
+	// The patient's `sub`, for `pnpm scheduling:seed`: it links the account to the demo Patient in the api's database.
+	lines.push(`E2E_PATIENT_SUB=${users.patient.subject}`);
 	return `${lines.join('\n')}\n`;
+}
+
+// Released on every exit path, including an uncaught error and `process.exit`.
+process.once('exit', acquireLock(LOCK_FILE));
+
+// The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
+// enrollment needs. It is detached while users are seeded and attached again on every exit path: the `finally`
+// below, and Ctrl-C or SIGTERM at any point (a SIGKILL cannot be caught; the next run attaches it again).
+let restoreTrigger: (() => Promise<void>) | undefined;
+for (const [signal, code] of [
+	['SIGINT', 130],
+	['SIGTERM', 143],
+] as const) {
+	process.once(signal, () => {
+		console.error(`${signal}: stopping; the pre-token trigger is attached again first if it was detached.`);
+		void (restoreTrigger?.() ?? Promise.resolve()).finally(() => process.exit(code));
+	});
 }
 
 const previous = previousTotpSecrets();
 const poolId = await ensurePool();
 const preTokenArn = await ensurePreTokenLambda(poolId);
+await repairMissingTrigger(poolId, preTokenArn);
 await configurePool(poolId);
 const clientId = await ensureSpaClient(poolId);
 const testClientId = await ensureTestClient(poolId);
 const users = {} as Record<Role, SeededUser>;
-// The trigger replaces the token scope, which drops the `aws.cognito.signin.user.admin` scope that TOTP
-// enrollment needs. Detach it while users are seeded and always attach it again, so a failed run cannot leave
-// the pool issuing tokens without the scope decisions.
-await setPreTokenTrigger(poolId, undefined);
 try {
+	restoreTrigger = () => attachPreTokenTrigger(poolId, preTokenArn);
+	await setPreTokenTrigger(poolId, undefined);
 	for (const role of ROLES) users[role] = await seedUser(poolId, testClientId, role, previous);
 } finally {
 	await attachPreTokenTrigger(poolId, preTokenArn);
+	restoreTrigger = undefined;
 }
 writePrivateFile(ENV_FILE, renderEnv(poolId, clientId, testClientId, users));
 console.log(`Cognito bootstrap complete: pool ${poolId}, client ${clientId}. Wrote .env.local.`);

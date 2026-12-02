@@ -10,6 +10,7 @@
 		"format": "hk fix --all",
 		"format:check": "hk check --all",
 		"identity:bootstrap": "node scripts/cognito-bootstrap.ts",
+		"scheduling:seed": "node scripts/seed-demo-patient.ts",
 		"graphql:persist": "node scripts/persisted-operations.ts"
 	},
 	"dependencies": {},

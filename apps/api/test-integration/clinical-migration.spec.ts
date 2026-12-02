@@ -1,9 +1,9 @@
 import { cpSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import { getMigrationsFolder, runMigrations } from '../src/infrastructure/persistence/database.js';
+import { createTestDatabase, type TestDatabase } from './support/database.js';
 
 // The clinical integrity migration (FKs, value-set CHECKs, uuidv7 ids) over data written before it existed.
 const NEW_MIGRATION = 'clinical_integrity';
@@ -12,8 +12,13 @@ const NEW_MIGRATION = 'clinical_integrity';
 function legacyMigrations(): string {
 	const source = getMigrationsFolder();
 	const target = mkdtempSync(join(tmpdir(), 'legacy-migrations-'));
-	for (const name of readdirSync(source).toSorted()) {
-		if (!name.endsWith(NEW_MIGRATION)) cpSync(join(source, name), join(target, name), { recursive: true });
+	// Folder names start with a timestamp, so "before" is a plain sort: later migrations are left out too.
+	const names = readdirSync(source).toSorted();
+	for (const name of names.slice(
+		0,
+		names.findIndex((candidate) => candidate.endsWith(NEW_MIGRATION)),
+	)) {
+		cpSync(join(source, name), join(target, name), { recursive: true });
 	}
 	return target;
 }
@@ -29,24 +34,15 @@ async function withClient<T>(uri: string, run: (client: Client) => Promise<T>): 
 }
 
 describe('clinical integrity migration over legacy rows (checklist G)', () => {
-	let container: StartedPostgreSqlContainer;
-
-	beforeAll(async () => {
-		container = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine').start();
-	}, 60_000);
-
+	const databases: TestDatabase[] = [];
 	afterAll(async () => {
-		await container?.stop();
+		await Promise.all(databases.map((database) => database.drop()));
 	});
 
 	async function freshDatabase(name: string): Promise<string> {
-		const admin = new Client({ connectionString: container.getConnectionUri() });
-		await admin.connect();
-		await admin.query(`CREATE DATABASE ${name}`);
-		await admin.end();
-		const url = new URL(container.getConnectionUri());
-		url.pathname = `/${name}`;
-		return url.toString();
+		const database = await createTestDatabase(name);
+		databases.push(database);
+		return database.connectionUri;
 	}
 
 	it('applies over valid and sloppy legacy rows, then binds every new row', async () => {
