@@ -6,8 +6,8 @@ proven on kind; EKS is documented here but is never created by CI. See [ADR 0012
 
 ## 1. Pinned tools
 
-`mise.toml` pins kind 0.33.0, Helm 4.3.2, kubeconform 0.8.0, kubectl 1.37.3 (the kind node image is
-Kubernetes 1.37.0, one patch behind, within kubectl's supported skew) and eksctl 0.232.0. Envoy Gateway is installed at v1.10.0 from its OCI chart, which
+`mise.toml` pins kind 0.33.0, Helm 4.3.2, kubeconform 0.8.0, kubectl 1.37.2 (the kind node image is
+Kubernetes 1.37.0, two patches behind, within kubectl's supported skew) and eksctl 0.231.0. Envoy Gateway is installed at v1.10.0 from its OCI chart, which
 bundles the Gateway API v1.6.1 CRDs. The kubeconform JSON schema is pinned to commit
 `e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1` of `yannh/kubernetes-json-schema`, path `v1.37.0-standalone`.
 
@@ -51,8 +51,9 @@ for service in api web media-gateway stream-sim; do
 done
 ```
 
-On Docker, replace `podman build` with `docker build`. The secret may be empty; no private dependency
-is needed yet.
+On Docker, replace `podman build` with `docker build`. The secret must be able to read `@espoem`
+packages from GitHub Packages: the workspace lockfile requires `@espoem/proxyloom-contracts`, so an
+unauthenticated build fails at `pnpm fetch`.
 
 ## 4. Local cluster with Podman (KIND_EXPERIMENTAL_PROVIDER=podman)
 
@@ -105,6 +106,10 @@ not reachable from the kind node, so it cannot run its Lambda containers. It is 
 throwaway profile and has no Kubernetes probes for that reason; no application pod is privileged.
 The smoke test uses its own JWKS issuer instead of Cognito, so it is deterministic on both engines.
 
+kind's default CNI (kindnet) does not enforce NetworkPolicy. The chart still renders the default-deny
+ingress policy and its explicit allows so the EKS path is validated, but only a CNI that enforces
+policies (EKS VPC CNI) proves the isolation. CI does not install another CNI for this.
+
 ## 5. Smoke checks through the Gateway
 
 `scripts/k8s-smoke.ts` is the seam test CI runs: it signs one short-lived token with the key created by
@@ -123,8 +128,10 @@ kubectl -n "$namespace" port-forward "service/${service}" 8080:80 &
 GATEWAY_URL=http://127.0.0.1:8080 HOST_HEADER=teleward.local node scripts/k8s-smoke.ts check
 ```
 
-To inspect by hand, `curl -H 'Host: teleward.local' http://127.0.0.1:8080/health` through the same
-port-forward. The web app's Cognito settings are compile-time `VITE_*` values: the local image
+`GATEWAY_URL` must be a loopback URL unless `SMOKE_ALLOW_REMOTE_GATEWAY=1` is set deliberately; the
+script applies the same loopback rule as `scripts/endpoint-guard.ts`. To inspect by hand,
+`curl -H 'Host: teleward.local' http://127.0.0.1:8080/health` through the same port-forward. The web
+app's Cognito settings are compile-time `VITE_*` values: the local image
 renders the page but a full sign-in needs a rebuild with the bootstrap values from
 [identity.md](identity.md). The smoke test signs its own token for the SSE seam instead.
 
@@ -138,6 +145,24 @@ kind delete cluster --name "$CLUSTER_NAME"
 podman rm -f $(podman ps -aq --filter name=teleward) 2>/dev/null || true
 rm -rf .smoke
 ```
+
+The local profile's PostgreSQL StatefulSet, its PVC, the floci Deployment, their Services and the
+three dev Secrets are `pre-install` hooks, so Helm does not delete them on `helm uninstall`. If you
+keep the cluster instead of deleting it, remove the leftovers explicitly:
+
+```sh
+kubectl -n teleward delete statefulset postgres
+kubectl -n teleward delete deployment floci
+kubectl -n teleward delete service postgres floci --ignore-not-found
+kubectl -n teleward delete secret teleward-database teleward-postgres teleward-media --ignore-not-found
+kubectl -n teleward delete pvc data-postgres-0
+```
+
+The local dependencies are install-only hooks: `helm upgrade` leaves PostgreSQL and floci running
+instead of recreating the database, but it also does not update changed `local.devSecrets` values or
+apply template changes to PostgreSQL/floci. Reinstall the release to apply those changes. The same
+hook ordering is required because the migration Job is a `pre-install` hook and Helm creates normal
+resources only after all pre-install hooks finish.
 
 CI deletes its cluster in an `always()` step, so a failing smoke check never leaves resources behind.
 
@@ -170,9 +195,42 @@ pod runs. That is the reason there is no automatic EKS job. Prices below are est
    RDS for a real demo adds a `db.t4g.micro` (about 0.017 USD/h) — see [production.md](production.md)
    for the stop/start and snapshot steps.
 
-3. Install Envoy Gateway and the chart with the EKS profile. Replace the placeholder issuer, client id
-   and image digests in `deploy/helm/teleward/values-eks.yaml` first; the chart itself contains no
-   credentials and creates no database.
+3. Create the TLS Secret, then install Envoy Gateway and the chart with the EKS profile. The chart's
+   `gateway.tls.secretName` is `teleward-tls`, and the Gateway fails to render if TLS is enabled
+   without a Secret name. Replace the placeholder issuer, client id and image digests in
+   `deploy/helm/teleward/values-eks.yaml` first (ticket 17 fills the digests); the chart itself
+   contains no credentials and creates no database.
+
+   With cert-manager and a `letsencrypt-prod` ClusterIssuer already in the cluster:
+
+   ```sh
+   kubectl create namespace teleward --dry-run=client -o yaml | kubectl apply -f -
+   cat <<'EOF' | kubectl apply -f -
+   apiVersion: cert-manager.io/v1
+   kind: Certificate
+   metadata:
+     name: teleward-tls
+     namespace: teleward
+   spec:
+     secretName: teleward-tls
+     dnsNames:
+       - teleward.example.org
+     issuerRef:
+       name: letsencrypt-prod
+       kind: ClusterIssuer
+   EOF
+   kubectl -n teleward wait --for=condition=Ready certificate/teleward-tls --timeout=10m
+   ```
+
+   Or import an ACM/Let's Encrypt certificate whose DNS name matches the Gateway hostname:
+
+   ```sh
+   kubectl -n teleward create secret tls teleward-tls \
+     --cert=fullchain.pem --key=privkey.pem
+   ```
+
+   Then install. The HTTP listener only redirects to HTTPS; the application routes attach to the
+   HTTPS listener and add HSTS.
 
    ```sh
    helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 \
@@ -182,11 +240,24 @@ pod runs. That is the reason there is no automatic EKS job. Prices below are est
      --values deploy/helm/teleward/values-eks.yaml \
      --wait --wait-for-jobs --timeout 10m
    kubectl -n teleward get gateway teleward -o yaml
+   curl -sSI http://teleward.example.org | grep -E '^(HTTP|location)'
+   curl -sSI https://teleward.example.org | grep -i '^strict-transport-security'
    ```
 
 4. Verify with the same public seams as kind: port-forward the Envoy service named in the Gateway
    status, then run `node scripts/k8s-smoke.ts check`. The smoke issuer is not enabled in this profile,
-   so use a real Cognito token for the SSE check.
+   so pass a real Cognito access token in `SMOKE_BEARER_TOKEN`; the script validates that it is a
+   compact JWS and never logs it. `GATEWAY_URL` stays on the loopback port-forward, so no remote
+   opt-in is needed. If you point the script at the NLB DNS name instead, set
+   `SMOKE_ALLOW_REMOTE_GATEWAY=1` deliberately.
+
+   ```sh
+   # Paste the Cognito access token the web app receives after sign-in.
+   read -r -s SMOKE_BEARER_TOKEN
+   export SMOKE_BEARER_TOKEN
+   GATEWAY_URL=http://127.0.0.1:8080 HOST_HEADER=teleward.example.org \
+     node scripts/k8s-smoke.ts check
+   ```
 
 5. Teardown and cost check. `delete cluster` removes the control plane, nodegroups and the load
    balancers eksctl created; check that no EIP, NAT gateway or volume is left behind.

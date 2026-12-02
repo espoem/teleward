@@ -45,11 +45,36 @@ Gateway API CRDs are v1.6.1 (experimental channel), and `gateway.envoyproxy.io/v
 from the same release. A chart-owned `GatewayClass` named `teleward-eg` avoids colliding with the
 `eg` class Envoy Gateway installs. `HTTPRoute` rules for SSE (`/stations`) and WebSocket (`/streams`,
 `/ingest`) set `timeouts.backendRequest: 0s`; a `BackendTrafficPolicy` targeting both routes sets
-`timeout.http.requestTimeout: 0s`, `streamIdleTimeout: 3600s` and `maxStreamDuration: 0s`. The
-policy value wins over the HTTPRoute fallback, so a quiet stream is not cut off by Envoy's default
-one-hour idle timer, while the application heartbeats keep intermediaries warm. On ECS Express the
-ALB's 60 s idle timeout cannot be changed from the service, which is why the pings there are a
-protocol requirement rather than a proxy setting.
+`timeout.http.requestTimeout: 0s`, `streamIdleTimeout: 3600s` and `maxStreamDuration: 0s`. A set
+`HTTPRoute.timeouts.backendRequest` (here `0s`) wins over the `BackendTrafficPolicy.requestTimeout`;
+the policy's `streamIdleTimeout` and `maxStreamDuration` still apply, so a quiet stream is not cut
+off by Envoy's default one-hour idle timer while the application heartbeats keep intermediaries
+warm. On ECS Express the ALB's 60 s idle timeout cannot be changed from the service, which is why
+the pings there are a protocol requirement rather than a proxy setting.
+
+**TLS on EKS.** The local profile stays HTTP. `values-eks.yaml` enables a second Gateway listener on
+443 with a `certificateRefs` Secret and an `HTTPRoute` that redirects the HTTP listener to HTTPS;
+the routes attached to the HTTPS listener add `Strict-Transport-Security`. The chart fails to render
+when TLS is enabled without a Secret name. Runbook §7 documents creating the Secret with cert-manager
+or importing an ACM/Let's Encrypt certificate, so bearer tokens and patient streams never cross the
+public NLB in clear text.
+
+**Network isolation.** `networkPolicy.enabled` defaults on. A default-deny ingress policy in the
+release namespace is followed by explicit allows: the Envoy proxy to web, api and media-gateway,
+stream-sim to media-gateway, and, in the local profile, api and the migration Job to PostgreSQL and
+api to floci. Egress, including DNS to kube-system, is deliberately not restricted because the EKS
+services need Cognito, ECR and RDS endpoints. kind's default CNI (kindnet) does not enforce
+NetworkPolicy; EKS's VPC CNI does, so the runbook states the difference rather than installing
+another CNI in CI.
+
+**Local dependencies and Helm hooks.** PostgreSQL, floci and the dev Secrets are `pre-install` hooks
+at weight −10 so they exist before the `pre-install` migration Job at weight −5. Helm creates normal
+resources only after every pre-install hook has finished, so the database cannot be a normal
+resource while the migration stays a pre-install hook; the Job's initContainer waits for readiness
+once PostgreSQL is being created. The local dependencies are install-only: `helm upgrade` leaves
+PostgreSQL and floci running (no upgrade-time database outage) and does not update changed dev Secret
+values. Helm does not delete hook resources on uninstall, so runbook §6 removes the StatefulSet, PVC,
+floci Deployment, Services and Secrets explicitly.
 
 **Secrets.** Production values contain only Secret names and keys. The local profile creates
 dev-only Secrets from values whose names say `local.devSecrets`; those values are committed fake
@@ -59,11 +84,17 @@ handler without weakening authorization or embedding a token in the repository.
 
 ## Consequences
 
-- Two deployment descriptions to keep in step: the CDK stack (ticket 17) and this chart. Both use the
-  same images and the same ports, so drift is limited to infrastructure.
+- Two deployment descriptions to keep in step: the CDK stack (ticket 17) and this chart. Both are
+  intended to use the same images and ports, so drift is limited to infrastructure. Ticket 17 fills
+  the `sha256-REPLACE_WITH_MULTIARCH_DIGEST` placeholders in `values-eks.yaml` when it publishes the
+  multi-arch images; until then the EKS profile is not deployable and the owner note in that file
+  points to ticket 17.
 - The `web` image depends on `@react-router/serve` tracking the React Router version; Renovate keeps
   both at 8.5.3.
 - The EKS path is documented, not executed. Costs in the runbook are estimates; the owner checks the
   Pricing API before any manual deploy.
+- NetworkPolicy is not enforced by kindnet, so the local smoke run proves the chart renders the
+  policies but not that they isolate traffic. EKS is the first environment where the policies take
+  effect; the runbook's EKS section says so.
 - The smoke issuer and dev Secrets exist only when `smoke.enabled` or `local.enabled` is true; the
   EKS profile renders neither.
