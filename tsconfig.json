@@ -22,6 +22,9 @@
 			"path": "./packages/monitoring-protocol"
 		},
 		{
+			"path": "./packages/scheduling-protocol"
+		},
+		{
 			"path": "./apps/stream-sim"
 		},
 		{

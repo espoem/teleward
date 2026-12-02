@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 import type { Messages } from '~/i18n';
 
-/** Roles that may enter the monitoring shell. A patient, an unknown or an absent role gets no menu. */
+/** Roles that may enter the monitoring shell. A patient (who has the booking pages), an unknown or an absent role gets no menu. */
 const ClinicianRole = z.enum(['doctor', 'nurse']);
 export type ClinicianRole = z.infer<typeof ClinicianRole>;
 
@@ -18,7 +18,7 @@ const CLINICIAN_MENU: readonly MenuItem[] = [
 	{ id: 'stations', label: 'navStations', to: '/signed-in' },
 	{ id: 'alerts', label: 'navAlerts', to: '/signed-in/alerts' },
 	{ id: 'patients', label: 'navPatients', to: '/signed-in/patients' },
-	{ id: 'schedule', label: 'navSchedule' },
+	{ id: 'schedule', label: 'navSchedule', to: '/signed-in/schedule' },
 ];
 
 /** Fails closed: only a doctor or a nurse gets entries. */

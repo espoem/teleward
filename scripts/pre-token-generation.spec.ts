@@ -110,3 +110,51 @@ describe('pre-token-generation handler (real Cognito V2 event)', () => {
 		]);
 	});
 });
+
+const WITH_APPOINTMENTS = [...ALL, 'teleward/patient/Appointment.*', 'teleward/user/Appointment.*'];
+const PATIENT_ID = '0192e5a0-7a00-7000-8000-000000000001';
+
+describe('Appointment scopes', () => {
+	it('grants a patient patient/Appointment.* and a clinician user/Appointment.*, never the other', async () => {
+		const patient = await scopeOf(event(['patient'], WITH_APPOINTMENTS));
+		expect(patient).toContain('patient/Appointment.*');
+		expect(patient).not.toContain('user/Appointment.*');
+		for (const role of ['doctor', 'nurse']) {
+			const clinician = await scopeOf(event([role], WITH_APPOINTMENTS));
+			expect(clinician).toContain('user/Appointment.*');
+			expect(clinician).not.toContain('patient/Appointment.*');
+		}
+	});
+
+	it('grants no Appointment scope to a user in several role groups', async () => {
+		expect(await scopeOf(event(['doctor', 'patient'], WITH_APPOINTMENTS))).toEqual(['openid', 'email']);
+	});
+});
+
+function claimsOf(out: PreTokenGenerationEvent): Record<string, unknown> {
+	const v1 = out.response['claimsOverrideDetails'] as { claimsToAddOrOverride: Record<string, unknown> } | undefined;
+	const v2 = out.response['claimsAndScopeOverrideDetails'] as
+		| { accessTokenGeneration: { claimsToAddOrOverride?: Record<string, unknown> } }
+		| undefined;
+	return v1?.claimsToAddOrOverride ?? v2?.accessTokenGeneration.claimsToAddOrOverride ?? {};
+}
+
+/** A user whose attributes try to name a Patient, in any spelling a user could write. */
+const withAttribute = (groups: string[], name: string, version = '1'): PreTokenGenerationEvent => {
+	const base = event(groups, ALL, version);
+	return { ...base, request: { ...base.request, userAttributes: { [name]: PATIENT_ID } } };
+};
+
+describe('the patient link', () => {
+	// The api maps `sub` to a Patient in its own table. A claim built from a user attribute is what a user could forge.
+	it.each([['custom:patient_id'], ['custom:patient'], ['patient'], ['patient_id']])(
+		'never turns the attribute %s into a claim, for any role, in the V1 and the V2 event',
+		async (attribute) => {
+			for (const groups of [['patient'], ['doctor'], [], ['doctor', 'patient']]) {
+				for (const version of ['1', '2']) {
+					expect(claimsOf(await handler(withAttribute(groups, attribute, version)))['patient']).toBeUndefined();
+				}
+			}
+		},
+	);
+});

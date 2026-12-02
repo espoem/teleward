@@ -100,7 +100,7 @@ describe('SSE access (checklist C and L)', () => {
 	});
 
 	it('refuses a patient token and a token with no clinician read scope', async () => {
-		const patient = await stack.token(PATIENT, { patient: patientId });
+		const patient = await stack.patientToken(PATIENT, patientId);
 		expect((await fetch(`${stack.base}/stations/${STATION}/events`, { headers: bearer(patient) })).status).toBe(403);
 		const write = await stack.token('openid user/*.write');
 		expect((await fetch(`${stack.base}/stations/${STATION}/events`, { headers: bearer(write) })).status).toBe(403);
@@ -350,7 +350,7 @@ describe('acknowledge over GraphQL', () => {
 	it('lists the Station Alerts newest first for a clinician and refuses a patient token', async () => {
 		const list = await graphql(stack, doctor, 'alerts', { stationId: STATION, first: 5 });
 		expect(list.body.data.alerts[0]).toMatchObject({ id: alertId, severity: 'critical', acknowledgedBy: null });
-		const patient = await graphql(stack, await stack.token(PATIENT, { patient: patientId }), 'alerts', {
+		const patient = await graphql(stack, await stack.patientToken(PATIENT, patientId), 'alerts', {
 			stationId: STATION,
 		});
 		expect(patient.body.errors[0].extensions.code).toBe('FORBIDDEN');

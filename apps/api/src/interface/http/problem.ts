@@ -9,22 +9,28 @@ export const ProblemDetails = z.object({
 	title: z.string(),
 	status: z.int().check(z.minimum(400), z.maximum(599)),
 	detail: z.optional(z.string()),
+	// RFC 9457 extension: the failing fields of a rejected body, by path and a short code. No client value is echoed.
+	errors: z.optional(z.array(z.object({ field: z.string(), code: z.string() }))),
 });
 
 export type ProblemDetails = z.infer<typeof ProblemDetails>;
 
 /** The title is the HTTP reason phrase. Never pass internals (SQL errors, stack traces) as `detail`. */
-export function problem(status: number, detail?: string): ProblemDetails {
+export function problem(status: number, detail?: string, errors?: ProblemDetails['errors']): ProblemDetails {
 	return z.parse(ProblemDetails, {
 		type: 'about:blank',
 		title: STATUS_CODES[status] ?? 'Error',
 		status,
 		...(detail ? { detail } : {}),
+		...(errors && errors.length > 0 ? { errors } : {}),
 	});
 }
 
-export function sendProblem(res: Response, status: number, detail?: string): void {
-	res.status(status).type('application/problem+json').json(problem(status, detail));
+export function sendProblem(res: Response, status: number, detail?: string, errors?: ProblemDetails['errors']): void {
+	res
+		.status(status)
+		.type('application/problem+json')
+		.json(problem(status, detail, errors));
 }
 
 /**

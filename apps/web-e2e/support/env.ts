@@ -19,7 +19,12 @@ const Env = z.object({
 	E2E_NURSE_TOTP_SECRET: nonEmpty,
 	E2E_PATIENT_EMAIL: z.email(),
 	E2E_PATIENT_PASSWORD: nonEmpty,
+	/** The patient's Cognito `sub`; `scheduling:seed` links it to the demo Patient in the api's database. */
+	E2E_PATIENT_SUB: nonEmpty,
 });
+
+/** The api under test. `E2E_API_URL` moves it when port 3000 belongs to another process; Playwright starts the api there. */
+export const apiUrl = process.env['E2E_API_URL'] ?? 'http://localhost:3000';
 
 type Role = 'doctor' | 'nurse' | 'patient';
 

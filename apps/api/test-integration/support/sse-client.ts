@@ -14,8 +14,13 @@ export interface SseStream {
 
 /** A fetch-based SSE client: the token travels in the Authorization header, as the dashboard sends it. */
 export async function openStream(base: string, stationId: string, headers: Record<string, string>): Promise<SseStream> {
+	return openStreamAt(base, `/stations/${stationId}/events`, headers);
+}
+
+/** The same client for any stream path, such as a WaitingRoom. */
+export async function openStreamAt(base: string, path: string, headers: Record<string, string>): Promise<SseStream> {
 	const controller = new AbortController();
-	const response = await fetch(`${base}/stations/${stationId}/events`, { headers, signal: controller.signal });
+	const response = await fetch(`${base}${path}`, { headers, signal: controller.signal });
 	const events: EventSourceMessage[] = [];
 	const comments: string[] = [];
 	const parser = createParser({
