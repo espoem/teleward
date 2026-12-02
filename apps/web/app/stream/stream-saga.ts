@@ -12,7 +12,7 @@ import { call, delay, put, race, take, takeEvery } from 'redux-saga/effects';
 import { getSession } from '~/auth';
 import { mediaGatewayUrl } from './media-config';
 import { createMsePlayer, type CreatePlayer, type Player, type PlayerEvent } from './mse-player';
-import { statusChanged, watchRequested, watchStopped, type StreamStatus } from './stream-slice';
+import { feedKey, statusChanged, watchRequested, watchStopped, type FeedRef, type StreamStatus } from './stream-slice';
 import { videoOf } from './video-registry';
 
 export interface StreamDeps {
@@ -22,6 +22,8 @@ export interface StreamDeps {
 	createPlayer: CreatePlayer;
 	/** Reconnect delays in milliseconds: the first and the largest. */
 	backoff: { initialDelay: number; maxDelay: number };
+	/** A session that played at least this long (milliseconds) was healthy: only then does the backoff start over. */
+	healthyAfterMs: number;
 }
 
 export const defaultStreamDeps: StreamDeps = {
@@ -29,6 +31,7 @@ export const defaultStreamDeps: StreamDeps = {
 	accessToken: () => getSession()?.accessToken,
 	createPlayer: createMsePlayer,
 	backoff: { initialDelay: 500, maxDelay: 10_000 },
+	healthyAfterMs: 5000,
 };
 
 type SocketEvent =
@@ -41,9 +44,14 @@ type SocketEvent =
  * Opens the viewer WebSocket. The access token travels as a subprotocol, not in the URL, so it never reaches a
  * log or a history entry. The channel ends after `closed`.
  */
-function connect(deps: StreamDeps, streamId: string, token: string, player: Player): EventChannel<SocketEvent> {
+function connect(
+	deps: StreamDeps,
+	{ streamId, rendition }: FeedRef,
+	token: string,
+	player: Player,
+): EventChannel<SocketEvent> {
 	return eventChannel<SocketEvent>((emit) => {
-		const url = new URL(streamPath('viewer', streamId), deps.gatewayUrl());
+		const url = new URL(streamPath('viewer', streamId, rendition), deps.gatewayUrl());
 		const socket = new WebSocket(url, [VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`]);
 		socket.binaryType = 'arraybuffer';
 		socket.addEventListener('message', ({ data }: MessageEvent<string | ArrayBuffer>) => {
@@ -61,24 +69,24 @@ function connect(deps: StreamDeps, streamId: string, token: string, player: Play
 }
 
 /**
- * One connection to the gateway for one Stream. Sets `outcome.played` as soon as the Stream plays, so the caller knows
- * whether the connection was healthy even when the session ends with an error.
+ * One connection to the gateway for one Stream. Sets `outcome.playedAt` when the Stream first plays, so the caller
+ * knows how long the connection was healthy even when the session ends with an error.
  */
 function* viewSession(
 	deps: StreamDeps,
-	streamId: string,
+	feed: FeedRef,
 	token: string,
 	video: HTMLVideoElement,
 	attempt: number,
-	outcome: { played: boolean },
+	outcome: { playedAt?: number },
 ) {
-	const report = (status: StreamStatus) => put(statusChanged({ streamId, status, attempt }));
+	const report = (status: StreamStatus) => put(statusChanged({ ...feed, status, attempt }));
 	let player: Player | undefined;
 	let channel: EventChannel<SocketEvent> | undefined;
 	try {
 		// Inside the try, so a player that was created is destroyed even when connecting throws.
 		player = deps.createPlayer(video);
-		channel = yield call(connect, deps, streamId, token, player);
+		channel = yield call(connect, deps, feed, token, player);
 		while (true) {
 			const event: SocketEvent = yield take(channel!);
 			if (event.kind === 'closed') return;
@@ -88,9 +96,11 @@ function* viewSession(
 				yield report('buffering');
 			} else if (event.kind === 'message') yield report('offline');
 			else if (event.event === 'playing') {
-				outcome.played = true;
+				outcome.playedAt ??= Date.now();
 				yield report('live');
 			} else if (event.event === 'waiting') yield report('buffering');
+			// The buffer cannot take more video: end the session so the loop reconnects at the live edge.
+			else if (event.event === 'failed') return;
 			else yield report('offline');
 		}
 	} finally {
@@ -100,53 +110,56 @@ function* viewSession(
 }
 
 /** Keeps one Stream playing until the saga is cancelled: connect, play, and on loss retry with backoff. */
-function* keepStreamPlaying(deps: StreamDeps, streamId: string) {
+function* keepStreamPlaying(deps: StreamDeps, feed: FeedRef) {
 	const retry = new ExponentialBackoff(deps.backoff);
 	let backoff = retry.next();
 	let attempt = 0;
-	yield put(statusChanged({ streamId, status: 'buffering', attempt }));
+	yield put(statusChanged({ ...feed, status: 'buffering', attempt }));
 	while (true) {
 		const token = deps.accessToken();
-		const video = videoOf(streamId);
+		const video = videoOf(feed.streamId, feed.rendition);
 		if (!token || !video) {
-			yield put(statusChanged({ streamId, status: 'offline', attempt }));
+			yield put(statusChanged({ ...feed, status: 'offline', attempt }));
 			return;
 		}
 		// A failure inside one session (a rejected append, a player that cannot be created) ends that session only.
 		// The loop below still backs off and reconnects. Cancelling the watch is not an exception and passes through.
-		const outcome = { played: false };
+		const outcome: { playedAt?: number } = {};
 		try {
-			yield call(viewSession, deps, streamId, token, video, attempt, outcome);
+			yield call(viewSession, deps, feed, token, video, attempt, outcome);
 		} catch (error) {
 			console.error('The Stream session failed; reconnecting.', error);
 		}
-		// A Stream that played before its session failed was healthy, so the backoff starts over.
-		if (outcome.played) {
+		// A Stream that played for a while before its session failed was healthy, so the backoff starts over. One that
+		// plays a moment and fails again (a cached GOP that decodes once and then errors) keeps backing off.
+		if (outcome.playedAt !== undefined && Date.now() - outcome.playedAt >= deps.healthyAfterMs) {
 			attempt = 0;
 			backoff = retry.next();
 		}
 		attempt += 1;
-		yield put(statusChanged({ streamId, status: 'reconnecting', attempt }));
+		yield put(statusChanged({ ...feed, status: 'reconnecting', attempt }));
 		yield delay(backoff.duration);
 		backoff = backoff.next(undefined);
 	}
 }
 
 export function createStreamSaga(deps: StreamDeps = defaultStreamDeps) {
-	// One watcher per Stream: a second request while one runs would open a second socket and player on one element.
+	// One watcher per feed (a Rendition of a Stream): a second request while one runs would open a second socket and
+	// player on one element. The 360p and the 720p feed of one Bed are two feeds with two elements.
 	const watching = new Set<string>();
 	function* watch(action: ReturnType<typeof watchRequested>) {
-		const { streamId } = action.payload;
-		if (watching.has(streamId)) return;
-		watching.add(streamId);
+		const feed = action.payload;
+		const key = feedKey(feed);
+		if (watching.has(key)) return;
+		watching.add(key);
 		try {
 			// Stopping the watch cancels the connection, the player and any pending retry.
 			yield race({
-				playing: call(keepStreamPlaying, deps, streamId),
-				stopped: take((candidate: Action) => watchStopped.match(candidate) && candidate.payload.streamId === streamId),
+				playing: call(keepStreamPlaying, deps, feed),
+				stopped: take((candidate: Action) => watchStopped.match(candidate) && feedKey(candidate.payload) === key),
 			});
 		} finally {
-			watching.delete(streamId);
+			watching.delete(key);
 		}
 	}
 	return function* streamSaga() {

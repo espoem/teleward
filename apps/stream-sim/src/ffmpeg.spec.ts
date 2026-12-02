@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { BED_RENDITION, containerRunArgs, FFMPEG_IMAGE, ffmpegArgs } from './ffmpeg.js';
+import { containerRunArgs, FFMPEG_IMAGE, ffmpegArgs, RENDITION_PROFILES } from './ffmpeg.js';
 
 const dockerfile = readFileSync(new URL('../../../deploy/stream-sim.Dockerfile', import.meta.url), 'utf8');
 
@@ -22,9 +22,21 @@ describe('ffmpegArgs', () => {
 		expect(after('-i')).toBe('testsrc2=size=640x360:rate=25');
 		expect(after('-profile:v')).toBe('baseline');
 		expect(after('-level')).toBe('3.0');
-		expect(after('-g')).toBe(String(BED_RENDITION.fps * BED_RENDITION.gopSeconds));
+		expect(after('-g')).toBe(String(RENDITION_PROFILES['360p'].fps * RENDITION_PROFILES['360p'].gopSeconds));
 		expect(after('-keyint_min')).toBe(after('-g'));
 		expect(after('-sc_threshold')).toBe('0');
+	});
+
+	it('encodes the 720p Focus Rendition at level 3.1 with the same one-second GOP', () => {
+		const hd = ffmpegArgs('720p');
+		const hdAfter = (flag: string) => hd[hd.indexOf(flag) + 1];
+		expect(hdAfter('-i')).toBe('testsrc2=size=1280x720:rate=25');
+		expect(hdAfter('-profile:v')).toBe('baseline');
+		// 1280x720 is 3600 macroblocks; level 3.0 stops at 1620, so 3.0 would not decode.
+		expect(hdAfter('-level')).toBe('3.1');
+		expect(hdAfter('-g')).toBe('25');
+		expect(hdAfter('-keyint_min')).toBe('25');
+		expect(Number.parseInt(hdAfter('-b:v')!)).toBeGreaterThan(Number.parseInt(after('-b:v')!));
 	});
 
 	it('writes one fragment per keyframe, with the init segment first, to stdout', () => {
@@ -38,6 +50,11 @@ describe('ffmpegArgs', () => {
 });
 
 describe('containerRunArgs', () => {
+	it('passes the Rendition to ffmpeg', () => {
+		expect(containerRunArgs('n', '720p')).toContain('testsrc2=size=1280x720:rate=25');
+		expect(containerRunArgs('n')).toContain('testsrc2=size=640x360:rate=25');
+	});
+
 	it('runs the pinned image with no network, no capabilities and a read-only root', () => {
 		const args = containerRunArgs('teleward-stream-sim-bed-1-abc');
 		expect(args.slice(0, 5)).toEqual(['run', '--rm', '-i', '--name', 'teleward-stream-sim-bed-1-abc']);

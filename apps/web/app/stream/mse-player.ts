@@ -1,7 +1,12 @@
 import { mimeTypeOf, type AvcCodec } from '@teleward/media-protocol';
+import { createBufferPump } from './buffer-pump';
+import { rangeOf } from './buffer-window';
 
-/** What the player tells the saga. `unsupported` means the browser cannot decode the Stream's codec. */
-export type PlayerEvent = 'playing' | 'waiting' | 'unsupported';
+/**
+ * What the player tells the saga. `unsupported` means the browser cannot decode the Stream's codec; `failed` means
+ * the buffer cannot take more video (the session should restart at the live edge).
+ */
+export type PlayerEvent = 'playing' | 'waiting' | 'unsupported' | 'failed';
 
 export interface Player {
 	/** Starts a new timeline for `codec`: a new MediaSource, empty buffers. The next appended bytes are its init segment. */
@@ -17,9 +22,8 @@ export type CreatePlayer = (video: HTMLVideoElement) => Player;
 /** Playback more than this far behind the newest buffered frame jumps forward to `LIVE_LAG_SECONDS` behind it. */
 const MAX_LAG_SECONDS = 3;
 const LIVE_LAG_SECONDS = 1;
-/** Buffer kept behind the playhead is trimmed once it exceeds the first value, down to the second. */
-const MAX_BEHIND_SECONDS = 6;
-const KEEP_BEHIND_SECONDS = 3;
+/** Fragments that may wait for `sourceopen`; more means the MediaSource never opened. */
+const MAX_EARLY_FRAGMENTS = 8;
 
 // Safari only offers MSE on iPhone as ManagedMediaSource; elsewhere the standard MediaSource is used.
 const sourceConstructor = (): typeof MediaSource =>
@@ -35,17 +39,14 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 	}
 	const source = new Source();
 	const url = URL.createObjectURL(source);
-	const queue: Uint8Array[] = [];
-	let buffer: SourceBuffer | undefined;
+	let pump: ReturnType<typeof createBufferPump> | undefined;
 	let started = false;
+	// Listeners on this pipeline's SourceBuffer end with it: a late `error` or `updateend` from a buffer that `reset` left
+	// behind must not fail or seek the pipeline that replaced it.
+	const lifetime = new AbortController();
 
-	const bufferedRange = () =>
-		buffer && buffer.buffered.length > 0
-			? { start: buffer.buffered.start(0), end: buffer.buffered.end(buffer.buffered.length - 1) }
-			: undefined;
-
-	function keepNearLive(): void {
-		const range = bufferedRange();
+	function keepNearLive(buffer: SourceBuffer): void {
+		const range = rangeOf(buffer.buffered);
 		if (!range) return;
 		if (!started) {
 			// A late joiner's first GOP starts at the Stream's running time, not at 0: move the playhead to it.
@@ -57,34 +58,32 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 		}
 	}
 
-	function pump(): void {
-		if (!buffer || buffer.updating || source.readyState !== 'open') return;
-		const range = bufferedRange();
-		if (range && video.currentTime - range.start > MAX_BEHIND_SECONDS) {
-			buffer.remove(range.start, video.currentTime - KEEP_BEHIND_SECONDS);
-			return;
-		}
-		const next = queue.shift();
-		if (!next) return;
-		try {
-			buffer.appendBuffer(next as Uint8Array<ArrayBuffer>);
-		} catch (error) {
-			// A full buffer is not fatal: drop what was played, then retry the same bytes.
-			if (!(error instanceof DOMException && error.name === 'QuotaExceededError') || !range) throw error;
-			queue.unshift(next);
-			buffer.remove(range.start, Math.max(range.start, video.currentTime - 1));
-		}
-	}
+	// Fragments that arrive before `sourceopen` wait here and move to the pump once the SourceBuffer exists.
+	const early: Uint8Array[] = [];
 
 	source.addEventListener(
 		'sourceopen',
 		() => {
-			buffer = source.addSourceBuffer(mime);
-			buffer.addEventListener('updateend', () => {
-				keepNearLive();
-				pump();
+			const buffer = source.addSourceBuffer(mime);
+			const created = createBufferPump({
+				buffer,
+				isOpen: () => source.readyState === 'open',
+				currentTime: () => video.currentTime,
+				onFailed: () => emit('failed'),
 			});
-			pump();
+			pump = created;
+			buffer.addEventListener(
+				'updateend',
+				() => {
+					keepNearLive(buffer);
+					created.pump();
+				},
+				{ signal: lifetime.signal },
+			);
+			// A SourceBuffer error (a decode error, a failed removal) ends the session instead of stalling it.
+			buffer.addEventListener('error', created.fail, { signal: lifetime.signal });
+			for (const bytes of early.splice(0)) created.push(bytes as Uint8Array<ArrayBuffer>);
+			created.pump();
 		},
 		{ once: true },
 	);
@@ -94,11 +93,13 @@ function startPipeline(video: HTMLVideoElement, codec: AvcCodec, emit: (event: P
 
 	return {
 		append(bytes: Uint8Array) {
-			queue.push(bytes);
-			pump();
+			if (pump) pump.push(bytes as Uint8Array<ArrayBuffer>);
+			else if (early.push(bytes) > MAX_EARLY_FRAGMENTS) emit('failed');
 		},
 		destroy() {
-			queue.length = 0;
+			lifetime.abort();
+			pump?.dispose();
+			early.length = 0;
 			video.removeAttribute('src');
 			video.load();
 			URL.revokeObjectURL(url);

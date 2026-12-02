@@ -3,7 +3,13 @@ import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { createAccessTokenVerifier } from '@teleward/identity';
-import { BEARER_SUBPROTOCOL_PREFIX, streamPath, VIEWER_SUBPROTOCOL, type StreamId } from '@teleward/media-protocol';
+import {
+	BEARER_SUBPROTOCOL_PREFIX,
+	streamPath,
+	VIEWER_SUBPROTOCOL,
+	type Rendition,
+	type StreamId,
+} from '@teleward/media-protocol';
 import { pino } from 'pino';
 import { WebSocket, type ClientOptions } from 'ws';
 import { createGateway, type Gateway, type GatewayOptions } from '../src/gateway.js';
@@ -101,10 +107,11 @@ export async function openViewer(
 	harness: Pick<Harness, 'url' | 'token'>,
 	streamId: StreamId,
 	options: ClientOptions = {},
+	rendition: Rendition = '360p',
 ) {
 	const token = await harness.token();
 	const socket = new WebSocket(
-		`${harness.url}${streamPath('viewer', streamId)}`,
+		`${harness.url}${streamPath('viewer', streamId, rendition)}`,
 		[VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`],
 		options,
 	);
@@ -113,8 +120,13 @@ export async function openViewer(
 	return recorder;
 }
 
-export async function openProducer(harness: Pick<Harness, 'url'>, streamId: StreamId, token = INGEST_TOKEN) {
-	const socket = new WebSocket(`${harness.url}${streamPath('ingest', streamId)}`, {
+export async function openProducer(
+	harness: Pick<Harness, 'url'>,
+	streamId: StreamId,
+	token = INGEST_TOKEN,
+	rendition: Rendition = '360p',
+) {
+	const socket = new WebSocket(`${harness.url}${streamPath('ingest', streamId, rendition)}`, {
 		headers: { authorization: `Bearer ${token}` },
 	});
 	const recorder = new Recorder(socket);

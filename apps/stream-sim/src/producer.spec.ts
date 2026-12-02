@@ -86,6 +86,30 @@ describe('runProducer', () => {
 		await done;
 	});
 
+	it('pushes a Rendition to its own ingest path and tells ffmpeg which one to encode', async () => {
+		const controller = new AbortController();
+		const renditions: string[] = [];
+		const { spawn } = fakeFfmpeg(Buffer.from('hd'));
+		const done = runProducer({
+			gatewayUrl: url,
+			ingestToken: TOKEN,
+			streamId: 'bed-2',
+			rendition: '720p',
+			spawnFfmpeg: (streamId, rendition) => {
+				renditions.push(`${streamId}/${rendition}`);
+				return spawn();
+			},
+			logger,
+			signal: controller.signal,
+			retry,
+		});
+		await until(() => (received[0]?.length ?? 0) > 0, 'the first message');
+		expect(requests[0]!.url).toBe('/ingest/bed-2/720p');
+		expect(renditions).toEqual(['bed-2/720p']);
+		controller.abort();
+		await done;
+	});
+
 	it('reconnects and restarts ffmpeg when ffmpeg exits, and stops for good on abort', async () => {
 		const controller = new AbortController();
 		const { spawn, spawned } = fakeFfmpeg(Buffer.from('x'), { exitAfterMs: 20 });

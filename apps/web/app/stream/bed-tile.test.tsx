@@ -18,6 +18,7 @@ const idle: StreamDeps = {
 		throw new Error('no player without a session');
 	},
 	backoff: { initialDelay: 10, maxDelay: 20 },
+	healthyAfterMs: 5000,
 };
 
 function renderTile(locale: Locale = 'en') {

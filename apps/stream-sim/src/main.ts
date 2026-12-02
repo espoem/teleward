@@ -11,15 +11,19 @@ const spawnFfmpeg = createFfmpegSpawner({ mode: config.ffmpegMode, engine: confi
 const controller = new AbortController();
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => controller.abort());
 
+// One producer, and so one ffmpeg, per Rendition of each Bed.
 await Promise.all(
-	config.streamIds.map((streamId) =>
-		runProducer({
-			gatewayUrl: config.gatewayUrl,
-			ingestToken: config.ingestToken,
-			streamId,
-			spawnFfmpeg,
-			logger,
-			signal: controller.signal,
-		}),
+	config.streamIds.flatMap((streamId) =>
+		config.renditions.map((rendition) =>
+			runProducer({
+				gatewayUrl: config.gatewayUrl,
+				ingestToken: config.ingestToken,
+				streamId,
+				rendition,
+				spawnFfmpeg,
+				logger,
+				signal: controller.signal,
+			}),
+		),
 	),
 );

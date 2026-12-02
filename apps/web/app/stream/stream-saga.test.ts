@@ -58,7 +58,11 @@ const deps = (): StreamDeps => ({
 		return player;
 	},
 	backoff: { initialDelay: 10, maxDelay: 20 },
+	healthyAfterMs: 100,
 });
+
+const HEALTHY_MS = 130;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const status = () => selectStream(app.store.getState(), 'bed-1');
 
@@ -162,6 +166,7 @@ describe('the stream saga', () => {
 		await until(() => players[0]!.resets.length === 1, 'the first stream');
 		players[0]!.fire('playing');
 		await until(() => status().status === 'live', 'live');
+		await sleep(HEALTHY_MS);
 
 		sockets[0]!.terminate();
 		await until(() => status().status === 'reconnecting', 'reconnecting');
@@ -175,6 +180,7 @@ describe('the stream saga', () => {
 		await until(() => players[1]!.resets.length === 1, 'the new stream');
 		players[1]!.fire('playing');
 		await until(() => status().status === 'live' && status().attempt === 1, 'live again');
+		await sleep(HEALTHY_MS);
 
 		sockets[1]!.terminate();
 		await until(() => sockets.length === 3, 'the third connection');
@@ -241,12 +247,29 @@ describe('the stream saga', () => {
 		await until(() => players[1]!.resets.length === 1, 'the stream message');
 		players[1]!.fire('playing');
 		await until(() => status().status === 'live', 'live');
+		await sleep(HEALTHY_MS);
 		appendFails = true;
 		sockets[1]!.send(Buffer.alloc(40));
 		await until(() => players[1]!.destroyed, 'the session to end');
-		// It played, so the count starts over at 1. Without the reset it would continue from 1 to 2.
+		// It played for a while, so the count starts over at 1. Without the reset it would continue from 1 to 2.
 		expect(status().attempt).toBe(1);
 		logged.mockRestore();
+	});
+
+	it('keeps backing off when every session plays for a moment and then fails', async () => {
+		await watch();
+		for (let round = 0; round < 4; round += 1) {
+			const socket = sockets[round]!;
+			socket.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+			await until(() => players[round]!.resets.length === 1, 'the stream message');
+			players[round]!.fire('playing');
+			await until(() => status().status === 'live', 'live');
+			// It fails well inside the healthy time, as a cached GOP that decodes once and then errors does.
+			players[round]!.fire('failed');
+			await until(() => sockets.length === round + 2, 'the reconnect');
+		}
+		// Every round played, yet the count kept growing: a reset on each round would leave it at 1.
+		expect(status().attempt).toBeGreaterThanOrEqual(4);
 	});
 
 	it('destroys the player when connecting throws, and reconnects', async () => {
@@ -286,6 +309,55 @@ describe('the stream saga', () => {
 		expect(status().status).toBe('live');
 		app.store.dispatch(watchStopped({ streamId: 'bed-1' }));
 		await until(() => players[0]!.destroyed, 'the one player to be destroyed');
+	});
+
+	it('watches the 720p feed of a Bed on its own path, element and state, beside the warm 360p feed', async () => {
+		registerVideo('bed-1', {} as HTMLVideoElement, '720p');
+		await watch();
+		app.store.dispatch(watchRequested({ streamId: 'bed-1', rendition: '720p' }));
+		await until(() => sockets.length >= 2, 'the 720p connection');
+		expect(requests.map((request) => request.url).toSorted()).toEqual(['/streams/bed-1', '/streams/bed-1/720p']);
+		expect(players).toHaveLength(2);
+
+		const hdIndex = requests.findIndex((request) => request.url === '/streams/bed-1/720p');
+		sockets[hdIndex]!.send(encodeViewerMessage({ type: 'stream', codec: 'avc1.42C01F' }));
+		await until(() => players[hdIndex]!.resets.length === 1, 'the 720p stream message');
+		players[hdIndex]!.fire('playing');
+		await until(() => selectStream(app.store.getState(), 'bed-1', '720p').status === 'live', '720p live');
+		// The 360p feed is untouched by what 720p did.
+		expect(status().status).toBe('buffering');
+		expect(players[1 - hdIndex]!.resets).toEqual([]);
+
+		// Stopping 720p (Focus left) closes only its socket and player.
+		app.store.dispatch(watchStopped({ streamId: 'bed-1', rendition: '720p' }));
+		await until(() => players[hdIndex]!.destroyed, 'the 720p player to be destroyed');
+		expect(players[1 - hdIndex]!.destroyed).toBe(false);
+		expect(sockets[1 - hdIndex]!.readyState).toBe(sockets[1 - hdIndex]!.OPEN);
+		expect(app.store.getState().streams['bed-1/720p']).toBeUndefined();
+		expect(app.store.getState().streams['bed-1']).toBeDefined();
+	});
+
+	it('shows offline and opens no connection for a 720p feed whose element is not mounted', async () => {
+		app.store.dispatch(watchRequested({ streamId: 'bed-9', rendition: '720p' }));
+		await until(() => selectStream(app.store.getState(), 'bed-9', '720p').status === 'offline', 'offline');
+		expect(requests).toHaveLength(0);
+	});
+
+	it('restarts the session at the live edge when the player says its buffer cannot take more video', async () => {
+		await watch();
+		sockets[0]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players[0]!.resets.length === 1, 'the stream message');
+		players[0]!.fire('playing');
+		await until(() => status().status === 'live', 'live');
+		players[0]!.fire('failed');
+		await until(() => players[0]!.destroyed, 'the failed session to end');
+		await until(() => sockets.length === 2, 'a new connection at the live edge');
+		expect(players).toHaveLength(2);
+		expect(status().status).toBe('reconnecting');
+		sockets[1]!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
+		await until(() => players[1]!.resets.length === 1, 'the new stream');
+		players[1]!.fire('playing');
+		await until(() => status().status === 'live', 'live again');
 	});
 
 	it('shows offline and opens no connection when nobody is signed in', async () => {
