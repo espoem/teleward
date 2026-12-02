@@ -4,17 +4,27 @@
 export const ROLES = ['doctor', 'nurse', 'patient'] as const;
 export type Role = (typeof ROLES)[number];
 
-export const SMART_SCOPES = ['patient/*.read', 'user/*.read', 'user/*.write', 'launch', 'fhirUser'] as const;
+export const SMART_SCOPES = [
+	'patient/*.read',
+	'patient/Appointment.*',
+	'user/*.read',
+	'user/*.write',
+	'user/Appointment.*',
+	'launch',
+	'fhirUser',
+] as const;
 
 /** OpenID Connect scopes that may pass through unchanged. Every other non-SMART scope is dropped. */
 export const OIDC_SCOPES = ['openid', 'email', 'profile'] as const;
 
 // Clinicians read and write across patients (user/*); a patient only reads their own record (patient/*), so no
-// role but a clinician holds a write scope.
+// role but a clinician holds a write scope. The one exception is Scheduling: a patient books and manages their own
+// Appointments with `patient/Appointment.*`, a clinician works the Appointments of their Station with
+// `user/Appointment.*`.
 export const ROLE_SCOPES: Record<Role, readonly string[]> = {
-	doctor: ['user/*.read', 'user/*.write', 'launch', 'fhirUser'],
-	nurse: ['user/*.read', 'user/*.write', 'launch', 'fhirUser'],
-	patient: ['patient/*.read', 'launch', 'fhirUser'],
+	doctor: ['user/*.read', 'user/*.write', 'user/Appointment.*', 'launch', 'fhirUser'],
+	nurse: ['user/*.read', 'user/*.write', 'user/Appointment.*', 'launch', 'fhirUser'],
+	patient: ['patient/*.read', 'patient/Appointment.*', 'launch', 'fhirUser'],
 };
 
 /** The Cognito resource server identifier. The app client requests scopes as `<identifier>/<scope>`. */
@@ -38,3 +48,10 @@ export function scopesOfClaim(claim: string, resourceServer: string): Set<string
 	const names = claim.split(' ').map((scope) => normalizeScope(scope, resourceServer));
 	return new Set(names.filter((name) => name !== undefined));
 }
+
+/**
+ * The Patient record of the local demo patient (`patient@teleward.local`). The bootstrap writes it into the login's
+ * `custom:patient_id` attribute and `pnpm scheduling:seed` creates the record. A fixed value, local only: a real
+ * deployment links each login to its own Patient when the patient registers.
+ */
+export const DEMO_PATIENT_ID = '0192e5a0-7a00-7000-8000-000000000001';
