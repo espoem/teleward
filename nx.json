@@ -13,6 +13,7 @@
 		],
 		"sharedGlobals": [
 			"{workspaceRoot}/tsconfig.base.json",
+			"{workspaceRoot}/tsconfig.json",
 			"{workspaceRoot}/mise.toml",
 			"{workspaceRoot}/package.json",
 			"{workspaceRoot}/pnpm-lock.yaml"

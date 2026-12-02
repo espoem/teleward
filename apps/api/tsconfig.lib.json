@@ -12,10 +12,16 @@
 	"include": ["src/**/*.ts", "src/**/persisted-operations.json"],
 	"references": [
 		{
-			"path": "../../packages/domain/tsconfig.lib.json"
+			"path": "../functions"
+		},
+		{
+			"path": "../../packages/monitoring-protocol/tsconfig.lib.json"
 		},
 		{
 			"path": "../../packages/identity/tsconfig.lib.json"
+		},
+		{
+			"path": "../../packages/domain/tsconfig.lib.json"
 		}
 	],
 	"exclude": [

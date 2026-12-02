@@ -36,6 +36,9 @@ const SPA_CLIENT_NAME = 'teleward-spa';
 // Test-only client for admin password auth (bootstrap TOTP enrollment, e2e MFA checks). It has no OAuth flows.
 const TEST_CLIENT_NAME = 'teleward-test';
 const LAMBDA_NAME = 'teleward-pre-token';
+// Station membership is a Cognito group named `station-<slug>`, carried in the access token's `cognito:groups`
+// claim. The local clinicians belong to the one demo Station of the dashboard; the patient belongs to none.
+const STATION_GROUP = 'station-icu-1';
 const ENV_FILE = new URL('../.env.local', import.meta.url);
 
 const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
@@ -182,6 +185,9 @@ async function configurePool(poolId: string): Promise<void> {
 			idp.send(new cognito.CreateGroupCommand({ UserPoolId: poolId, GroupName })),
 		);
 	}
+	await ignoring('GroupExistsException', () =>
+		idp.send(new cognito.CreateGroupCommand({ UserPoolId: poolId, GroupName: STATION_GROUP })),
+	);
 	const resourceServer = { UserPoolId: poolId, Identifier: RESOURCE_SERVER, Name: 'teleward SMART on FHIR' };
 	const scopes = [...SMART_SCOPES, 'openid'].map((ScopeName) => ({
 		ScopeName,
@@ -302,6 +308,11 @@ async function seedUser(
 		}),
 	);
 	await idp.send(new cognito.AdminAddUserToGroupCommand({ UserPoolId: poolId, Username: email, GroupName: role }));
+	if (role !== 'patient') {
+		await idp.send(
+			new cognito.AdminAddUserToGroupCommand({ UserPoolId: poolId, Username: email, GroupName: STATION_GROUP }),
+		);
+	}
 	if (!REQUIRES_MFA[role]) return { email, totpSecret: undefined };
 
 	const user = await idp.send(new cognito.AdminGetUserCommand({ UserPoolId: poolId, Username: email }));

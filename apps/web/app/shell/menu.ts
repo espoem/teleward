@@ -16,7 +16,7 @@ export interface MenuItem {
 
 const CLINICIAN_MENU: readonly MenuItem[] = [
 	{ id: 'stations', label: 'navStations', to: '/signed-in' },
-	{ id: 'alerts', label: 'navAlerts' },
+	{ id: 'alerts', label: 'navAlerts', to: '/signed-in/alerts' },
 	{ id: 'patients', label: 'navPatients', to: '/signed-in/patients' },
 	{ id: 'schedule', label: 'navSchedule' },
 ];

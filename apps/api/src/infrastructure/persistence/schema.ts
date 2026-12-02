@@ -1,5 +1,19 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+	bigint,
+	check,
+	date,
+	index,
+	integer,
+	jsonb,
+	pgEnum,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid,
+} from 'drizzle-orm/pg-core';
 
 // FHIR R4 value sets for the clinical tables. The api validates the same values at its boundary; the CHECK
 // constraints keep a row that bypasses the api honest too.
@@ -151,6 +165,114 @@ export const monitoringBeds = pgTable('monitoring_beds', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Station ids are short slugs: they key the Ward events and travel in SSE query strings.
+export const STATION_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,63}$';
+export const ALERT_SEVERITIES = ['normal', 'warning', 'critical'] as const;
+export const WARD_EVENT_TYPES = ['observation', 'alert.raised', 'alert.acknowledged'] as const;
+
+// 4. Monitoring bounded context: threshold Alerts raised from an Observation
+export const monitoringAlerts = pgTable(
+	'monitoring_alerts',
+	{
+		id: uuid('id')
+			.primaryKey()
+			.default(sql`uuidv7()`),
+		stationId: text('station_id').notNull(),
+		bedId: uuid('bed_id').references(() => monitoringBeds.id),
+		observationId: uuid('observation_id')
+			.notNull()
+			.references(() => clinicalObservations.id),
+		severity: text('severity').notNull(),
+		code: text('code').notNull(),
+		value: text('value').notNull(),
+		unit: text('unit'),
+		acknowledgedBy: text('acknowledged_by'),
+		acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('monitoring_alerts_station_idx').on(table.stationId, table.id),
+		check('monitoring_alerts_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
+		// The bounds of the protocol schema (`AlertRaisedPayload`), so a row that bypasses the api cannot produce an
+		// event the notifier rejects.
+		check('monitoring_alerts_code_length', sql`char_length(${table.code}) BETWEEN 1 AND 200`),
+		check('monitoring_alerts_value_length', sql`char_length(${table.value}) BETWEEN 1 AND 32`),
+		check('monitoring_alerts_unit_length', sql`${table.unit} IS NULL OR char_length(${table.unit}) BETWEEN 1 AND 50`),
+		check('monitoring_alerts_severity_value_set', inList('severity', ALERT_SEVERITIES)),
+		// An Alert is acknowledged by someone at some time, or by no one at no time.
+		check(
+			'monitoring_alerts_acknowledged_pair',
+			sql`(${table.acknowledgedBy} IS NULL) = (${table.acknowledgedAt} IS NULL)`,
+		),
+	],
+);
+
+// 4. Monitoring bounded context: the per-station sequence counter. Every Ward event takes its number by
+// incrementing this row inside its own transaction, so the row lock orders sequence numbers like commits and a
+// reconnecting client never skips a number that commits late.
+export const monitoringWardCounters = pgTable(
+	'monitoring_ward_counters',
+	{
+		stationId: text('station_id').primaryKey(),
+		lastSeq: bigint('last_seq', { mode: 'number' }).notNull(),
+	},
+	(table) => [check('monitoring_ward_counters_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`)],
+);
+
+// 4. Monitoring bounded context: the durable per-station event log that SSE replays after `Last-Event-ID`
+export const monitoringWardEvents = pgTable(
+	'monitoring_ward_events',
+	{
+		stationId: text('station_id').notNull(),
+		seq: bigint('seq', { mode: 'number' }).notNull(),
+		eventType: text('event_type').notNull(),
+		payload: jsonb('payload').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.stationId, table.seq] }),
+		index('monitoring_ward_events_created_idx').on(table.createdAt),
+		check('monitoring_ward_events_station_slug', sql`${table.stationId} ~ ${STATION_ID_PATTERN}`),
+		check('monitoring_ward_events_seq_positive', sql`${table.seq} > 0`),
+		check('monitoring_ward_events_type_value_set', inList('event_type', WARD_EVENT_TYPES)),
+	],
+);
+
+// 4. Monitoring bounded context: one row per notification the alert-notifier Lambda sent. The CloudEvent id is the
+// primary key, so a duplicate delivery inserts nothing: the row is both the notification and the idempotency record.
+export const monitoringAlertNotifications = pgTable(
+	'monitoring_alert_notifications',
+	{
+		eventId: uuid('event_id').primaryKey(),
+		eventType: text('event_type').notNull(),
+		alertId: uuid('alert_id').notNull(),
+		stationId: text('station_id').notNull(),
+		severity: text('severity'),
+		summary: text('summary').notNull(),
+		occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+		notifiedAt: timestamp('notified_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('monitoring_alert_notifications_alert_idx').on(table.alertId),
+		check(
+			'monitoring_alert_notifications_type_value_set',
+			inList('event_type', ['monitoring.alert.raised', 'monitoring.alert.acknowledged']),
+		),
+		check('monitoring_alert_notifications_summary_length', sql`char_length(${table.summary}) BETWEEN 1 AND 500`),
+	],
+);
+
+// 4. Monitoring bounded context: the newest outbox version of each Alert the notifier applied. An event is applied
+// only when its version is newer than the stored one, so a late or duplicate delivery never undoes a newer state.
+export const monitoringAlertVersions = pgTable(
+	'monitoring_alert_versions',
+	{
+		alertId: uuid('alert_id').primaryKey(),
+		version: integer('version').notNull(),
+	},
+	(table) => [check('monitoring_alert_versions_positive', sql`${table.version} >= 1`)],
+);
+
 // 5. Directory bounded context: read model built by the directory consumer Lambda.
 // A projection of provider.upserted events; the content_hash column makes redelivery a no-op and
 // (version, event_time) orders events so an older one never overwrites a newer one.
@@ -195,14 +317,43 @@ export const directoryProviders = pgTable(
 );
 
 // 6. Outbox table
-export const outbox = pgTable('outbox', {
-	id: uuid('id').primaryKey(),
-	aggregateType: text('aggregate_type').notNull(),
-	aggregateId: text('aggregate_id').notNull(),
-	eventType: text('event_type').notNull(),
-	payload: jsonb('payload').notNull(),
-	traceContext: jsonb('trace_context'),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-	publishedAt: timestamp('published_at', { withTimezone: true }),
-	attempts: integer('attempts').default(0).notNull(),
-});
+export const outbox = pgTable(
+	'outbox',
+	{
+		id: uuid('id').primaryKey(),
+		aggregateType: text('aggregate_type').notNull(),
+		aggregateId: text('aggregate_id').notNull(),
+		// 1, 2, 3 ... per aggregate, allocated in the writing transaction (see `outbox_aggregate_versions`).
+		aggregateVersion: integer('aggregate_version').notNull(),
+		eventType: text('event_type').notNull(),
+		payload: jsonb('payload').notNull(),
+		traceContext: jsonb('trace_context'),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		publishedAt: timestamp('published_at', { withTimezone: true }),
+		attempts: integer('attempts').default(0).notNull(),
+	},
+	// The relay scans only the rows nobody published yet, oldest first.
+	(table) => [
+		index('outbox_unpublished_idx')
+			.on(table.createdAt)
+			.where(sql`${table.publishedAt} IS NULL`),
+		// One row per version of an aggregate: the relay publishes them in this order, a consumer applies the newest.
+		uniqueIndex('outbox_aggregate_version_uq').on(table.aggregateType, table.aggregateId, table.aggregateVersion),
+		check('outbox_aggregate_version_positive', sql`${table.aggregateVersion} >= 1`),
+	],
+);
+
+// 6. Outbox: the last version given to each aggregate. Writers increment their aggregate's row inside their own
+// transaction, so the row lock queues concurrent writers and version order is commit order.
+export const outboxAggregateVersions = pgTable(
+	'outbox_aggregate_versions',
+	{
+		aggregateType: text('aggregate_type').notNull(),
+		aggregateId: text('aggregate_id').notNull(),
+		lastVersion: integer('last_version').notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.aggregateType, table.aggregateId] }),
+		check('outbox_aggregate_versions_positive', sql`${table.lastVersion} >= 1`),
+	],
+);

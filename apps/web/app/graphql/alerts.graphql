@@ -1,0 +1,14 @@
+query Alerts($stationId: String!, $first: Int) {
+	alerts(stationId: $stationId, first: $first) {
+		id
+		stationId
+		observationId
+		severity
+		code
+		value
+		unit
+		acknowledgedBy
+		acknowledgedAt
+		createdAt
+	}
+}

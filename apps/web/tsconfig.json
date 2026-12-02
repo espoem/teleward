@@ -18,6 +18,9 @@
 	"references": [
 		{
 			"path": "../../packages/media-protocol"
+		},
+		{
+			"path": "../../packages/monitoring-protocol"
 		}
 	]
 }

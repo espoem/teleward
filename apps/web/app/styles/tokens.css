@@ -72,6 +72,10 @@
 	--color-severity-advisory-on-fill: light-dark(#ffffff, #0f161c);
 	--color-severity-advisory-ink: light-dark(#44566a, #a3b2bf);
 	--color-severity-advisory-tint: light-dark(#e8eef3, #1e2a35);
+	--color-severity-normal-fill: light-dark(#1f6b42, #6fcb8a);
+	--color-severity-normal-on-fill: light-dark(#ffffff, #0f161c);
+	--color-severity-normal-ink: light-dark(#1f6b42, #6fcb8a);
+	--color-severity-normal-tint: light-dark(#eaf5ee, #16261d);
 
 	/*
 	 * Tile state marks. Mid-luminance values so one colour is >= 3:1 on the video well and on the surface.

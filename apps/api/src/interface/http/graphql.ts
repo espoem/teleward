@@ -4,6 +4,7 @@ import { eq, type SQL } from 'drizzle-orm';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { createSchema, createYoga, type Plugin } from 'graphql-yoga';
 import type pg from 'pg';
+import { StationId } from '@teleward/monitoring-protocol';
 import * as z from 'zod/mini';
 import type { AccessTokenVerifier } from '@teleward/identity';
 import {
@@ -12,9 +13,10 @@ import {
 	type Compartment,
 } from '../../infrastructure/persistence/clinical-store.js';
 import { createDatabase } from '../../infrastructure/persistence/database.js';
+import { acknowledgeAlert, listAlerts, MAX_ALERTS, type AlertRow } from '../../monitoring/alerts.js';
 import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, PageSize } from '../../infrastructure/persistence/paging.js';
 import { clinicalEncounters, clinicalObservations } from '../../infrastructure/persistence/schema.js';
-import { accessTokenOf, compartmentOf, READ_SCOPES } from './compartment.js';
+import { accessTokenOf, compartmentOf, READ_SCOPES, WRITE_SCOPE } from './compartment.js';
 import { complexityLimit } from './graphql-limits.js';
 import persistedOperations from './persisted-operations.json' with { type: 'json' };
 import { requireScope } from './require-scope.js';
@@ -42,6 +44,18 @@ const typeDefs = /* GraphQL */ `
 		code: String!
 		value: String!
 		unit: String
+	}
+	type Alert {
+		id: ID!
+		stationId: String!
+		observationId: ID!
+		severity: String!
+		code: String!
+		value: String!
+		unit: String
+		acknowledgedBy: String
+		acknowledgedAt: String
+		createdAt: String!
 	}
 	type PatientEdge {
 		node: Patient!
@@ -80,6 +94,12 @@ const typeDefs = /* GraphQL */ `
 		patients(first: Int, after: String): PatientConnection!
 		encounters(first: Int, after: String, patientId: ID): EncounterConnection!
 		observations(first: Int, after: String, patientId: ID): ObservationConnection!
+		"The newest Alerts of a Station, newest first. Needs the user/*.read scope."
+		alerts(stationId: String!, first: Int): [Alert!]!
+	}
+	type Mutation {
+		"Acknowledges an Alert as the signed-in user. Needs the user/*.write scope. Acknowledging twice keeps the first acknowledger."
+		acknowledgeAlert(id: ID!): Alert!
 	}
 `;
 
@@ -129,6 +149,20 @@ async function connection<Row extends { id: string }>(
 	};
 }
 
+const AlertArgs = z.object({
+	stationId: StationId,
+	first: z.nullish(PageSize),
+});
+const AcknowledgeArgs = z.object({ id: z.uuid() });
+
+function alertToGraphql(alert: AlertRow) {
+	return {
+		...alert,
+		acknowledgedAt: alert.acknowledgedAt?.toISOString() ?? null,
+		createdAt: alert.createdAt.toISOString(),
+	};
+}
+
 interface Context {
 	req: Request;
 	res: Response;
@@ -139,6 +173,15 @@ function compartmentFrom(context: Context): Compartment {
 	if (!compartment)
 		throw new GraphQLError('The access token is not linked to a Patient.', { extensions: { code: 'FORBIDDEN' } });
 	return compartment;
+}
+
+/** Alerts are ward-wide clinical data: a clinician scope reads them, a patient scope never does. */
+function requireClinician(context: Context, scope: 'user/*.read' | typeof WRITE_SCOPE) {
+	const token = accessTokenOf(context.res);
+	if (!token.scopes.has(scope)) {
+		throw new GraphQLError(`The access token lacks the ${scope} scope.`, { extensions: { code: 'FORBIDDEN' } });
+	}
+	return token;
 }
 
 export interface GraphqlOptions {
@@ -156,7 +199,8 @@ export function registerGraphqlRoutes(
 	preAuth: readonly RequestHandler[],
 	{ development = false }: GraphqlOptions = {},
 ): void {
-	const stores = clinicalStores(createDatabase(pool));
+	const db = createDatabase(pool);
+	const stores = clinicalStores(db);
 
 	const schema = createSchema<Context>({
 		typeDefs,
@@ -185,6 +229,34 @@ export function registerGraphqlRoutes(
 						...(after ? { after } : {}),
 					});
 				},
+				alerts: async (_parent: unknown, args: unknown, context: Context) => {
+					requireClinician(context, 'user/*.read');
+					const parsed = AlertArgs.safeParse(args);
+					if (!parsed.success) throw invalidArgument(String(parsed.error.issues[0]?.path[0] ?? 'arguments'));
+					const { stations } = accessTokenOf(context.res);
+					// A Station is public knowledge, so a clinician outside it learns nothing but the refusal.
+					if (!stations.has(parsed.data.stationId)) {
+						throw new GraphQLError('The access token grants no access to this Station.', {
+							extensions: { code: 'FORBIDDEN' },
+						});
+					}
+					const alerts = await listAlerts(db, parsed.data.stationId, parsed.data.first ?? MAX_ALERTS);
+					return alerts.map(alertToGraphql);
+				},
+			},
+			Mutation: {
+				// Who acknowledges comes from the verified token, never from an argument a client could forge.
+				acknowledgeAlert: async (_parent: unknown, args: unknown, context: Context) => {
+					const token = requireClinician(context, WRITE_SCOPE);
+					const parsed = AcknowledgeArgs.safeParse(args);
+					if (!parsed.success) throw invalidArgument('id');
+					if (!token.subject) {
+						throw new GraphQLError('The access token names no user.', { extensions: { code: 'FORBIDDEN' } });
+					}
+					const result = await acknowledgeAlert(db, parsed.data.id.toLowerCase(), token.subject, token.stations);
+					if (!result) throw new GraphQLError('Alert not found.', { extensions: { code: 'NOT_FOUND' } });
+					return alertToGraphql(result.alert);
+				},
 			},
 		},
 	});
@@ -210,6 +282,14 @@ export function registerGraphqlRoutes(
 		],
 	});
 
-	// Same gates as /fhir, in the same order: rate limit (in preAuth), then the verified access token, then the resolvers.
-	app.use('/graphql', ...preAuth, requireScope(accessTokens, READ_SCOPES), yoga as unknown as RequestHandler);
+	// Same gates as /fhir, in the same order: rate limit (in preAuth), then the verified access token, then the
+	// resolvers. The gate only asks for some clinical scope, so a token that holds just `user/*.write` can reach the
+	// acknowledge mutation; each resolver then enforces the exact scope its operation needs (reads fail closed in
+	// `compartmentFrom` and `requireClinician`).
+	app.use(
+		'/graphql',
+		...preAuth,
+		requireScope(accessTokens, [...READ_SCOPES, WRITE_SCOPE]),
+		yoga as unknown as RequestHandler,
+	);
 }
