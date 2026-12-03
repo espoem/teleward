@@ -17,8 +17,9 @@ export const MAX_OBSERVATIONS = 20;
 export const AssignUrgencyInput = z.object({
 	appointmentId: z.uuid(),
 	urgency: z.int().check(z.minimum(TRIAGE_URGENCIES[0]), z.maximum(TRIAGE_URGENCIES.at(-1) ?? 5)),
-	// One line of text: a control character (a NUL, an escape, a line break, C1 controls) is refused, not cleaned.
-	rationale: z.string().check(z.trim(), z.minLength(3), z.maxLength(500), z.regex(/^\P{Cc}*$/u)),
+	// One line of plain text, refused rather than cleaned: no control character (NUL, escape, line break, C1), no format
+	// character (bidi overrides and isolates, zero width space, joiners) and no Unicode line or paragraph separator.
+	rationale: z.string().check(z.trim(), z.minLength(3), z.maxLength(500), z.regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]*$/u)),
 });
 export type AssignUrgencyInput = z.infer<typeof AssignUrgencyInput>;
 
@@ -47,13 +48,13 @@ export const QUOTA_CODES = ['minute', 'daily', 'provider', 'unavailable', 'off']
 export type QuotaCode = (typeof QUOTA_CODES)[number];
 
 /** The part of a problem+json answer that names the quota state. Anything else in the body is ignored. */
-const QuotaProblem = z.object({
+const ProblemErrors = z.object({
 	errors: z.array(z.object({ field: z.string(), code: z.string() })).check(z.maxLength(20)),
 });
 
 /** The quota state a refused request names, or `undefined` for any other refusal. */
 export function quotaCodeOf(body: unknown): QuotaCode | undefined {
-	const parsed = z.safeParse(QuotaProblem, body);
+	const parsed = z.safeParse(ProblemErrors, body);
 	const entry = parsed.success ? parsed.data.errors.find((error) => error.field === 'quota') : undefined;
 	return QUOTA_CODES.find((code) => code === entry?.code);
 }
@@ -81,3 +82,15 @@ export const ProposalEvent = z.object({
 	token: z.string().check(z.maxLength(2048)),
 });
 export type ProposalEvent = z.infer<typeof ProposalEvent>;
+
+/** The `proposal` entry of the 409 problem that refuses an Apply for an urgency that changed after the proposal. */
+export const STALE_PROPOSAL_CODE = 'stale';
+
+/** Whether a problem+json answer names a stale proposal. */
+export function isStaleProposal(body: unknown): boolean {
+	const parsed = z.safeParse(ProblemErrors, body);
+	return (
+		parsed.success &&
+		parsed.data.errors.some((error) => error.field === 'proposal' && error.code === STALE_PROPOSAL_CODE)
+	);
+}

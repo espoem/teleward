@@ -74,6 +74,10 @@ export interface SchedulingTx {
 	}): Promise<OpenedEncounter>;
 	/** Records an applied assistant proposal. Rejects with `ProposalAlreadyAppliedError` when its id is already there. */
 	recordUrgencyAudit(audit: UrgencyAudit): Promise<void>;
+	/** Records that the clinician dismissed an assistant proposal, so it can no longer be applied. Idempotent. */
+	revokeProposal(proposalId: string): Promise<void>;
+	/** Whether the proposal was dismissed. */
+	isProposalRevoked(proposalId: string): Promise<boolean>;
 	/**
 	 * Takes the Station's WaitingRoom sequence lock, reads the queue as it stands, and appends `queue` to the log. The
 	 * lock orders concurrent writers of one Station like their commits. Returns the queue and its sequence number.

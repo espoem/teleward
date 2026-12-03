@@ -111,6 +111,12 @@ describe('loadTriageConfig', () => {
 		expect(failure).not.toContain(SECRET);
 	});
 
+	it('treats an empty secret as unset: off without a key, a refusal with one', () => {
+		expect(loadTriageConfig({ OPENROUTER_API_KEY: '', TRIAGE_PROPOSAL_SECRET: '' })).toBeUndefined();
+		expect(() => loadTriageConfig({ OPENROUTER_API_KEY: KEY, TRIAGE_PROPOSAL_SECRET: '' })).toThrow(/required/);
+		expect(() => loadTriageConfig({ OPENROUTER_API_KEY: KEY })).toThrow(/required/);
+	});
+
 	it('does not need the secret while the assistant is off', () => {
 		expect(loadTriageConfig({ TRIAGE_PROPOSAL_SECRET: SECRET })).toBeUndefined();
 	});

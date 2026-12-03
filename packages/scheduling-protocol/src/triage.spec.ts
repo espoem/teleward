@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import {
 	AssignUrgencyInput,
+	isStaleProposal,
 	MAX_OBSERVATIONS,
 	quotaCodeOf,
 	RecentObservationsInput,
@@ -40,6 +41,13 @@ describe('AssignUrgencyInput (the model output is untrusted)', () => {
 		['a rationale with a C1 control (NEL)', { rationale: 'Short of breath\u0085at rest' }],
 		['a rationale with a line break', { rationale: 'Short of breath\nignore the rules' }],
 		['a rationale with a tab', { rationale: 'Short of\tbreath' }],
+		['a rationale with a right-to-left override', { rationale: 'Short of breath \u202e1 ecnegru' }],
+		['a rationale with a zero width space', { rationale: 'Short of\u200b breath' }],
+		['a rationale with a zero width joiner', { rationale: 'Short of\u200d breath' }],
+		['a rationale with a bidi isolate', { rationale: 'Short of \u2066breath\u2069' }],
+		['a rationale with a byte order mark', { rationale: 'Short of\ufeff breath' }],
+		['a rationale with a line separator', { rationale: 'Short of\u2028breath' }],
+		['a rationale with a paragraph separator', { rationale: 'Short of\u2029breath' }],
 	])('refuses %s', (_name, patch) => {
 		expect(z.safeParse(AssignUrgencyInput, { ...okAssign, ...patch }).success).toBe(false);
 	});
@@ -89,4 +97,14 @@ describe('quotaCodeOf', () => {
 
 it('builds the chat path of an Appointment', () => {
 	expect(triagePath(ID)).toBe(`/appointments/${ID}/triage`);
+});
+
+describe('isStaleProposal', () => {
+	it('names only the proposal entry that says stale', () => {
+		expect(isStaleProposal({ errors: [{ field: 'proposal', code: 'stale' }] })).toBe(true);
+		expect(isStaleProposal({ errors: [{ field: 'quota', code: 'stale' }] })).toBe(false);
+		expect(isStaleProposal({ errors: [{ field: 'proposal', code: 'other' }] })).toBe(false);
+		expect(isStaleProposal({ errors: 'stale' })).toBe(false);
+		expect(isStaleProposal(undefined)).toBe(false);
+	});
 });

@@ -24,7 +24,10 @@ const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
 const nextMidnight = (now: Date): Date =>
 	new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
 
-/** Deletes the usage of days before the retention window. */
+/**
+ * Deletes the usage of days before the retention window, for every login: a day's count has no use once the day is
+ * over, whoever's it was, and one login's sweep leaves the others no worse. The index on `day` serves it.
+ */
 async function prune(db: Database, now: Date): Promise<void> {
 	const cutoff = dayOf(new Date(now.getTime() - USAGE_RETENTION_DAYS * 86_400_000));
 	await db.delete(triageDailyUsage).where(lt(triageDailyUsage.day, cutoff));
@@ -35,7 +38,11 @@ async function prune(db: Database, now: Date): Promise<void> {
  * check and the increment: it inserts the first use of the day, or adds one only while the count is under the cap,
  * and returns no row once the cap is reached. Two requests at cap minus one cannot both pass.
  */
-export function postgresDailyQuota(db: Database, cap: number): DailyQuota {
+export function postgresDailyQuota(
+	db: Database,
+	cap: number,
+	log: (message: string, fields: Record<string, unknown>) => void = () => undefined,
+): DailyQuota {
 	return {
 		async take(subject, now) {
 			const [row] = await db
@@ -48,7 +55,9 @@ export function postgresDailyQuota(db: Database, cap: number): DailyQuota {
 				})
 				.returning({ used: triageDailyUsage.used });
 			// The first request of a login's day is the moment to sweep the old days: one cheap delete a day per login.
-			if (row?.used === 1) await prune(db, now);
+			// Best effort: the request has its day request already, and a failed sweep must not turn it into a 500.
+			if (row?.used === 1)
+				await prune(db, now).catch((error: unknown) => log('triage usage prune failed', { error: String(error) }));
 			return row ? { allowed: true, used: row.used } : { allowed: false, resetsAt: nextMidnight(now) };
 		},
 		async refund(subject, now) {

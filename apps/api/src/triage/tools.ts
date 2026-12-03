@@ -14,6 +14,8 @@ import {
 	AppointmentNotFoundError,
 	NotPermittedError,
 	ProposalAlreadyAppliedError,
+	ProposalRevokedError,
+	StaleProposalError,
 } from '../scheduling/application/errors.js';
 import type { AppointmentRecord, SchedulingStore } from '../scheduling/application/ports.js';
 import type { ObservationRow } from '../infrastructure/persistence/clinical-store.js';
@@ -24,7 +26,7 @@ const DEFAULT_OBSERVATIONS = 5;
 const MAX_TEXT = 200;
 
 /** The refusal texts are fixed codes: a tool result goes back to the model, and nothing of the request is echoed. */
-export type ToolRefusal = 'invalid-input' | 'not-in-focus' | 'not-available' | 'not-proposed';
+export type ToolRefusal = 'invalid-input' | 'not-in-focus' | 'not-available' | 'not-proposed' | 'stale';
 
 export type AssignUrgencyResult =
 	| { status: 'applied'; appointmentId: string; urgency: TriageUrgency }
@@ -115,11 +117,14 @@ export function createTriageTools(focus: TriageFocus, ports: TriageToolPorts) {
 					rationale: input.data.rationale,
 					model: proposal.model,
 					approvedBy: focus.subject,
+					urgencyWhenProposed: proposal.current,
 				},
 			});
 			return { status: 'applied', appointmentId: updated.id, urgency: updated.triageUrgency as TriageUrgency };
 		} catch (error) {
-			if (error instanceof ProposalAlreadyAppliedError) return { status: 'refused', reason: 'not-proposed' };
+			if (error instanceof StaleProposalError) return { status: 'refused', reason: 'stale' };
+			if (error instanceof ProposalAlreadyAppliedError || error instanceof ProposalRevokedError)
+				return { status: 'refused', reason: 'not-proposed' };
 			if (error instanceof AppointmentNotFoundError || error instanceof NotPermittedError) {
 				return { status: 'refused', reason: 'not-available' };
 			}

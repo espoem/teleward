@@ -8,6 +8,8 @@ export interface AttestContext {
 	/** The Appointment of the conversation: a call for any other is not signed. */
 	appointmentId: string;
 	subject: string;
+	/** The urgency the Appointment has now; the proposal is signed against it. */
+	currentUrgency: number;
 	model: string;
 	now(): Date;
 }
@@ -37,6 +39,7 @@ export async function* attestProposals(
 			{
 				appointmentId: context.appointmentId,
 				urgency: call.data.urgency,
+				current: context.currentUrgency,
 				rationale: call.data.rationale,
 				subject: context.subject,
 				model: context.model,

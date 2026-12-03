@@ -101,6 +101,7 @@ export function loadTriageConfig(env: NodeJS.ProcessEnv = process.env): TriageCo
 		OPENROUTER_API_KEY: env['OPENROUTER_API_KEY'] || undefined,
 		OPENROUTER_BASE_URL: env['OPENROUTER_BASE_URL'] || undefined,
 		TRIAGE_MODELS: env['TRIAGE_MODELS'] || undefined,
+		TRIAGE_PROPOSAL_SECRET: env['TRIAGE_PROPOSAL_SECRET'] || undefined,
 	});
 	if (!parsed.OPENROUTER_API_KEY) return undefined;
 	// A key without a signing secret would run an assistant whose proposals cannot be attested: refuse to start.

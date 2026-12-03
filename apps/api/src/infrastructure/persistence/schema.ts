@@ -491,6 +491,8 @@ export const triageDailyUsage = pgTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.subject, table.day] }),
+		// The sweep of old days deletes by `day` alone; the key starts with `subject` and cannot serve it.
+		index('triage_daily_usage_day_idx').on(table.day),
 		check('triage_daily_usage_subject_text', sql`${table.subject} ~ '^[\\x21-\\x7e]{1,128}$'`),
 		check('triage_daily_usage_used_positive', sql`${table.used} >= 1`),
 	],
@@ -524,3 +526,10 @@ export const triageUrgencyAudit = pgTable(
 		check('triage_urgency_audit_rationale_len', sql`char_length(${table.rationale}) BETWEEN 3 AND 500`),
 	],
 );
+
+// 9. Triage assistant: a proposal the clinician dismissed. Dismiss tells the server, which records the proposal id here,
+// so a token that was shown and dismissed cannot be applied later (ADR 0014). Apply finds the id and refuses.
+export const triageProposalRevocations = pgTable('triage_proposal_revocations', {
+	proposalId: uuid('proposal_id').primaryKey(),
+	revokedAt: timestamp('revoked_at', { withTimezone: true }).defaultNow().notNull(),
+});

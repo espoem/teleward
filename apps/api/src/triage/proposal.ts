@@ -16,6 +16,8 @@ export interface Proposal {
 	id: string;
 	appointmentId: string;
 	urgency: number;
+	/** The urgency in force when the proposal was signed: Apply refuses once the Appointment has moved on. */
+	current: number;
 	rationale: string;
 	/** The `sub` of the clinician the proposal was made for. */
 	subject: string;
@@ -27,11 +29,22 @@ const Claims = z.object({
 	sub: z.string(),
 	apt: z.uuid(),
 	urg: z.int(),
+	cur: z.int(),
 	rat: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
 	mdl: z.string(),
 });
 
 const rationaleHash = (rationale: string): string => createHash('sha256').update(rationale).digest('hex');
+
+/** What a verified token says about the case, whatever call it is presented with. */
+export interface ProposalFacts {
+	id: string;
+	appointmentId: string;
+	urgency: number;
+	rationaleHash: string;
+	current: number;
+	model: string;
+}
 
 export interface ProposalSigner {
 	/** Signs a proposal that expires `ttlMs` after `now`. */
@@ -42,9 +55,14 @@ export interface ProposalSigner {
 	 */
 	verify(
 		token: string | undefined,
-		expected: Omit<Proposal, 'id' | 'model'>,
+		expected: Omit<Proposal, 'id' | 'model' | 'current'>,
 		now: Date,
-	): Promise<Pick<Proposal, 'id' | 'model'> | undefined>;
+	): Promise<Pick<Proposal, 'id' | 'model' | 'current'> | undefined>;
+	/**
+	 * What a genuine, unexpired token issued to this clinician says, without a call to compare it with. The route uses it
+	 * to refuse a stale Apply before the model is asked, and to revoke a dismissed proposal.
+	 */
+	read(token: string | undefined, subject: string, now: Date): Promise<ProposalFacts | undefined>;
 }
 
 export function createProposalSigner(secret: string, ttlMs: number): ProposalSigner {
@@ -54,6 +72,7 @@ export function createProposalSigner(secret: string, ttlMs: number): ProposalSig
 			return new SignJWT({
 				apt: proposal.appointmentId,
 				urg: proposal.urgency,
+				cur: proposal.current,
 				rat: rationaleHash(proposal.rationale),
 				mdl: proposal.model,
 			})
@@ -65,26 +84,32 @@ export function createProposalSigner(secret: string, ttlMs: number): ProposalSig
 				.setExpirationTime(Math.floor((now.getTime() + ttlMs) / 1000))
 				.sign(key);
 		},
-		async verify(token, expected, now) {
+		async read(token, subject, now) {
 			if (!token || token.length > 2048) return undefined;
 			try {
 				const { payload } = await jwtVerify(token, key, {
 					algorithms: ['HS256'],
 					audience: AUDIENCE,
-					subject: expected.subject,
+					subject,
 					currentDate: now,
 					requiredClaims: ['jti', 'exp'],
 				});
 				const claims = z.safeParse(Claims, payload);
 				if (!claims.success) return undefined;
-				const { jti, apt, urg, rat, mdl } = claims.data;
-				const same =
-					apt === expected.appointmentId && urg === expected.urgency && rat === rationaleHash(expected.rationale);
-				return same ? { id: jti, model: mdl } : undefined;
+				const { jti, apt, urg, rat, cur, mdl } = claims.data;
+				return { id: jti, appointmentId: apt, urgency: urg, rationaleHash: rat, current: cur, model: mdl };
 			} catch (error) {
 				if (error instanceof joseErrors.JOSEError) return undefined;
 				throw error;
 			}
+		},
+		async verify(token, expected, now) {
+			const facts = await this.read(token, expected.subject, now);
+			const same =
+				facts?.appointmentId === expected.appointmentId &&
+				facts.urgency === expected.urgency &&
+				facts.rationaleHash === rationaleHash(expected.rationale);
+			return facts && same ? { id: facts.id, model: facts.model, current: facts.current } : undefined;
 		},
 	};
 }

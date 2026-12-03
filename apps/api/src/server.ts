@@ -113,7 +113,9 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		app.locals['triageStreams'] = registerTriageRoutes(app, accessTokens, [limiter(sendProblem)], {
 			db,
 			scheduling,
-			quota: postgresDailyQuota(db, options.triage?.dailyCap ?? DEFAULT_TRIAGE_DAILY_CAP),
+			quota: postgresDailyQuota(db, options.triage?.dailyCap ?? DEFAULT_TRIAGE_DAILY_CAP, (message, fields) =>
+				console.warn(message, fields),
+			),
 			config: options.triage,
 			log: (message, fields) => console.warn(message, fields),
 		});

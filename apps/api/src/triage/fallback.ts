@@ -8,7 +8,16 @@ export type RunFailure = 'rate-limited' | 'unavailable';
 
 export type TriageRun =
 	| { ok: true; model: string; stream: AsyncGenerator<StreamChunk, void, undefined> }
-	| { ok: false; failure: RunFailure };
+	| {
+			ok: false;
+			failure: RunFailure;
+			/**
+			 * True only when every model that was tried answered with a provider refusal (429 or 5xx) before any output, and
+			 * the caller had not given up: the provider did no work for the request. A stall, an empty stream, a broken
+			 * connection, another 4xx and a client abort are not refusals: the provider may have counted the request.
+			 */
+			refundable: boolean;
+	  };
 
 /** How long a provider may be silent, and how long a whole answer may take. */
 export interface RunTiming {
@@ -26,6 +35,10 @@ function isFallbackStatus(status: number | undefined): boolean {
 	if (status === undefined) return true; // the connection failed: no status at all
 	return status === 404 || status === 408 || status === 429 || (status >= 500 && status <= 599);
 }
+
+/** A provider refusal that says it did nothing with the request: the rate limit and a server fault. */
+const isProviderRefusal = (status: number | undefined): boolean =>
+	status !== undefined && (status === 429 || (status >= 500 && status <= 599));
 
 /** The provider's HTTP status of a RUN_ERROR chunk, from the structured body the adapter keeps. */
 function statusOfRunError(chunk: StreamChunk): number | undefined {
@@ -111,8 +124,10 @@ export async function runWithFallback(
 	const deadline = Date.now() + timing.totalMs;
 	const waitMs = (): number => Math.min(timing.idleMs, deadline - Date.now());
 	let rateLimited = 0;
+	let refusalsOnly = true;
 	for (const model of models) {
-		if (waitMs() <= 0) break;
+		// Out of time, or the caller gave up: no further request goes to a provider.
+		if (waitMs() <= 0 || options.abortController?.signal.aborted) break;
 		// Each attempt has its own abort, so giving up on one model never ends the caller's conversation.
 		const attempt = new AbortController();
 		const parent = options.abortController;
@@ -152,8 +167,13 @@ export async function runWithFallback(
 		}
 		release(stream, attempt);
 		if (failedWith.status === 429) rateLimited += 1;
-		if (!isFallbackStatus(failedWith.status)) return { ok: false, failure: 'unavailable' };
+		if (!isProviderRefusal(failedWith.status)) refusalsOnly = false;
+		if (!isFallbackStatus(failedWith.status)) return { ok: false, failure: 'unavailable', refundable: false };
 		onFallback(model, failedWith.status);
 	}
-	return { ok: false, failure: rateLimited === models.length ? 'rate-limited' : 'unavailable' };
+	return {
+		ok: false,
+		failure: rateLimited === models.length ? 'rate-limited' : 'unavailable',
+		refundable: refusalsOnly && !options.abortController?.signal.aborted,
+	};
 }

@@ -5,7 +5,13 @@ import type { Express, NextFunction, Request, RequestHandler, Response } from 'e
 import { rateLimit } from 'express-rate-limit';
 import * as z from 'zod/mini';
 import type { AccessTokenVerifier } from '@teleward/identity';
-import { TRIAGE_CASE_PREFIX, TRIAGE_PROPOSAL_HEADER, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
+import {
+	STALE_PROPOSAL_CODE,
+	TRIAGE_CASE_PREFIX,
+	TRIAGE_PROPOSAL_HEADER,
+	triagePath,
+	type QuotaCode,
+} from '@teleward/scheduling-protocol';
 import { accessTokenOf } from '../interface/http/compartment.js';
 import { sendProblem } from '../interface/http/problem.js';
 import { requireScope } from '../interface/http/require-scope.js';
@@ -67,6 +73,16 @@ function clientMessages(messages: readonly unknown[]): unknown[] | undefined {
 	return kept;
 }
 
+/** What the clinician answered to a proposal, from the AG-UI resume entries of the request. */
+function resumeAnswerOf(resume: readonly unknown[] | undefined): 'approved' | 'declined' | undefined {
+	if (!resume?.length) return undefined;
+	const declined = resume.some((entry) => {
+		const { status, payload } = entry as { status?: unknown; payload?: { approved?: unknown } };
+		return status === 'cancelled' || payload?.approved === false;
+	});
+	return declined ? 'declined' : 'approved';
+}
+
 const requireSubject: RequestHandler = (_req: Request, res: Response, next: NextFunction) => {
 	const subject = accessTokenOf(res).subject;
 	if (!subject || !SUBJECT.test(subject)) return void sendProblem(res, 403, 'The access token names no user.');
@@ -118,6 +134,14 @@ export function registerTriageRoutes(
 }
 
 async function converse(req: Request, res: Response, deps: TriageDeps, open: Set<AbortController>): Promise<void> {
+	// Listening for the client's departure comes first: a client that goes while the api still reads the database must
+	// not cost a request of the day or a request to the provider.
+	const abortController = new AbortController();
+	open.add(abortController);
+	res.on('close', () => {
+		abortController.abort();
+		open.delete(abortController);
+	});
 	const id = AppointmentId.safeParse(req.params['id']);
 	const body = await chatParamsFromRequestBody(req.body).catch(() => undefined);
 	const messages = body && clientMessages(body.messages);
@@ -138,6 +162,27 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 
 	const now = deps.scheduling.now();
 	const subject = res.locals['triageSubject'] as string;
+	const proposals = createProposalSigner(deps.config.proposalSecret, deps.config.proposalTtlMs);
+	const proposalToken = req.get(TRIAGE_PROPOSAL_HEADER);
+
+	// A resume is the clinician's answer to the proposal the page showed. Both answers are settled before the model is
+	// asked, and neither costs a request of the day: a dismissed proposal is revoked, and an Apply for an urgency that
+	// has changed since the proposal is refused with 409.
+	const answer = resumeAnswerOf(body.resume);
+	if (answer) {
+		const facts = await proposals.read(proposalToken, subject, now);
+		if (facts?.appointmentId === appointment.id) {
+			if (answer === 'declined') {
+				await deps.scheduling.store.transaction((tx) => tx.revokeProposal(facts.id));
+			} else if (facts.current !== appointment.triageUrgency) {
+				return void sendProblem(res, 409, 'The urgency changed since the proposal was made. Ask the assistant again.', [
+					{ field: 'proposal', code: STALE_PROPOSAL_CODE },
+				]);
+			}
+		}
+	}
+
+	if (abortController.signal.aborted) return;
 	const spent = await deps.quota.take(subject, now);
 	if (!spent.allowed) {
 		res.set('Retry-After', String(Math.max(1, Math.ceil((spent.resetsAt.getTime() - now.getTime()) / 1000))));
@@ -145,16 +190,9 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 	}
 
 	const { config } = deps;
-	const abortController = new AbortController();
-	open.add(abortController);
-	res.on('close', () => {
-		abortController.abort();
-		open.delete(abortController);
-	});
 	const observations = clinicalStores(deps.db).observations;
-	const proposals = createProposalSigner(config.proposalSecret, config.proposalTtlMs);
 	const tools = createTriageTools(
-		{ actor, subject, appointment, proposalToken: req.get(TRIAGE_PROPOSAL_HEADER) },
+		{ actor, subject, appointment, proposalToken },
 		{
 			scheduling: deps.scheduling.store,
 			proposals,
@@ -186,10 +224,14 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 		(model, status) => deps.log?.('triage model failed, trying the next', { model, status }),
 	);
 	if (!run.ok) {
-		// No model answered: the request cost the provider nothing, so it costs the clinician none of the day.
-		await deps.quota
-			.refund(subject, now)
-			.catch((error: unknown) => deps.log?.('triage refund failed', { error: String(error) }));
+		// The provider refused every attempt before it did any work (429 or 5xx): that request cost the clinician none of
+		// the day. A client abort, a stall, an empty stream and any other failure keep the charge: the provider may have
+		// counted them, and a refund there would let a loop of aborted requests drain the shared account (ADR 0014).
+		if (run.refundable) {
+			await deps.quota
+				.refund(subject, now)
+				.catch((error: unknown) => deps.log?.('triage refund failed', { error: String(error) }));
+		}
 		return run.failure === 'rate-limited'
 			? quotaProblem(res, 429, 'provider', 'The free model quota is used up for now. Try again later.')
 			: quotaProblem(res, 503, 'unavailable', 'The assistant is unavailable. Try again later.');
@@ -204,6 +246,7 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 		signer: proposals,
 		appointmentId: appointment.id,
 		subject,
+		currentUrgency: appointment.triageUrgency,
 		model: run.model,
 		now: deps.scheduling.now,
 	});
