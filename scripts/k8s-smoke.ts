@@ -204,10 +204,12 @@ async function checkWebSocket(env: z.output<typeof SmokeEnv>): Promise<void> {
 	const url = new URL('/streams/bed-1', env.GATEWAY_URL);
 	url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
 	await new Promise<void>((resolve, reject) => {
-		const socket = new WS(url, 'teleward.media.v1', {
+		// ws hands these options to https.request, whose `servername` sets the SNI; its typings omit it.
+		const options: WS.ClientOptions & { servername?: string | undefined } = {
 			headers: { Host: env.HOST_HEADER },
 			servername: tlsServerName(env),
-		});
+		};
+		const socket = new WS(url, 'teleward.media.v1', options);
 		const timer = setTimeout(() => {
 			socket.terminate();
 			reject(new Error('WS: upgrade attempt timed out'));
