@@ -12,6 +12,9 @@
 	"references": [
 		{
 			"path": "../../packages/media-protocol/tsconfig.lib.json"
+		},
+		{
+			"path": "../../packages/ffmpeg/tsconfig.lib.json"
 		}
 	],
 	"exclude": [

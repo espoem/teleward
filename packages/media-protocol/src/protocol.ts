@@ -86,3 +86,62 @@ export function decodeViewerMessage(text: string): ViewerMessage | undefined {
 
 /** The MIME type for `MediaSource.isTypeSupported` and `addSourceBuffer`. */
 export const mimeTypeOf = (codec: AvcCodec): string => `video/mp4; codecs="${codec}"`;
+
+// The patient webcam path (ticket 21). A consultation's Stream is not a Bed: its producer is the patient's browser, so it
+// has its own paths, its own map in the gateway and its own authorization (the api decides who may touch an Encounter).
+
+/** The WebSocket subprotocol a patient's browser offers on `/upload/<encounterId>`; the gateway selects it. */
+export const UPLOAD_SUBPROTOCOL = 'teleward.upload.v1';
+
+/**
+ * An Encounter id in its one canonical spelling: lowercase RFC 9562 UUID with a version 1 to 8 and an RFC variant (the api
+ * generates v7 ones), so the nil and max ids are refused. Anchored, one class per position: linear on any input.
+ */
+export const EncounterId = z
+	.string()
+	.check(z.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/));
+export type EncounterId = z.infer<typeof EncounterId>;
+
+/** The viewer Stream id a clinician's grid tile carries for a consultation. Never a gateway path: see `watchPath`. */
+export const PATIENT_STREAM_PREFIX = 'patient-';
+export const patientStreamId = (encounterId: EncounterId): StreamId => `${PATIENT_STREAM_PREFIX}${encounterId}`;
+
+/** The Encounter a `patient-<uuid>` Stream id names, or `undefined` for any other id (a Bed, or a malformed one). */
+export function encounterOfStreamId(streamId: string): EncounterId | undefined {
+	if (!streamId.startsWith(PATIENT_STREAM_PREFIX)) return undefined;
+	const encounterId = EncounterId.safeParse(streamId.slice(PATIENT_STREAM_PREFIX.length));
+	return encounterId.success ? encounterId.data : undefined;
+}
+
+export type ConsultationRole = 'upload' | 'watch';
+const CONSULTATION_PREFIX: Record<ConsultationRole, string> = { upload: '/upload/', watch: '/watch/' };
+
+/** `/upload/<encounterId>` for the patient's recorder, `/watch/<encounterId>` for the clinician's tile. */
+export const consultationPath = (role: ConsultationRole, encounterId: EncounterId): string =>
+	`${CONSULTATION_PREFIX[role]}${encounterId}`;
+
+/** The role and Encounter a request path names, or `undefined` for any other path (including a trailing segment). */
+export function parseConsultationPath(
+	pathname: string,
+): { role: ConsultationRole; encounterId: EncounterId } | undefined {
+	for (const role of ['upload', 'watch'] as const) {
+		const prefix = CONSULTATION_PREFIX[role];
+		if (!pathname.startsWith(prefix)) continue;
+		const encounterId = EncounterId.safeParse(pathname.slice(prefix.length));
+		return encounterId.success ? { role, encounterId: encounterId.data } : undefined;
+	}
+	return undefined;
+}
+
+/** The gateway path a viewer opens for a Stream id: a Bed at its Rendition, or a patient webcam by its Encounter. */
+export function viewerPathOf(streamId: StreamId, rendition: Rendition = DEFAULT_RENDITION): string {
+	const encounterId = encounterOfStreamId(streamId);
+	return encounterId ? consultationPath('watch', encounterId) : streamPath('viewer', streamId, rendition);
+}
+
+/**
+ * WebSocket close codes the gateway sends on a consultation Stream. The browser cannot read an upgrade status, so a
+ * refusal after the upgrade must be a close code the client can tell apart from a dropped network (1006).
+ */
+export const CLOSE_CONSULTATION_ENDED = 4001;
+export const CLOSE_UPLOAD_REPLACED = 1001;

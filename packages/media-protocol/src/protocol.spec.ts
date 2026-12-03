@@ -1,5 +1,10 @@
 import {
 	AvcCodec,
+	consultationPath,
+	encounterOfStreamId,
+	parseConsultationPath,
+	patientStreamId,
+	viewerPathOf,
 	decodeViewerMessage,
 	encodeViewerMessage,
 	mimeTypeOf,
@@ -172,5 +177,68 @@ describe('viewer messages', () => {
 
 	it('drops unknown fields instead of passing them on', () => {
 		expect(decodeViewerMessage('{"type":"offline","extra":"x"}')).toEqual({ type: 'offline' });
+	});
+});
+
+describe('patient webcam paths', () => {
+	const id = '019b0f3c-3a2b-7c4d-8e5f-0123456789ab';
+	it('round-trips both roles', () => {
+		expect(parseConsultationPath(consultationPath('upload', id))).toEqual({ role: 'upload', encounterId: id });
+		expect(parseConsultationPath(consultationPath('watch', id))).toEqual({ role: 'watch', encounterId: id });
+		expect(consultationPath('watch', id)).toBe(`/watch/${id}`);
+	});
+	it.each([
+		'',
+		'/upload',
+		'/upload/',
+		`/upload/${id}/`,
+		`/upload/${id}/720p`,
+		`/upload/${id}\n`,
+		`/upload/${id.toUpperCase()}`,
+		`/upload/\u0001${id}`,
+		`/upload/${id}\u0085`,
+		`/upload/ ${id}`,
+		`/upload/${id}%00`,
+		`/upload/${id.slice(0, 35)}`,
+		`/upload/${id}0`,
+		'/upload/00000000-0000-0000-0000-000000000000',
+		'/upload/ffffffff-ffff-ffff-ffff-ffffffffffff',
+		'/upload/../watch',
+		`/ingest/${id}`,
+		`/streams/${id}`,
+		`/watchx/${id}`,
+		`/WATCH/${id}`,
+	])('gives nothing for %j', (path) => {
+		expect(parseConsultationPath(path)).toBeUndefined();
+	});
+	it('scans 50k characters in under 200 ms', () => {
+		for (const hostile of [
+			`/upload/${'a'.repeat(50_000)}`,
+			`/watch/${'-'.repeat(50_000)}`,
+			`/upload/${'/'.repeat(50_000)}`,
+		]) {
+			const started = performance.now();
+			expect(parseConsultationPath(hostile)).toBeUndefined();
+			expect(performance.now() - started).toBeLessThan(200);
+		}
+	});
+	it('names the viewer Stream of an Encounter, and only of an Encounter', () => {
+		expect(patientStreamId(id)).toBe(`patient-${id}`);
+		expect(encounterOfStreamId(`patient-${id}`)).toBe(id);
+		for (const streamId of [
+			'bed-1',
+			'patient-',
+			'patient-bed-1',
+			`patient-${id}x`,
+			`patient-${id.toUpperCase()}`,
+			`xpatient-${id}`,
+		]) {
+			expect(encounterOfStreamId(streamId)).toBeUndefined();
+		}
+	});
+	it('opens a Bed at its Rendition and a patient webcam through the watch path', () => {
+		expect(viewerPathOf('bed-1')).toBe('/streams/bed-1');
+		expect(viewerPathOf('bed-1', '720p')).toBe('/streams/bed-1/720p');
+		expect(viewerPathOf(patientStreamId(id))).toBe(`/watch/${id}`);
 	});
 });

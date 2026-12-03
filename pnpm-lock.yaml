@@ -416,6 +416,9 @@ importers:
 
   apps/stream-sim:
     dependencies:
+      '@teleward/ffmpeg':
+        specifier: workspace:*
+        version: link:../../packages/ffmpeg
       '@teleward/media-protocol':
         specifier: workspace:*
         version: link:../../packages/media-protocol
@@ -584,6 +587,15 @@ importers:
 
   packages/domain:
     dependencies:
+      tslib:
+        specifier: 2.9.1
+        version: 2.9.1
+
+  packages/ffmpeg:
+    dependencies:
+      '@teleward/media-protocol':
+        specifier: workspace:*
+        version: link:../media-protocol
       tslib:
         specifier: 2.9.1
         version: 2.9.1

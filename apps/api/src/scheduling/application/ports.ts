@@ -90,7 +90,21 @@ export interface SchedulingReads {
 	stationQueue(stationId: string): Promise<{ seq: number; queue: QueueEntry[] }>;
 	/** The Encounter opened for an Appointment, if any. */
 	encounterOf(appointmentId: string): Promise<string | undefined>;
+	/** One Encounter that fulfils an Appointment, with who and where it belongs to; undefined for any other Encounter. */
+	findConsultation(encounterId: string): Promise<ConsultationRecord | undefined>;
+	/** The in-progress Encounters of a Station, oldest first, at most `MAX_QUEUE`. */
+	stationConsultations(stationId: string): Promise<ConsultationRecord[]>;
 	searchAppointments(query: AppointmentSearch): Promise<{ rows: AppointmentRecord[]; total: number; hasNext: boolean }>;
+}
+
+/** An Encounter that fulfils an Appointment: the consultation. */
+export interface ConsultationRecord {
+	encounterId: string;
+	appointmentId: string;
+	patientId: string;
+	stationId: string;
+	status: string;
+	startedAt: Date;
 }
 
 /** Whose Appointments a caller may see. */
