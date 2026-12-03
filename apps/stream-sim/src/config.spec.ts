@@ -53,4 +53,46 @@ describe('loadSimConfig', () => {
 	it.each(['wss://gateway.example.com', 'ws://localhost:8090', 'ws://[::1]:8090'])('accepts %s', (gatewayUrl) => {
 		expect(loadSimConfig({ MEDIA_INGEST_TOKEN: token, GATEWAY_URL: gatewayUrl }).gatewayUrl).toBe(gatewayUrl);
 	});
+
+	describe('the in-cluster ws switch', () => {
+		it('accepts a Service host only when the switch is on', () => {
+			expect(() => loadSimConfig({ MEDIA_INGEST_TOKEN: token, GATEWAY_URL: 'ws://media-gateway:8090' })).toThrow(
+				'GATEWAY_URL',
+			);
+			expect(
+				loadSimConfig({
+					MEDIA_INGEST_TOKEN: token,
+					GATEWAY_URL: 'ws://media-gateway:8090',
+					SIM_ALLOW_CLUSTER_WS: '1',
+				}).gatewayUrl,
+			).toBe('ws://media-gateway:8090');
+		});
+
+		it.each([
+			['userinfo', 'ws://user@media-gateway:8090'],
+			['uppercase host', 'ws://Media-Gateway:8090'],
+			['a non-loopback IP literal', 'ws://127.0.0.2:8091'],
+			['a control character', 'ws://media-gateway\n.evil:8090'],
+			['a whitespace-only host', 'ws:// :8090'],
+		])('rejects %s even with the switch on', (_name, gatewayUrl) => {
+			expect(() =>
+				loadSimConfig({ MEDIA_INGEST_TOKEN: token, GATEWAY_URL: gatewayUrl, SIM_ALLOW_CLUSTER_WS: '1' }),
+			).toThrow('GATEWAY_URL');
+		});
+
+		it('rejects an unknown switch value', () => {
+			expect(() =>
+				loadSimConfig({ MEDIA_INGEST_TOKEN: token, GATEWAY_URL: 'wss://example.com', SIM_ALLOW_CLUSTER_WS: 'true' }),
+			).toThrow('SIM_ALLOW_CLUSTER_WS');
+		});
+
+		it('validates a hostile hostname in under 200 ms', () => {
+			const hostile = `ws://${'a'.repeat(50_000)}@evil.example`;
+			const start = performance.now();
+			expect(() =>
+				loadSimConfig({ MEDIA_INGEST_TOKEN: token, GATEWAY_URL: hostile, SIM_ALLOW_CLUSTER_WS: '1' }),
+			).toThrow('GATEWAY_URL');
+			expect(performance.now() - start).toBeLessThan(200);
+		});
+	});
 });

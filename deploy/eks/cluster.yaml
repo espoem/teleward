@@ -1,0 +1,35 @@
+# Runbook-only EKS cluster. Never created by CI: the control plane bills 0.10 USD/h while idle.
+# Public node subnets avoid NAT gateway charges for a short-lived demo; do not use this shape for
+# anything that holds real patient data.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: teleward-demo
+  region: eu-north-1
+  tags:
+    teleward: demo
+    ttl: "12h"
+vpc:
+  # eksctl's default, pinned so values-eks.yaml's networkPolicy.egress.databaseCidr matches it.
+  cidr: 192.168.0.0/16
+  clusterEndpoints:
+    publicAccess: true
+    privateAccess: false
+addons:
+  # The managed vpc-cni addon enforces NetworkPolicy only when asked: without this the chart's
+  # default-deny policies are accepted by the API server and silently not applied.
+  - name: vpc-cni
+    configurationValues: '{"enableNetworkPolicy":"true"}'
+  - name: coredns
+  - name: kube-proxy
+nodeGroups:
+  - name: teleward-workers
+    instanceType: t3.small
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 2
+    privateNetworking: false
+    volumeSize: 20
+    tags:
+      teleward: demo
+      ttl: "12h"

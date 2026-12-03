@@ -1,0 +1,223 @@
+{{- if and .Values.gateway.tls.enabled (not .Values.gateway.tls.secretName) }}
+{{- fail "gateway.tls.secretName is required when gateway.tls.enabled is true (the EKS profile serves only HTTPS)" }}
+{{- end }}
+# Envoy Gateway v1.10.0 (pinned in the runbook) installs the Gateway API v1.6.1 CRDs and the
+# gateway.envoyproxy.io/v1alpha1 policy CRDs. This chart owns its own GatewayClass so it does not
+# collide with the "eg" class the Envoy Gateway chart creates.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Values.gateway.className }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  description: Teleward entry point managed by Envoy Gateway.
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: teleward
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: {{ .Values.gateway.port }}
+      hostname: {{ .Values.gateway.hostname }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+    {{- if .Values.gateway.tls.enabled }}
+    # The EKS path terminates TLS at the Gateway with a Secret in the release namespace. The HTTP
+    # listener above only redirects to this one (the https-redirect HTTPRoute below).
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{ .Values.gateway.hostname }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ .Values.gateway.tls.secretName }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+    {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: teleward
+      {{- if .Values.gateway.tls.enabled }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - {{ .Values.gateway.hostname }}
+  rules:
+    - name: web
+      {{- include "teleward.hstsFilter" . | nindent 6 }}
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: {{ .Values.services.web.port }}
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: teleward
+      {{- if .Values.gateway.tls.enabled }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - {{ .Values.gateway.hostname }}
+  rules:
+    - name: health
+      {{- include "teleward.hstsFilter" . | nindent 6 }}
+      matches:
+        - path:
+            type: PathPrefix
+            value: /health
+      backendRefs:
+        - name: api
+          port: {{ .Values.services.api.port }}
+          weight: 1
+    - name: rest-and-graphql
+      {{- include "teleward.hstsFilter" . | nindent 6 }}
+      matches:
+        - path:
+            type: PathPrefix
+            value: /fhir
+        - path:
+            type: PathPrefix
+            value: /graphql
+        - path:
+            type: PathPrefix
+            value: /directory
+        - path:
+            type: Exact
+            value: /openapi.json
+      backendRefs:
+        - name: api
+          port: {{ .Values.services.api.port }}
+          weight: 1
+    # SSE: no request deadline, because a Ward stream stays open for as long as the clinician watches.
+    - name: sse
+      {{- include "teleward.hstsFilter" . | nindent 6 }}
+      matches:
+        - path:
+            type: PathPrefix
+            value: /stations
+        # The patient's WaitingRoom stream (ticket 15) is an api SSE route as well.
+        - path:
+            type: PathPrefix
+            value: /appointments
+      timeouts:
+        backendRequest: 0s
+      backendRefs:
+        - name: api
+          port: {{ .Values.services.api.port }}
+          weight: 1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: media-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: teleward
+      {{- if .Values.gateway.tls.enabled }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - {{ .Values.gateway.hostname }}
+  rules:
+    # The WebSocket upgrade travels on these paths. Envoy forwards the Upgrade headers; the
+    # BackendTrafficPolicy below stops the idle timeout from cutting a quiet Stream.
+    - name: websocket
+      {{- include "teleward.hstsFilter" . | nindent 6 }}
+      matches:
+        - path:
+            type: PathPrefix
+            value: /streams
+        - path:
+            type: PathPrefix
+            value: /ingest
+      timeouts:
+        backendRequest: 0s
+      backendRefs:
+        - name: media-gateway
+          port: {{ .Values.services.mediaGateway.port }}
+          weight: 1
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: long-lived-streams
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: media-gateway
+  timeout:
+    tcp:
+      connectTimeout: 10s
+    http:
+      # The app heartbeats (SSE 15 s, WS 25 s) are far below the one-hour idle window. Unlike the
+      # ECS Express ALB's fixed 60 s, a quiet stream is not dropped here; see ADR 0012.
+      requestTimeout: {{ .Values.gateway.requestTimeout }}
+      streamIdleTimeout: {{ .Values.gateway.streamIdleTimeout }}
+      maxStreamDuration: 0s
+{{- if .Values.gateway.tls.enabled }}
+---
+# Plain HTTP is a redirect only. The application routes attach to the https listener above, so no
+# bearer token or patient stream ever crosses the public load balancer in clear text.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: teleward
+      sectionName: http
+  hostnames:
+    - {{ .Values.gateway.hostname }}
+  rules:
+    - name: https-redirect
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}

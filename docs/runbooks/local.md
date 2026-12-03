@@ -378,3 +378,14 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 ```
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
+
+## 20. Kubernetes on kind
+
+The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
+# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
+```
+
+It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.

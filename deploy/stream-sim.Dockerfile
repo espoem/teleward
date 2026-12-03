@@ -32,4 +32,7 @@ COPY --from=builder --chown=1001:1001 /app/deployed/node_modules ./node_modules
 COPY --from=builder --chown=1001:1001 /app/deployed/dist ./dist
 COPY --from=builder --chown=1001:1001 /app/deployed/package.json ./
 USER 1001:1001
+# A producer is healthy while its pinned ffmpeg runs; the chart uses an exec probe with the same test.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["node", "-e", "const f=require('fs');process.exit(f.readdirSync('/proc').filter(p=>/^[0-9]+$/.test(p)).some(p=>{try{return f.readFileSync('/proc/'+p+'/comm','utf8').trim()==='ffmpeg'}catch{return false}})?0:1)"]
 CMD ["node", "dist/main.js"]
