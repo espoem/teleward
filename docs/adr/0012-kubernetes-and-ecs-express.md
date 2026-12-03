@@ -59,14 +59,46 @@ when TLS is enabled without a Secret name. Runbook §7 documents creating the Se
 or importing an ACM/Let's Encrypt certificate, so bearer tokens and patient streams never cross the
 public NLB in clear text.
 
-**Network isolation.** `networkPolicy.enabled` defaults on. A default-deny ingress policy in the
-release namespace is followed by explicit allows: the Envoy proxy to web, api and media-gateway,
-stream-sim to media-gateway, the api and media-gateway to the smoke issuer, and, in the local
-profile, api and the migration Job to PostgreSQL and api to floci. Egress, including DNS to
-kube-system, is deliberately not restricted because the EKS services need Cognito, ECR and RDS
-endpoints. kind 0.33.0's kindnet enforces NetworkPolicy: in the local smoke the api could not reach
-the smoke issuer until its explicit allow was added. EKS's VPC CNI enforces the same policies, so the
-runbook does not install another CNI.
+**Network isolation.** `networkPolicy.enabled` defaults on. The release namespace gets a default-deny for
+ingress and for egress, then one allow per client/server pair. A pair needs two rules, egress on the client
+and ingress on the server; the chart renders both, and `scripts/k8s-policy-check.ts` (run by
+`k8s-validate.sh` for the local, smoke and EKS renders) parses every rendered policy and fails on a missing
+or an extra flow, on a rule without ports, and on a gateway peer that splits its namespace and pod selectors
+into two OR items. The Envoy proxy peer is one `from` item that ANDs `kubernetes.io/metadata.name:
+envoy-gateway-system` with the proxy labels `owning-gateway-name: teleward` and `owning-gateway-namespace`.
+Two defects the first version had, both found only by a live run, are the reason for the full matrix: the
+web server calls the api (`DIRECTORY_API_URL`, so `/en/directory` answered 503) and media-gateway fetches the
+JWKS of `COGNITO_ISSUER`, which is floci in the local profile.
+
+| Client                | Server                | Port           | Why                                                         | Profiles |
+| --------------------- | --------------------- | -------------- | ----------------------------------------------------------- | -------- |
+| Envoy proxy (Gateway) | web                   | 3000           | pages                                                       | all      |
+| Envoy proxy (Gateway) | api                   | 3000           | REST, GraphQL, SSE                                          | all      |
+| Envoy proxy (Gateway) | media-gateway         | 8090           | WebSocket viewers                                           | all      |
+| web                   | api                   | 3000           | `DIRECTORY_API_URL`, the server-side Directory fetch        | all      |
+| stream-sim            | media-gateway         | 8090           | local media producer (`GATEWAY_URL`)                        | local    |
+| api                   | postgres              | 5432           | `DATABASE_URL`                                              | local    |
+| migration Job         | postgres              | 5432           | `DATABASE_URL`                                              | local    |
+| api                   | floci                 | 4566           | `COGNITO_ISSUER` JWKS                                       | local    |
+| media-gateway         | floci                 | 4566           | `COGNITO_ISSUER` JWKS                                       | local    |
+| api, media-gateway    | smoke issuer          | 8080           | JWKS of the smoke fixture                                   | smoke    |
+| api, migration Job    | RDS CIDR              | 5432           | `DATABASE_URL`, `networkPolicy.egress.databaseCidr`         | EKS      |
+| api, media-gateway    | 0.0.0.0/0             | 443            | Cognito JWKS and AWS APIs, `networkPolicy.egress.httpsCidr` | EKS      |
+| every pod             | CoreDNS (kube-system) | 53 UDP and TCP | Service names                                               | all      |
+
+Everything else is denied, including egress from web beyond the api and from stream-sim beyond
+media-gateway. Cognito and the AWS endpoints have no stable addresses, so the EKS profile opens 443 to
+0.0.0.0/0 for the api and media-gateway only; the RDS CIDR defaults to eksctl's VPC CIDR
+(192.168.0.0/16, pinned in `cluster.yaml`) and should be narrowed to the database subnets. The chart sets
+neither `EVENT_BUS_NAME` nor `OTEL_EXPORTER_OTLP_ENDPOINT`, so the api needs no egress for the outbox relay or
+a collector; a profile that sets them must extend the matrix. Kubelet probes come from the node and are not
+subject to the policies. The migration Job is a pre-install hook, so on a first install it runs before any
+policy exists; its egress rule is exercised by `helm upgrade`.
+
+Enforcement is the CNI's job. kind 0.33.0's kindnet enforces NetworkPolicy. On EKS the managed vpc-cni addon
+does so only with `enableNetworkPolicy: "true"` in its configuration, which `deploy/eks/cluster.yaml` sets
+and `scripts/k8s-eks-config.ts` asserts; it is off by default, so without it the policies would be accepted
+and ignored.
 
 **Local dependencies and Helm hooks.** PostgreSQL, floci and the dev Secrets are `pre-install` hooks
 at weight −10 so they exist before the `pre-install` migration Job at weight −5. Helm creates normal
@@ -87,15 +119,16 @@ handler without weakening authorization or embedding a token in the repository.
 
 - Two deployment descriptions to keep in step: the CDK stack (ticket 17) and this chart. Both are
   intended to use the same images and ports, so drift is limited to infrastructure. Ticket 17 fills
-  the `sha256-REPLACE_WITH_MULTIARCH_DIGEST` placeholders in `values-eks.yaml` when it publishes the
-  multi-arch images; until then the EKS profile is not deployable and the owner note in that file
-  points to ticket 17.
+  the `@sha256:REPLACE_WITH_MULTIARCH_DIGEST` placeholders in `values-eks.yaml` when it publishes the
+  multi-arch images; until then the chart refuses to render that profile (`templates/guards.yaml`) and
+  the owner note in the file points to ticket 17.
 - The `web` image depends on `@react-router/serve` tracking the React Router version; Renovate keeps
   both at 8.5.3.
 - The EKS path is documented, not executed. Costs in the runbook are estimates; the owner checks the
   Pricing API before any manual deploy.
-- kind 0.33.0's kindnet enforces NetworkPolicy, so the local smoke proves both the default-deny and
-  the explicit allows (the smoke issuer was unreachable until its allow was added). EKS's VPC CNI
-  applies the same policies; no second CNI is installed in CI.
+- kind's kindnet enforces NetworkPolicy, so the local smoke proves the default-deny and the allows,
+  including web to api through `/en/directory`. EKS enforces them only with the vpc-cni setting above;
+  no second CNI is installed in CI.
+- The Gateway also routes `/appointments` (the patient WaitingRoom SSE of ticket 15) with no request deadline.
 - The smoke issuer and dev Secrets exist only when `smoke.enabled` or `local.enabled` is true; the
   EKS profile renders neither.
