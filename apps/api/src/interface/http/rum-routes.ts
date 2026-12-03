@@ -89,15 +89,16 @@ const routeAttribute = z
 	)
 	.check(z.maxLength(1));
 
+const measure = z.number().check(z.minimum(0), z.maximum(10_000_000));
 const Point = z.object({
 	startTimeUnixNano: z.optional(nanos),
 	timeUnixNano: nanos,
 	count: smallCount,
-	sum: z.optional(z.number().check(z.minimum(0), z.maximum(10_000_000))),
-	min: z.optional(z.number().check(z.minimum(0), z.maximum(10_000_000))),
-	max: z.optional(z.number().check(z.minimum(0), z.maximum(10_000_000))),
+	sum: z.optional(measure),
+	min: z.optional(measure),
+	max: z.optional(measure),
 	bucketCounts: z.array(smallCount).check(z.maxLength(16)),
-	explicitBounds: z.array(z.number().check(z.minimum(0), z.maximum(10_000_000))).check(z.maxLength(15)),
+	explicitBounds: z.array(measure).check(z.maxLength(15)),
 	attributes: z.optional(routeAttribute),
 });
 
