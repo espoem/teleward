@@ -48,6 +48,7 @@ const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 			AUTO_MIGRATE: 'true',
 			PORT: new URL(apiUrl).port || '3000',
 			OPENROUTER_API_KEY: 'e2e-stub-key-not-a-secret',
+			TRIAGE_PROPOSAL_SECRET: 'e2e-proposal-secret-not-a-secret-000',
 			OPENROUTER_BASE_URL: `http://127.0.0.1:${openRouterStubPort}/api/v1`,
 		},
 		url: `${apiUrl}/health`,

@@ -60,6 +60,8 @@ test('a clinician asks the assistant, reads the streamed answer and applies the 
 
 	// The answer is in a polite live region; the proposal waits for the clinician and nothing is written yet.
 	await expect(panel.getByTestId('triage-proposal-value')).toHaveText('1 of 5');
+	await expect(panel.getByTestId('triage-proposal-current')).toHaveText('Now: 3 of 5');
+	await expect(panel.getByTestId('triage-proposal-direction')).toContainText('More urgent than now');
 	await expect(panel.getByText('Proposed an urgency. Waiting for your confirmation.')).toBeVisible();
 	expect(
 		await withDatabase(
@@ -82,4 +84,16 @@ test('a clinician asks the assistant, reads the streamed answer and applies the 
 					.rows[0].triage_urgency,
 		),
 	).toBe(1);
+	// One audit row says who applied what, from what to what, and which model proposed it.
+	const audit = await withDatabase(
+		async (client) =>
+			(
+				await client.query(
+					'SELECT old_urgency, new_urgency, model FROM triage_urgency_audit WHERE appointment_id = $1',
+					[appointmentId],
+				)
+			).rows,
+	);
+	expect(audit).toHaveLength(1);
+	expect(audit[0]).toMatchObject({ old_urgency: 3, new_urgency: 1 });
 });

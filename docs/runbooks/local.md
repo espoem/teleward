@@ -402,7 +402,7 @@ The key lives in the macOS Keychain item `openrouter-key` and reaches the api on
 security add-generic-password -s openrouter-key -a "$USER" -w
 ```
 
-Without a key the Schedule page's assistant says it is switched off. Settings, all optional: `TRIAGE_MODELS` (comma separated `:free` ids, no spaces), `TRIAGE_PER_MINUTE` (default 20), `TRIAGE_DAILY_CAP` (default 50, per login and UTC day), `OPENROUTER_BASE_URL` (https, or http to this machine).
+Without a key the Schedule page's assistant says it is switched off. With a key the api also needs `TRIAGE_PROPOSAL_SECRET` (32 to 256 printable characters) and refuses to start without it; the `mise.local.toml.example` line holds a local development default that is not a secret. Settings, all optional: `TRIAGE_MODELS` (comma separated `:free` ids, no spaces), `TRIAGE_PER_MINUTE` (default 20; counted per api task, so N tasks allow up to N times that), `TRIAGE_DAILY_CAP` (default 50, per login and UTC day, kept in PostgreSQL), `TRIAGE_IDLE_TIMEOUT_MS` (default 20000), `TRIAGE_TOTAL_TIMEOUT_MS` (default 120000), `TRIAGE_PROPOSAL_TTL_MS` (default 900000), `OPENROUTER_BASE_URL` (https, or http to this machine).
 
 ### Check the model ids (no key needed)
 
