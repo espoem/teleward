@@ -1,3 +1,5 @@
+import { context } from '@opentelemetry/api';
+
 // The api accepts persisted operations only: a request carries the sha256 of the document, never its text.
 // scripts/persisted-operations.ts writes the same hash into the api's manifest (`pnpm graphql:persist`).
 
@@ -20,15 +22,18 @@ export async function persistedRequest(
 	variables: Record<string, unknown>,
 	timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<unknown> {
-	const response = await fetch(`${baseUrl}/graphql`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
-		body: JSON.stringify({
-			extensions: { persistedQuery: { version: 1, sha256Hash: await sha256Hex(document) } },
-			variables,
+	// The hash is computed asynchronously, and the browser keeps no active trace context across an await: take the
+	// caller's context now and run `fetch` in it, so the request is a child of the click that started it.
+	const caller = context.active();
+	const sha256Hash = await sha256Hex(document);
+	const response = await context.with(caller, () =>
+		fetch(`${baseUrl}/graphql`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+			body: JSON.stringify({ extensions: { persistedQuery: { version: 1, sha256Hash } }, variables }),
+			signal: AbortSignal.timeout(timeoutMs),
 		}),
-		signal: AbortSignal.timeout(timeoutMs),
-	});
+	);
 	if (!response.ok) throw new Error(`The api answered ${response.status}.`);
 	return response.json();
 }
