@@ -1,12 +1,22 @@
 {{- if .Values.networkPolicy.enabled }}
-# Default-deny ingress for every pod in the release namespace. Egress is intentionally not restricted:
-# the EKS services need DNS (kube-system), Cognito, ECR and RDS endpoints, and this chart does not own
-# that list. kind 0.33.0's kindnet enforces NetworkPolicy, as does the EKS VPC CNI.
+{{- /*
+Default-deny ingress AND egress for every pod in the release namespace, then one explicit allow per
+client/server pair of the matrix in ADR 0012. A pair needs two rules: egress on the client and ingress on
+the server. Enforcement needs a CNI that implements NetworkPolicy: kind 0.33.0's kindnet does, and on EKS
+the vpc-cni addon only does with `enableNetworkPolicy: "true"` (deploy/eks/cluster.yaml sets it).
+Kubelet probes come from the node and are not subject to these rules.
+*/ -}}
+{{- $ns := .Release.Namespace }}
+{{- $web := .Values.services.web.port }}
+{{- $api := .Values.services.api.port }}
+{{- $media := .Values.services.mediaGateway.port }}
+{{- $dbCidr := .Values.networkPolicy.egress.databaseCidr }}
+{{- $httpsCidr := .Values.networkPolicy.egress.httpsCidr }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny-ingress
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -14,12 +24,49 @@ spec:
   policyTypes:
     - Ingress
 ---
-# Envoy Gateway labels its proxy pods with the Gateway they serve, in whichever namespace it runs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+# Every pod resolves Service names through CoreDNS in kube-system.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-gateway-web
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -30,19 +77,37 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
-          podSelector:
-            matchLabels:
-              gateway.envoyproxy.io/owning-gateway-name: teleward
+        {{- include "teleward.gatewayPeer" . | nindent 8 }}
       ports:
         - protocol: TCP
-          port: {{ .Values.services.web.port }}
+          port: {{ $web }}
+---
+# The web server renders the Directory by calling DIRECTORY_API_URL (http://api:3000) in-cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: web
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- include "teleward.componentPeer" "api" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $api }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-gateway-api
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -53,21 +118,71 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
-          podSelector:
-            matchLabels:
-              gateway.envoyproxy.io/owning-gateway-name: teleward
+        {{- include "teleward.gatewayPeer" . | nindent 8 }}
+        {{- include "teleward.componentPeer" "web" | nindent 8 }}
       ports:
         - protocol: TCP
-          port: {{ .Values.services.api.port }}
+          port: {{ $api }}
 ---
-# The Gateway serves viewers and stream-sim is the local producer. The smoke issuer has its own
-# ingress rule below because the api and media-gateway fetch its JWKS.
+# The api reaches its database and its token issuer. Locally both are in the cluster; on EKS the database is
+# RDS (a CIDR) and Cognito, the JWKS endpoint and the AWS APIs are public HTTPS endpoints whose addresses are
+# not known up front, so the chart opens only 443 for the api and media-gateway (networkPolicy.egress.httpsCidr).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Egress
+  egress:
+    {{- if .Values.local.enabled }}
+    - to:
+        {{- include "teleward.componentPeer" "postgres" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- include "teleward.componentPeer" "floci" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 4566
+    {{- else if $dbCidr }}
+    - to:
+        - ipBlock:
+            cidr: {{ $dbCidr }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    {{- end }}
+    {{- if .Values.smoke.enabled }}
+    - to:
+        {{- include "teleward.componentPeer" "smoke-issuer" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 8080
+    {{- end }}
+    {{- if $httpsCidr }}
+    - to:
+        - ipBlock:
+            cidr: {{ $httpsCidr }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
+---
+# The Gateway serves viewers and stream-sim is the local producer. media-gateway fetches the JWKS of
+# COGNITO_ISSUER, which is floci (or the smoke issuer) locally and Cognito on EKS.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-stream-to-media-gateway
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -78,18 +193,103 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
-          podSelector:
-            matchLabels:
-              gateway.envoyproxy.io/owning-gateway-name: teleward
+        {{- include "teleward.gatewayPeer" . | nindent 8 }}
         {{- if .Values.services.streamSim.enabled }}
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: stream-sim
+        {{- include "teleward.componentPeer" "stream-sim" | nindent 8 }}
         {{- end }}
       ports:
         - protocol: TCP
-          port: {{ .Values.services.mediaGateway.port }}
+          port: {{ $media }}
+{{- if or .Values.local.enabled .Values.smoke.enabled $httpsCidr }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-media-gateway-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: media-gateway
+  policyTypes:
+    - Egress
+  egress:
+    {{- if .Values.local.enabled }}
+    - to:
+        {{- include "teleward.componentPeer" "floci" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 4566
+    {{- end }}
+    {{- if .Values.smoke.enabled }}
+    - to:
+        {{- include "teleward.componentPeer" "smoke-issuer" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 8080
+    {{- end }}
+    {{- if $httpsCidr }}
+    - to:
+        - ipBlock:
+            cidr: {{ $httpsCidr }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
+{{- end }}
+{{- if .Values.services.streamSim.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-stream-sim-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: stream-sim
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- include "teleward.componentPeer" "media-gateway" | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $media }}
+{{- end }}
+{{- if or .Values.local.enabled $dbCidr }}
+---
+# The migration Job's pod carries the migrations component label.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-migrations-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: migrations
+  policyTypes:
+    - Egress
+  egress:
+    {{- if .Values.local.enabled }}
+    - to:
+        {{- include "teleward.componentPeer" "postgres" | nindent 8 }}
+    {{- else }}
+    - to:
+        - ipBlock:
+            cidr: {{ $dbCidr }}
+    {{- end }}
+      ports:
+        - protocol: TCP
+          port: 5432
+{{- end }}
 {{- if .Values.smoke.enabled }}
 ---
 # The api and media-gateway are clients of the local JWKS fixture, so they must reach its pod.
@@ -97,7 +297,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-apps-to-smoke-issuer
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -108,24 +308,19 @@ spec:
     - Ingress
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: api
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: media-gateway
+        {{- include "teleward.componentPeer" "api" | nindent 8 }}
+        {{- include "teleward.componentPeer" "media-gateway" | nindent 8 }}
       ports:
         - protocol: TCP
           port: 8080
 {{- end }}
 {{- if .Values.local.enabled }}
 ---
-# The migration Job's pod carries the migrations component label; the api serves requests.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-postgres
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -136,21 +331,18 @@ spec:
     - Ingress
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: api
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: migrations
+        {{- include "teleward.componentPeer" "api" | nindent 8 }}
+        {{- include "teleward.componentPeer" "migrations" | nindent 8 }}
       ports:
         - protocol: TCP
           port: 5432
 ---
+# floci is the issuer of the local profile: the api and media-gateway both fetch its JWKS.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-floci
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "teleward.labels" . | nindent 4 }}
 spec:
@@ -161,9 +353,8 @@ spec:
     - Ingress
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: api
+        {{- include "teleward.componentPeer" "api" | nindent 8 }}
+        {{- include "teleward.componentPeer" "media-gateway" | nindent 8 }}
       ports:
         - protocol: TCP
           port: 4566

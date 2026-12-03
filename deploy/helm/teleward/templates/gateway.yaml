@@ -127,6 +127,10 @@ spec:
         - path:
             type: PathPrefix
             value: /stations
+        # The patient's WaitingRoom stream (ticket 15) is an api SSE route as well.
+        - path:
+            type: PathPrefix
+            value: /appointments
       timeouts:
         backendRequest: 0s
       backendRefs:

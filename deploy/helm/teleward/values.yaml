@@ -77,10 +77,20 @@ gateway:
   streamIdleTimeout: 3600s
   requestTimeout: 0s
 
-# Default-deny ingress in the release namespace, with explicit allows for the Gateway, the local
-# database, floci and stream-sim. Egress (including DNS) is deliberately not restricted.
+# Default-deny ingress and egress in the release namespace, then one explicit allow per client/server pair
+# (the matrix in ADR 0012). Enforcement needs a CNI that implements NetworkPolicy (kindnet does; on EKS the
+# vpc-cni addon needs enableNetworkPolicy, set in deploy/eks/cluster.yaml).
 networkPolicy:
   enabled: true
+  # The namespace Envoy Gateway runs the proxy pods in; the proxy is the only ingress client of the apps.
+  gatewayNamespace: envoy-gateway-system
+  egress:
+    # CIDR of the external database for the api and the migration Job. Empty when PostgreSQL runs in the
+    # cluster (the local profile). Narrow it to the RDS subnet CIDRs.
+    databaseCidr: ""
+    # HTTPS egress (443 only) for the api and media-gateway: Cognito, its JWKS endpoint and the AWS APIs.
+    # Their addresses are not known up front, so an external profile sets 0.0.0.0/0. Empty means none.
+    httpsCidr: ""
 
 # Secrets are referenced by name only. The chart never renders a credential from these entries.
 secretRefs:

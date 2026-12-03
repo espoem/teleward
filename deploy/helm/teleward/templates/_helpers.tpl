@@ -85,3 +85,25 @@ filters:
           value: "max-age=31536000; includeSubDomains"
 {{- end }}
 {{- end -}}
+
+{{/*
+NetworkPolicy peers. The Envoy proxy pod lives in the Envoy Gateway namespace, so the namespace and pod
+selectors sit in ONE `from` item (AND): two items would admit either. The owning-gateway labels pin the
+proxy to this Gateway and release namespace.
+*/}}
+{{- define "teleward.gatewayPeer" -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ .Values.networkPolicy.gatewayNamespace }}
+  podSelector:
+    matchLabels:
+      gateway.envoyproxy.io/owning-gateway-name: teleward
+      gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace }}
+{{- end -}}
+
+{{/* A pod of this release by component (same namespace, so no namespaceSelector). */}}
+{{- define "teleward.componentPeer" -}}
+- podSelector:
+    matchLabels:
+      app.kubernetes.io/component: {{ . }}
+{{- end -}}

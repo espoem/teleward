@@ -3,8 +3,9 @@
 # Secrets Manager and mirrored into Kubernetes Secrets by the cluster's existing secret workflow;
 # only their names appear here. Replace the placeholders before templating.
 #
-# Owner note: the sha256-REPLACE_WITH_MULTIARCH_DIGEST image placeholders are filled in by ticket 17
-# (ECS Express) when it publishes the multi-arch digests. Do not deploy this profile until they are real.
+# Owner note: ticket 17 (ECS Express) fills in the images.* digests (`@sha256:<64 hex>`) when it publishes the
+# multi-arch images. Until then every REPLACE_WITH placeholder below makes `helm template` and `helm install`
+# fail (templates/guards.yaml), so this profile cannot be deployed with a placeholder by accident.
 local:
   enabled: false
 
@@ -14,10 +15,10 @@ services:
     enabled: false
 
 images:
-  web: ghcr.io/espoem/teleward-web:sha256-REPLACE_WITH_MULTIARCH_DIGEST
-  api: ghcr.io/espoem/teleward-api:sha256-REPLACE_WITH_MULTIARCH_DIGEST
-  mediaGateway: ghcr.io/espoem/teleward-media-gateway:sha256-REPLACE_WITH_MULTIARCH_DIGEST
-  streamSim: ghcr.io/espoem/teleward-stream-sim:sha256-REPLACE_WITH_MULTIARCH_DIGEST
+  web: ghcr.io/espoem/teleward-web@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+  api: ghcr.io/espoem/teleward-api@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+  mediaGateway: ghcr.io/espoem/teleward-media-gateway@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+  streamSim: ghcr.io/espoem/teleward-stream-sim@sha256:REPLACE_WITH_MULTIARCH_DIGEST
 
 config:
   publicBaseUrl: https://teleward.example.org
@@ -37,6 +38,13 @@ gateway:
   tls:
     enabled: true
     secretName: teleward-tls
+
+networkPolicy:
+  egress:
+    # eksctl's default VPC CIDR (deploy/eks/cluster.yaml pins it). Narrow it to the RDS subnets.
+    databaseCidr: 192.168.0.0/16
+    # Cognito (JWKS) and the AWS APIs are public HTTPS endpoints with changing addresses: 443 only.
+    httpsCidr: 0.0.0.0/0
 
 secretRefs:
   databaseUrl:
