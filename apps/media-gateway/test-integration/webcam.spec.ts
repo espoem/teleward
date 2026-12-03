@@ -205,6 +205,7 @@ describe('no process outlives its upload', () => {
 		await first.waitFor(() => first.closed !== undefined, 'the first upload to be replaced');
 		await started[0]!.exited;
 		expect(started).toHaveLength(2);
-		expect(leftoverContainers()).toHaveLength(1);
+		// `docker run` lists the second container a moment after the first one's removal; wait for it.
+		await waitUntil(() => leftoverContainers().length === 1, 'the second container', 30_000);
 	}, 120_000);
 });
