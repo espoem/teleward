@@ -1,0 +1,41 @@
+import { fetchServerSentEvents } from '@tanstack/ai-client';
+import { quotaCodeOf, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
+
+export interface TriageConnectionDeps {
+	/** Where the api answers: empty is the page's own origin, which the dev server and the load balancer route to it. */
+	apiBase: string;
+	/** The signed-in clinician's access token, read at each request and never kept. */
+	accessToken: () => string | undefined;
+	/** Called with the quota state a refused request names, or `undefined` when a later request goes through. */
+	onQuota: (code: QuotaCode | undefined) => void;
+	/** The fetch to use; the global one by default. */
+	fetchClient?: typeof fetch;
+}
+
+/**
+ * The chat connection of one Appointment: TanStack AI's SSE connection with the access token in the Authorization
+ * header (never in the URL) and a look at a refused answer. The api tells the quota states apart in the problem body
+ * (`errors[].code` of the `quota` field), which the stock client reduces to a status, so the body is read here.
+ */
+export function triageConnection(appointmentId: string, deps: TriageConnectionDeps) {
+	const send = deps.fetchClient ?? ((input, init) => fetch(input, init));
+	return fetchServerSentEvents(
+		() => `${deps.apiBase}${triagePath(appointmentId)}`,
+		() => ({
+			headers: { authorization: `Bearer ${deps.accessToken() ?? ''}` },
+			fetchClient: async (input, init) => {
+				const response = await send(input, init);
+				if (response.ok) {
+					deps.onQuota(undefined);
+				} else if (response.status === 429 || response.status === 503) {
+					const body: unknown = await response
+						.clone()
+						.json()
+						.catch(() => undefined);
+					deps.onQuota(quotaCodeOf(body));
+				}
+				return response;
+			},
+		}),
+	);
+}
