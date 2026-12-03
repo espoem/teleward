@@ -1,11 +1,13 @@
 import { fetchServerSentEvents } from '@tanstack/ai-client';
-import { quotaCodeOf, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
+import { quotaCodeOf, TRIAGE_PROPOSAL_HEADER, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
 
 export interface TriageConnectionDeps {
 	/** Where the api answers: empty is the page's own origin, which the dev server and the load balancer route to it. */
 	apiBase: string;
 	/** The signed-in clinician's access token, read at each request and never kept. */
 	accessToken: () => string | undefined;
+	/** The server's signature of the latest proposal; it travels back with Apply so the server writes only that. */
+	proposalToken?: () => string | undefined;
 	/** Called with the quota state a refused request names, or `undefined` when a later request goes through. */
 	onQuota: (code: QuotaCode | undefined) => void;
 	/** The fetch to use; the global one by default. */
@@ -21,21 +23,27 @@ export function triageConnection(appointmentId: string, deps: TriageConnectionDe
 	const send = deps.fetchClient ?? ((input, init) => fetch(input, init));
 	return fetchServerSentEvents(
 		() => `${deps.apiBase}${triagePath(appointmentId)}`,
-		() => ({
-			headers: { authorization: `Bearer ${deps.accessToken() ?? ''}` },
-			fetchClient: async (input, init) => {
-				const response = await send(input, init);
-				if (response.ok) {
-					deps.onQuota(undefined);
-				} else if (response.status === 429 || response.status === 503) {
-					const body: unknown = await response
-						.clone()
-						.json()
-						.catch(() => undefined);
-					deps.onQuota(quotaCodeOf(body));
-				}
-				return response;
-			},
-		}),
+		() => {
+			const proposal = deps.proposalToken?.();
+			return {
+				headers: {
+					authorization: `Bearer ${deps.accessToken() ?? ''}`,
+					...(proposal ? { [TRIAGE_PROPOSAL_HEADER]: proposal } : {}),
+				},
+				fetchClient: async (input, init) => {
+					const response = await send(input, init);
+					if (response.ok) {
+						deps.onQuota(undefined);
+					} else if (response.status === 429 || response.status === 503) {
+						const body: unknown = await response
+							.clone()
+							.json()
+							.catch(() => undefined);
+						deps.onQuota(quotaCodeOf(body));
+					}
+					return response;
+				},
+			};
+		},
 	);
 }

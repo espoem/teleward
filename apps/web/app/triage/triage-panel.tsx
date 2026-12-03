@@ -1,6 +1,11 @@
 import { useChat } from '@tanstack/ai-react';
-import { TRIAGE_CASE_PREFIX, type QuotaCode } from '@teleward/scheduling-protocol';
-import { useMemo, useState } from 'react';
+import {
+	ProposalEvent,
+	TRIAGE_CASE_PREFIX,
+	TRIAGE_PROPOSAL_EVENT,
+	type QuotaCode,
+} from '@teleward/scheduling-protocol';
+import { useMemo, useRef, useState } from 'react';
 import * as z from 'zod/mini';
 import { getSession } from '~/auth';
 import { useLocale } from '~/i18n';
@@ -63,6 +68,8 @@ function actionsOf(parts: readonly Part[]): DoneAction[] {
 export interface TriagePanelProps {
 	appointmentId: string;
 	patientName: string;
+	/** The urgency the Appointment has now, so a proposal can be read against it. */
+	currentUrgency: number;
 	onClose: () => void;
 	/** Tests inject the transport; production uses the page's own fetch and the signed-in token. */
 	deps?: Partial<Pick<TriageConnectionDeps, 'fetchClient' | 'apiBase' | 'accessToken'>>;
@@ -73,22 +80,37 @@ export interface TriagePanelProps {
  * urgency waits for the clinician's Apply (the server writes it only then), and the quota states of the api show as a
  * shape and words. The conversation lives in this component and ends with it: nothing is kept in storage.
  */
-export function TriagePanel({ appointmentId, patientName, onClose, deps }: TriagePanelProps) {
+export function TriagePanel({ appointmentId, patientName, currentUrgency, onClose, deps }: TriagePanelProps) {
 	const { t } = useLocale();
 	const [quota, setQuota] = useState<QuotaCode | undefined>();
 	const [question, setQuestion] = useState(t.triageDefaultQuestion);
 	const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+	// The server signs each proposal and sends the token in a custom event; Apply sends the latest one back.
+	const [signed, setSigned] = useState<ReadonlySet<string>>(new Set());
+	const latestToken = useRef<string | undefined>(undefined);
 	const connection = useMemo(
 		() =>
 			triageConnection(appointmentId, {
 				apiBase: deps?.apiBase ?? '',
 				accessToken: deps?.accessToken ?? (() => getSession()?.accessToken),
 				onQuota: setQuota,
+				proposalToken: () => latestToken.current,
 				...(deps?.fetchClient ? { fetchClient: deps.fetchClient } : {}),
 			}),
 		[appointmentId, deps?.apiBase, deps?.accessToken, deps?.fetchClient],
 	);
-	const chat = useChat({ connection, threadId: `triage-${appointmentId}`, tools: TOOLS });
+	const chat = useChat({
+		connection,
+		threadId: `triage-${appointmentId}`,
+		tools: TOOLS,
+		onCustomEvent: (name, data) => {
+			if (name !== TRIAGE_PROPOSAL_EVENT) return;
+			const event = z.safeParse(ProposalEvent, data);
+			if (!event.success) return;
+			latestToken.current = event.data.token;
+			setSigned((seen) => new Set(seen).add(event.data.toolCallId));
+		},
+	});
 
 	const turns = chat.messages.flatMap((message) => {
 		if (message.role !== 'user' && message.role !== 'assistant') return [];
@@ -137,7 +159,10 @@ export function TriagePanel({ appointmentId, patientName, onClose, deps }: Triag
 			{problem ? <TriageNotice problem={problem} /> : null}
 			{approval && proposed?.success ? (
 				<TriageProposal
+					id={`${appointmentId}-${approval.toolCallId}`}
 					urgency={proposed.data.urgency}
+					current={currentUrgency}
+					signed={signed.has(approval.toolCallId)}
 					rationale={proposed.data.rationale}
 					onApply={() => approval.resolveInterrupt(true)}
 					onDismiss={() => {
@@ -188,6 +213,7 @@ interface ApprovalInterrupt {
 	id: string;
 	kind: string;
 	toolName: string;
+	toolCallId: string;
 	originalArgs: unknown;
 	resolveInterrupt(approved: boolean): void;
 }

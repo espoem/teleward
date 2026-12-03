@@ -42,6 +42,7 @@ function renderPanel(reply: Response, locale: Locale = 'en') {
 			<TriagePanel
 				appointmentId={ID}
 				patientName="Eva Novak"
+				currentUrgency={3}
 				onClose={() => undefined}
 				deps={{ fetchClient, accessToken: () => 'test-access-token' }}
 			/>
@@ -87,6 +88,25 @@ describe('the quota states', () => {
 		expect(within(notice).getByText('The assistant stopped').className).toContain('mark-critical');
 	});
 
+	it('shows a stream that ends in the stall error of the server as the critical shape and its words, in Czech too', async () => {
+		for (const locale of ['en', 'cs'] as const) {
+			cleanup();
+			renderPanel(
+				stream([
+					{ type: 'RUN_STARTED', threadId: `triage-${ID}`, runId: 'run-1', timestamp: 1 },
+					{ type: 'TEXT_MESSAGE_START', messageId: 'a1', role: 'assistant', timestamp: 2 },
+					{ type: 'TEXT_MESSAGE_CONTENT', messageId: 'a1', delta: 'Half an answ', timestamp: 3 },
+					{ type: 'RUN_ERROR', message: 'The assistant stopped.', code: 'triage-run-failed', timestamp: 4 },
+				]),
+				locale,
+			);
+			fireEvent.click(screen.getByRole('button', { name: messages[locale].triageSend }));
+			const notice = await screen.findByRole('alert');
+			expect(notice.getAttribute('data-problem')).toBe('failed');
+			expect(within(notice).getByText(messages[locale].triageFailedTitle).className).toContain('mark-critical');
+		}
+	});
+
 	it('clears the notice when the next question goes through', async () => {
 		let calls = 0;
 		const replies = [problem(429, 'minute'), stream(answer('Second try works.'))];
@@ -96,6 +116,7 @@ describe('the quota states', () => {
 				<TriagePanel
 					appointmentId={ID}
 					patientName="Eva Novak"
+					currentUrgency={3}
 					onClose={() => undefined}
 					deps={{ fetchClient, accessToken: () => 't' }}
 				/>
@@ -129,13 +150,92 @@ describe('the answer', () => {
 	});
 });
 
+describe('the signature of a proposal by the server', () => {
+	it('keeps the token of a proposal event and sends it back in a header with the next request', async () => {
+		const seen: (string | null)[] = [];
+		const replies = [
+			stream([
+				{ type: 'RUN_STARTED', threadId: `triage-${ID}`, runId: 'run-1', timestamp: 1 },
+				{
+					type: 'CUSTOM',
+					name: 'triage-proposal',
+					value: { toolCallId: 'call-1', token: 'signed.by.server' },
+					timestamp: 2,
+				},
+				{ type: 'TEXT_MESSAGE_START', messageId: 'a1', role: 'assistant', timestamp: 3 },
+				{ type: 'TEXT_MESSAGE_CONTENT', messageId: 'a1', delta: 'Proposed.', timestamp: 4 },
+				{ type: 'TEXT_MESSAGE_END', messageId: 'a1', timestamp: 5 },
+				{ type: 'RUN_FINISHED', threadId: `triage-${ID}`, runId: 'run-1', timestamp: 6 },
+			]),
+			stream(answer('Next answer.')),
+		];
+		let calls = 0;
+		const fetchClient: typeof fetch = async (_input, init) => {
+			seen.push(new Headers(init?.headers).get('x-triage-proposal'));
+			return replies[calls++]!;
+		};
+		render(
+			<LocaleProvider initialLocale="en">
+				<TriagePanel
+					appointmentId={ID}
+					patientName="Eva Novak"
+					currentUrgency={3}
+					onClose={() => undefined}
+					deps={{ fetchClient, accessToken: () => 't' }}
+				/>
+			</LocaleProvider>,
+		);
+		fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+		await screen.findByText('Proposed.');
+		fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+		await screen.findByText('Next answer.');
+		expect(seen).toEqual([null, 'signed.by.server']);
+	});
+
+	it('ignores a proposal event with a malformed value', async () => {
+		const seen: (string | null)[] = [];
+		const replies = [
+			stream([
+				{ type: 'RUN_STARTED', threadId: `triage-${ID}`, runId: 'run-1', timestamp: 1 },
+				{ type: 'CUSTOM', name: 'triage-proposal', value: { toolCallId: 7, token: { x: 1 } }, timestamp: 2 },
+				{ type: 'RUN_FINISHED', threadId: `triage-${ID}`, runId: 'run-1', timestamp: 3 },
+			]),
+			stream(answer('Fine.')),
+		];
+		let calls = 0;
+		const fetchClient: typeof fetch = async (_input, init) => {
+			seen.push(new Headers(init?.headers).get('x-triage-proposal'));
+			return replies[calls++]!;
+		};
+		render(
+			<LocaleProvider initialLocale="en">
+				<TriagePanel
+					appointmentId={ID}
+					patientName="Eva Novak"
+					currentUrgency={3}
+					onClose={() => undefined}
+					deps={{ fetchClient, accessToken: () => 't' }}
+				/>
+			</LocaleProvider>,
+		);
+		fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+		await waitFor(() => expect(calls).toBe(1));
+		fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+		await screen.findByText('Fine.');
+		expect(seen).toEqual([null, null]);
+	});
+});
+
 describe('the proposal and the record of what the assistant did', () => {
 	it('applies only on the clinician’s press and can be dismissed', () => {
 		const calls: string[] = [];
 		render(
 			<LocaleProvider initialLocale="en">
 				<TriageProposal
+					id="a"
 					urgency={2}
+					current={3}
+					signed
 					rationale="Short of breath"
 					onApply={() => calls.push('apply')}
 					onDismiss={() => calls.push('dismiss')}
@@ -147,6 +247,80 @@ describe('the proposal and the record of what the assistant did', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Apply urgency' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 		expect(calls).toEqual(['apply', 'dismiss']);
+	});
+
+	it.each([
+		['a downgrade', 5, 'en', 'Less urgent than now: this patient would wait longer.', true],
+		['an upgrade', 1, 'en', 'More urgent than now: this patient would move up the queue.', false],
+		['no change', 3, 'en', 'The same as now.', false],
+		['a downgrade, in Czech', 4, 'cs', 'Méně naléhavé než nyní: pacient by čekal déle.', true],
+	] as const)(
+		'puts the current urgency beside the proposed one and marks %s with words (and a shape for a downgrade)',
+		(_name, urgency, locale, sentence, shape) => {
+			render(
+				<LocaleProvider initialLocale={locale}>
+					<TriageProposal
+						id="a"
+						urgency={urgency}
+						current={3}
+						signed
+						rationale="Reason"
+						onApply={() => undefined}
+						onDismiss={() => undefined}
+					/>
+				</LocaleProvider>,
+			);
+			expect(screen.getByTestId('triage-proposal-current').textContent).toBe(messages[locale].triageProposalCurrent(3));
+			const direction = screen.getByTestId('triage-proposal-direction');
+			expect(direction.textContent).toBe(sentence);
+			expect(direction.className.includes('mark-warning')).toBe(shape);
+		},
+	);
+
+	it('offers no Apply for a proposal the server did not sign, and keeps Dismiss', () => {
+		render(
+			<LocaleProvider initialLocale="en">
+				<TriageProposal
+					id="a"
+					urgency={1}
+					current={3}
+					signed={false}
+					rationale="Reason"
+					onApply={() => undefined}
+					onDismiss={() => undefined}
+				/>
+			</LocaleProvider>,
+		);
+		expect(screen.queryByRole('button', { name: 'Apply urgency' })).toBeNull();
+		expect(screen.getByRole('alert').textContent).toContain('cannot be applied');
+		expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+	});
+
+	it('gives each open proposal a heading id of its own', () => {
+		render(
+			<LocaleProvider initialLocale="en">
+				<TriageProposal
+					id="a"
+					urgency={1}
+					current={3}
+					signed
+					rationale="One"
+					onApply={() => undefined}
+					onDismiss={() => undefined}
+				/>
+				<TriageProposal
+					id="b"
+					urgency={2}
+					current={3}
+					signed
+					rationale="Two"
+					onApply={() => undefined}
+					onDismiss={() => undefined}
+				/>
+			</LocaleProvider>,
+		);
+		const ids = screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.id);
+		expect(new Set(ids).size).toBe(2);
 	});
 
 	it('lists each tool call in words, in Czech too', () => {

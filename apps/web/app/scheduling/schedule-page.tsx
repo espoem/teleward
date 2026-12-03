@@ -87,6 +87,7 @@ export function SchedulePage() {
 													<TriagePanel
 														appointmentId={entry.appointmentId}
 														patientName={entry.patientName}
+														currentUrgency={entry.urgency}
 														onClose={() => setAssistantFor(undefined)}
 													/>
 												</td>

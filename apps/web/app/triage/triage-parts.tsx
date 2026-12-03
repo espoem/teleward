@@ -42,30 +42,53 @@ export function TriageWorking() {
 }
 
 export interface ProposalProps {
+	/** Makes the heading's id unique when two panels are open. */
+	id: string;
 	urgency: number;
+	/** The urgency the Appointment has now. */
+	current: number;
+	/** The server vouched for this proposal. Without that the page offers no Apply: the server would refuse it. */
+	signed: boolean;
 	rationale: string;
 	onApply: () => void;
 	onDismiss: () => void;
 }
 
-/** The assistant's proposed urgency. It is written only when the clinician presses Apply. */
-export function TriageProposal({ urgency, rationale, onApply, onDismiss }: ProposalProps) {
+/**
+ * The assistant's proposed urgency, next to the one in force. It is written only when the clinician presses Apply.
+ * Urgency 1 is the most urgent, so a larger number is a downgrade: it gets the warning diamond and a sentence, since
+ * a patient's words or an Observation can talk the model into lowering a priority.
+ */
+export function TriageProposal({ id, urgency, current, signed, rationale, onApply, onDismiss }: ProposalProps) {
 	const { t } = useLocale();
+	const downgrade = urgency > current;
+	const heading = `triage-proposal-title-${id}`;
 	return (
-		<section className="triage-proposal" aria-labelledby="triage-proposal-title">
-			<h4 id="triage-proposal-title">{t.triageProposalTitle}</h4>
+		<section
+			className="triage-proposal"
+			aria-labelledby={heading}
+			data-direction={downgrade ? 'lower' : urgency < current ? 'higher' : 'same'}
+		>
+			<h4 id={heading}>{t.triageProposalTitle}</h4>
 			<p className="triage-proposal-value" data-testid="triage-proposal-value">
 				{t.triageProposalValue(urgency)}
+			</p>
+			<p data-testid="triage-proposal-current">{t.triageProposalCurrent(current)}</p>
+			<p className={downgrade ? 'mark mark-severity mark-warning' : undefined} data-testid="triage-proposal-direction">
+				{downgrade ? t.triageProposalLower : urgency < current ? t.triageProposalHigher : t.triageProposalSame}
 			</p>
 			<p>
 				<span className="queue-label">{t.triageRationale}</span>
 				<br />
 				{rationale}
 			</p>
+			{signed ? null : <p role="alert">{t.triageProposalUnsigned}</p>}
 			<p className="triage-actions">
-				<button type="button" className="btn btn-primary" onClick={onApply}>
-					{t.triageApply}
-				</button>
+				{signed ? (
+					<button type="button" className="btn btn-primary" onClick={onApply}>
+						{t.triageApply}
+					</button>
+				) : null}
 				<button type="button" className="btn" onClick={onDismiss}>
 					{t.triageDismiss}
 				</button>
