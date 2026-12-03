@@ -378,3 +378,50 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 ```
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
+
+## 20. Web Vitals, the end-to-end trace and Lighthouse budgets
+
+[ADR 0013](../adr/0013-web-vitals-and-end-to-end-trace.md). The web app reports real-user Web Vitals and spans through the api's `/rum` endpoint to the Grafana LGTM collector; one trace follows an Alert acknowledgement from the click to the notifier.
+
+| Variable                        | Where | Default | Meaning                                                                                      |
+| ------------------------------- | ----- | ------- | -------------------------------------------------------------------------------------------- |
+| `VITE_RUM_SAMPLE_RATE`          | web   | `1`     | Share of page loads that report (0 turns RUM off; the build bakes the value in)              |
+| `VITE_RUM_PATH`                 | web   | `/rum`  | Same-origin path of the api's RUM endpoint                                                   |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`   | api   | unset   | Collector the api exports to and forwards `/rum` to; unset accepts and drops browser reports |
+| `API_RUM_RATE_LIMIT_PER_MINUTE` | api   | `120`   | Requests per client per minute on `/rum`                                                     |
+
+### Web Vitals in Grafana
+
+```sh
+podman compose up -d --wait                     # postgres, floci and Grafana LGTM (the dashboard is provisioned from deploy/grafana)
+pnpm identity:bootstrap
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 AUTO_MIGRATE=true pnpm -C apps/web-e2e exec playwright test tests/telemetry.spec.ts --project=chromium
+pnpm rum:p75                                    # p75 LCP, INP and CLS per route, from the same query as the dashboard
+```
+
+Open `http://127.0.0.1:3001/d/teleward-web-vitals` for the dashboard "Teleward Web Vitals (p75 per route)". The LGTM container loads it when it starts; after editing `deploy/grafana/dashboards/web-vitals.json`, run `podman restart teleward-otel-lgtm` (a running Grafana did not pick up a file that was added after it started). `pnpm rum:p75` exits 1 when no report has arrived yet (reports leave when a page is hidden or after 30 s). It refuses a Grafana URL that is not on `localhost` or `127.0.0.1`.
+
+### The end-to-end trace
+
+```sh
+mise exec -- env DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')" TESTCONTAINERS_RYUK_DISABLED=true pnpm -C apps/api exec vitest run --config vitest.integration.config.mts test-integration/end-to-end-trace.spec.ts
+```
+
+The seam test uses PostgreSQL and floci in containers and asserts one trace id across click, api, relay and notifier. In Grafana, Explore, Tempo, query `{ name = "click acknowledge-alert" }` after the Playwright run above: the trace shows `teleward-web` and `teleward-api` spans.
+
+### Lighthouse budgets
+
+```sh
+podman compose up -d --wait postgres
+export DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward
+pnpm nx run api:migrate
+podman exec -i teleward-postgres psql -U teleward -d teleward -v ON_ERROR_STOP=1 < lighthouse/seed-directory.sql
+VITE_RUM_SAMPLE_RATE=0 pnpm nx run web:build    # the production build, with RUM off
+pnpm lighthouse                                  # LCP < 2.5 s, CLS < 0.1, TBT < 200 ms; median of 3 runs on 4 pages
+```
+
+`lhci` needs a Chrome: set `CHROME_PATH` to one (for example the Chromium Playwright installed). To see the gate fail, lower a budget for one run: `LHCI_LCP_MS=1 pnpm lighthouse` exits 1. Reports are written to `.lighthouseci/` (git-ignored).
+
+### Real AWS (ticket 17)
+
+The steps are in ADR 0013, "Real-AWS check".
