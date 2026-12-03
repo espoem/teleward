@@ -7,6 +7,23 @@ const HOST_PATTERN = /^[A-Za-z0-9.:-]{1,253}$/;
 /** 32 to 256 visible ASCII characters, so the secret survives an `Authorization` header unchanged. */
 const INGEST_TOKEN_PATTERN = /^[\x21-\x7e]{32,256}$/;
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** `https:` anywhere, or `http:` to the local machine only: a caller's token must not cross a network in clear. */
+const ApiUrl = z.pipe(
+	// No whitespace or control characters: the URL parser would quietly strip them from what was configured.
+	z.string().check(z.regex(/^[\x21-\x7e]+$/)),
+	z.url({ protocol: /^https?$/ }).check(
+		z.refine((value) => {
+			if (!URL.canParse(value)) return false;
+			const url = new URL(value);
+			return (
+				url.username === '' && url.password === '' && (url.protocol === 'https:' || LOOPBACK_HOSTS.has(url.hostname))
+			);
+		}, 'plain http:// is allowed to loopback only, and a URL carries no credentials'),
+	),
+);
+
 const GatewayEnv = z.object({
 	PORT: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(65535)), 8090),
 	/** Loopback by default. The gateway shows patient video, so exposing it is a deployment decision (ECS sets 0.0.0.0). */
@@ -29,6 +46,34 @@ const GatewayEnv = z.object({
 	MEDIA_UPGRADES_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 120),
 	/** Reverse proxies in front of the gateway (the ALB is 1). 0 trusts no `X-Forwarded-For` and uses the socket address. */
 	MEDIA_TRUST_PROXY: z.prefault(z.coerce.number().check(z.int(), z.minimum(0), z.maximum(8)), 0),
+	/**
+	 * The api the gateway asks who may use a consultation's webcam Stream. The caller's own bearer token goes there, so
+	 * it must stay on this machine or travel over TLS: `https:` anywhere, `http:` to loopback only.
+	 */
+	MEDIA_API_URL: z.prefault(ApiUrl, 'http://127.0.0.1:3000'),
+	/** How long one ask of the api may take before the upgrade is answered 503. */
+	MEDIA_API_TIMEOUT_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(100), z.maximum(30_000)), 3000),
+	/** How often an open consultation socket asks the api again; the end of the Encounter closes the Stream within it. */
+	MEDIA_CONSULTATION_CHECK_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(50), z.maximum(60_000)), 10_000),
+	/** Open patient uploads across all consultations. Each one is a transcoder, so this bounds CPU and memory. */
+	MEDIA_MAX_UPLOADS: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(64)), 8),
+	/** Largest single WebSocket message of an upload; a larger one closes the socket with 1009. */
+	MEDIA_MAX_UPLOAD_CHUNK_BYTES: z.prefault(
+		z.coerce.number().check(z.int(), z.minimum(1024), z.maximum(4 * 1024 * 1024)),
+		256 * 1024,
+	),
+	/** Upload bitrate ceiling in kbit/s, averaged over five seconds. The browser is asked for about 1000. */
+	MEDIA_MAX_UPLOAD_KBPS: z.prefault(z.coerce.number().check(z.int(), z.minimum(64), z.maximum(20_000)), 3000),
+	/** An upload that has produced no first fragment after this long is closed (a truncated or silent input). */
+	MEDIA_UPLOAD_FIRST_FRAGMENT_MS: z.prefault(
+		z.coerce.number().check(z.int(), z.minimum(100), z.maximum(120_000)),
+		20_000,
+	),
+	/** An upload that produced a fragment and then none for this long is closed. */
+	MEDIA_UPLOAD_STALL_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(100), z.maximum(120_000)), 10_000),
+	/** `container` runs the pinned ffmpeg image through `CONTAINER_ENGINE`; `binary` is the ffmpeg of a deployed image. */
+	FFMPEG_MODE: z.prefault(z.enum(['container', 'binary']), 'container'),
+	CONTAINER_ENGINE: z.prefault(z.enum(['docker', 'podman']), 'docker'),
 });
 
 export interface GatewayConfig {
@@ -40,6 +85,16 @@ export interface GatewayConfig {
 	maxViewerBufferedBytes: number;
 	upgradesPerMinute: number;
 	trustProxyHops: number;
+	apiUrl: string;
+	apiTimeoutMs: number;
+	consultationCheckMs: number;
+	maxUploads: number;
+	maxUploadChunkBytes: number;
+	maxUploadBytesPerSecond: number;
+	uploadFirstFragmentMs: number;
+	uploadStallMs: number;
+	ffmpegMode: 'container' | 'binary';
+	containerEngine: 'docker' | 'podman';
 }
 
 export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -53,6 +108,16 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
 		maxViewerBufferedBytes: parsed.MEDIA_MAX_VIEWER_BUFFERED_BYTES,
 		upgradesPerMinute: parsed.MEDIA_UPGRADES_PER_MINUTE,
 		trustProxyHops: parsed.MEDIA_TRUST_PROXY,
+		apiUrl: parsed.MEDIA_API_URL,
+		apiTimeoutMs: parsed.MEDIA_API_TIMEOUT_MS,
+		consultationCheckMs: parsed.MEDIA_CONSULTATION_CHECK_MS,
+		maxUploads: parsed.MEDIA_MAX_UPLOADS,
+		maxUploadChunkBytes: parsed.MEDIA_MAX_UPLOAD_CHUNK_BYTES,
+		maxUploadBytesPerSecond: Math.floor((parsed.MEDIA_MAX_UPLOAD_KBPS * 1000) / 8),
+		uploadFirstFragmentMs: parsed.MEDIA_UPLOAD_FIRST_FRAGMENT_MS,
+		uploadStallMs: parsed.MEDIA_UPLOAD_STALL_MS,
+		ffmpegMode: parsed.FFMPEG_MODE,
+		containerEngine: parsed.CONTAINER_ENGINE,
 	};
 }
 

@@ -1,8 +1,11 @@
 import { onStopRequested } from './lifecycle.js';
+import { runFfmpeg } from '@teleward/ffmpeg';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { pino } from 'pino';
 import { configWarnings, loadGatewayConfig } from './config.js';
+import { createConsultationAuthorizer } from './consultation-access.js';
 import { createGateway, type Gateway } from './gateway.js';
+import { transcodeArgs, type SpawnTranscoder } from './upload.js';
 
 const logger = pino({
 	name: 'media-gateway',
@@ -35,7 +38,20 @@ try {
 	for (const warning of configWarnings(config)) logger.warn(warning);
 	const verifyAccessToken = createAccessTokenVerifierFromEnv();
 	if (!stopping) {
-		const started = createGateway({ config, verifyAccessToken, logger });
+		const authorizeConsultation = createConsultationAuthorizer({
+			apiUrl: config.apiUrl,
+			timeoutMs: config.apiTimeoutMs,
+		});
+		const spawnTranscoder: SpawnTranscoder = (container) =>
+			runFfmpeg({
+				mode: config.ffmpegMode,
+				engine: config.containerEngine,
+				label: 'media-gateway-upload',
+				args: transcodeArgs(container),
+				stdin: 'pipe',
+				onDiagnostic: (ffmpeg) => logger.warn({ ffmpeg }, 'ffmpeg'),
+			});
+		const started = createGateway({ config, verifyAccessToken, authorizeConsultation, spawnTranscoder, logger });
 		gateway = started;
 		started.server.once('error', fail);
 		started.server.listen(config.port, config.host, () =>

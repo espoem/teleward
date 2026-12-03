@@ -13,7 +13,65 @@ describe('loadGatewayConfig', () => {
 			maxViewerBufferedBytes: 8 * 1024 * 1024,
 			upgradesPerMinute: 120,
 			trustProxyHops: 0,
+			apiUrl: 'http://127.0.0.1:3000',
+			apiTimeoutMs: 3000,
+			consultationCheckMs: 10_000,
+			maxUploads: 8,
+			maxUploadChunkBytes: 256 * 1024,
+			maxUploadBytesPerSecond: 375_000,
+			uploadFirstFragmentMs: 20_000,
+			uploadStallMs: 10_000,
+			ffmpegMode: 'container',
+			containerEngine: 'docker',
 		});
+	});
+
+	it('reads the api and upload settings', () => {
+		expect(
+			loadGatewayConfig({
+				MEDIA_INGEST_TOKEN: token,
+				MEDIA_API_URL: 'https://api.example.org',
+				MEDIA_MAX_UPLOADS: '2',
+				MEDIA_MAX_UPLOAD_KBPS: '800',
+				FFMPEG_MODE: 'binary',
+				CONTAINER_ENGINE: 'podman',
+			}),
+		).toMatchObject({
+			apiUrl: 'https://api.example.org',
+			maxUploads: 2,
+			maxUploadBytesPerSecond: 100_000,
+			ffmpegMode: 'binary',
+			containerEngine: 'podman',
+		});
+	});
+
+	it.each([
+		'http://api.example.org',
+		'http://user:pass@127.0.0.1:3000',
+		'https://user:pass@api.example.org',
+		'ftp://127.0.0.1',
+		'api.example.org',
+		'http://127.0.0.1.evil.example',
+		'http://localhost.evil.example',
+		'',
+		' http://127.0.0.1:3000',
+	])('refuses the api URL %j: a token must not cross a network in clear', (url) => {
+		expect(() => loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, MEDIA_API_URL: url })).toThrow('MEDIA_API_URL');
+	});
+
+	it.each([
+		['MEDIA_MAX_UPLOADS', '0'],
+		['MEDIA_MAX_UPLOADS', '65'],
+		['MEDIA_MAX_UPLOAD_CHUNK_BYTES', '1023'],
+		['MEDIA_MAX_UPLOAD_CHUNK_BYTES', '4194305'],
+		['MEDIA_MAX_UPLOAD_KBPS', '63'],
+		['MEDIA_MAX_UPLOAD_KBPS', 'Infinity'],
+		['MEDIA_CONSULTATION_CHECK_MS', '0'],
+		['MEDIA_UPLOAD_FIRST_FRAGMENT_MS', '-1'],
+		['FFMPEG_MODE', 'host'],
+		['CONTAINER_ENGINE', 'lxc'],
+	])('refuses %s=%s', (name, value) => {
+		expect(() => loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, [name]: value })).toThrow(name);
 	});
 
 	it.each([

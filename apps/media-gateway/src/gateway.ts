@@ -1,14 +1,28 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { AccessTokenVerifier } from '@teleward/identity';
-import { parseStreamPath, VIEWER_SUBPROTOCOL, type Rendition, type StreamId } from '@teleward/media-protocol';
+import {
+	CLOSE_CONSULTATION_ENDED,
+	CLOSE_SESSION_EXPIRED,
+	CLOSE_UPLOAD_REPLACED,
+	parseConsultationPath,
+	parseStreamPath,
+	PATIENT_STREAM_PREFIX,
+	UPLOAD_SUBPROTOCOL,
+	VIEWER_SUBPROTOCOL,
+	type EncounterId,
+	type Rendition,
+	type StreamId,
+} from '@teleward/media-protocol';
 import type { Logger } from 'pino';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import type { GatewayConfig } from './config.js';
-import { isProducer, viewerTokenOf } from './credentials.js';
+import type { ConsultationAuthorizer } from './consultation-access.js';
+import { bearerTokenOf, isProducer } from './credentials.js';
 import { Fmp4FormatError, Fmp4Splitter } from './fmp4.js';
 import { LiveStream } from './stream.js';
+import { serveUpload, type SpawnTranscoder } from './upload.js';
 
 /** The SMART scope a viewer's access token must carry; the same one the api asks of a clinician. */
 export const VIEWER_SCOPE = 'user/*.read';
@@ -23,13 +37,31 @@ const CLOSE_GOING_AWAY = 1001;
 const CLOSE_UNSUPPORTED_DATA = 1003;
 const CLOSE_INVALID_DATA = 1007;
 const CLOSE_POLICY_VIOLATION = 1008;
+const CLOSE_TRY_AGAIN_LATER = 1013;
+/** Consecutive failed asks of the api before an open consultation socket is closed: a blip must not end a call. */
+const MAX_CONSULTATION_CHECK_FAILURES = 3;
 
 export interface GatewayOptions {
 	config: Pick<
 		GatewayConfig,
-		'ingestToken' | 'pingIntervalMs' | 'maxViewers' | 'maxViewerBufferedBytes' | 'upgradesPerMinute' | 'trustProxyHops'
+		| 'ingestToken'
+		| 'pingIntervalMs'
+		| 'maxViewers'
+		| 'maxViewerBufferedBytes'
+		| 'upgradesPerMinute'
+		| 'trustProxyHops'
+		| 'consultationCheckMs'
+		| 'maxUploads'
+		| 'maxUploadChunkBytes'
+		| 'maxUploadBytesPerSecond'
+		| 'uploadFirstFragmentMs'
+		| 'uploadStallMs'
 	>;
 	verifyAccessToken: AccessTokenVerifier;
+	/** Asks the api who may use a consultation's webcam Stream (patient uploads, clinician of the Station watches). */
+	authorizeConsultation: ConsultationAuthorizer;
+	/** Starts the ffmpeg that normalises one upload. Always in the pinned container image outside tests. */
+	spawnTranscoder: SpawnTranscoder;
 	logger: Logger;
 }
 
@@ -92,9 +124,20 @@ function answerHttp(response: ServerResponse, path: string | undefined, closing:
 
 const keyOf = (streamId: StreamId, rendition: Rendition) => `${streamId}/${rendition}`;
 
-export function createGateway({ config, verifyAccessToken, logger }: GatewayOptions): Gateway {
+export function createGateway({
+	config,
+	verifyAccessToken,
+	authorizeConsultation,
+	spawnTranscoder,
+	logger,
+}: GatewayOptions): Gateway {
 	// One LiveStream per Rendition of a Stream: each has its own producer, init segment and last GOP.
 	const streams = new Map<string, LiveStream>();
+	// A patient's webcam Stream per Encounter. A separate map from `streams`: no Bed path or producer secret can name one.
+	const consultations = new Map<EncounterId, LiveStream>();
+	const uploads = new Set<WebSocket>();
+	const transcoders = new Set<Promise<void>>();
+	let verifyingUploads = 0;
 	const clients = new Map<WebSocket, { alive: boolean }>();
 	let viewerCount = 0;
 	let verifying = 0;
@@ -108,6 +151,12 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 		handleProtocols: (protocols) => (protocols.has(VIEWER_SUBPROTOCOL) ? VIEWER_SUBPROTOCOL : false),
 	});
 	const producerSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_PRODUCER_MESSAGE_BYTES });
+	// A message above `maxUploadChunkBytes` closes the socket with 1009 before it is buffered whole.
+	const uploadSockets = new WebSocketServer({
+		noServer: true,
+		maxPayload: config.maxUploadChunkBytes,
+		handleProtocols: (protocols) => (protocols.has(UPLOAD_SUBPROTOCOL) ? UPLOAD_SUBPROTOCOL : false),
+	});
 
 	const streamOf = (streamId: StreamId, rendition: Rendition): LiveStream => {
 		const key = keyOf(streamId, rendition);
@@ -146,19 +195,24 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 		socket.on('error', (error) => logger.debug({ err: error }, 'websocket error'));
 	};
 
-	const serveViewer = (socket: WebSocket, streamId: StreamId, rendition: Rendition) => {
+	/** Joins `stream` as a viewer; `release` runs once when the socket closes (to forget an idle Stream). */
+	const joinViewer = (socket: WebSocket, stream: LiveStream, label: Record<string, string>, release: () => void) => {
 		track(socket);
 		viewerCount += 1;
-		const stream = streamOf(streamId, rendition);
 		stream.addViewer(socket);
-		logger.info({ streamId, rendition, viewers: viewerCount }, 'viewer joined');
+		logger.info({ ...label, viewers: viewerCount }, 'viewer joined');
 		socket.on('message', () => socket.close(CLOSE_POLICY_VIOLATION, 'viewers send nothing'));
 		socket.on('close', () => {
 			viewerCount -= 1;
 			stream.removeViewer(socket);
-			forgetIfIdle(streamId, rendition);
-			logger.info({ streamId, rendition, viewers: viewerCount }, 'viewer left');
+			release();
+			logger.info({ ...label, viewers: viewerCount }, 'viewer left');
 		});
+	};
+
+	const serveViewer = (socket: WebSocket, streamId: StreamId, rendition: Rendition) => {
+		const stream = streamOf(streamId, rendition);
+		joinViewer(socket, stream, { streamId, rendition }, () => forgetIfIdle(streamId, rendition));
 	};
 
 	const serveProducer = (socket: WebSocket, streamId: StreamId, rendition: Rendition) => {
@@ -193,6 +247,135 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 		});
 	};
 
+	const consultationStreamOf = (encounterId: EncounterId): LiveStream => {
+		let stream = consultations.get(encounterId);
+		if (!stream) {
+			stream = new LiveStream(config.maxViewerBufferedBytes);
+			consultations.set(encounterId, stream);
+		}
+		return stream;
+	};
+	const forgetConsultationIfIdle = (encounterId: EncounterId) => {
+		if (consultations.get(encounterId)?.isIdle) consultations.delete(encounterId);
+	};
+
+	/**
+	 * Asks the api again, now and then, whether this socket's caller may still use the consultation. The Encounter
+	 * ending (or the token expiring) closes the socket with a code the browser can read, because it cannot read an
+	 * upgrade status. A few failed asks in a row close it too: the gateway never keeps video flowing on a guess.
+	 */
+	const keepAuthorized = (
+		socket: WebSocket,
+		token: string,
+		encounterId: EncounterId,
+		role: 'patient' | 'clinician',
+	) => {
+		let failures = 0;
+		let asking = false;
+		const timer = setInterval(() => {
+			if (asking) return;
+			asking = true;
+			authorizeConsultation(token, encounterId)
+				.then((verdict) => {
+					if (socket.readyState !== WebSocket.OPEN) return;
+					if (verdict.outcome === 'unauthenticated') return socket.close(CLOSE_SESSION_EXPIRED, 'session expired');
+					if (verdict.outcome === 'denied' || (verdict.outcome === 'allowed' && verdict.role !== role)) {
+						return socket.close(CLOSE_CONSULTATION_ENDED, 'consultation ended');
+					}
+					failures = verdict.outcome === 'allowed' ? 0 : failures + 1;
+					if (failures >= MAX_CONSULTATION_CHECK_FAILURES) socket.close(CLOSE_TRY_AGAIN_LATER, 'api unavailable');
+				})
+				.finally(() => {
+					asking = false;
+				});
+		}, config.consultationCheckMs);
+		timer.unref();
+		socket.on('close', () => clearInterval(timer));
+	};
+
+	const serveUploadSocket = (socket: WebSocket, encounterId: EncounterId, token: string) => {
+		track(socket);
+		uploads.add(socket);
+		const stream = consultationStreamOf(encounterId);
+		// One upload per Encounter: a newer one (the patient's reconnect) replaces the older, whose transcoder stops.
+		stream.attachProducer(socket)?.close(CLOSE_UPLOAD_REPLACED, 'replaced by a newer upload');
+		logger.info({ encounterId, uploads: uploads.size }, 'upload attached');
+		serveUpload({
+			socket,
+			stream,
+			spawnTranscoder,
+			limits: {
+				maxBytesPerSecond: config.maxUploadBytesPerSecond,
+				firstFragmentMs: config.uploadFirstFragmentMs,
+				stallMs: config.uploadStallMs,
+			},
+			logger,
+			isCurrent: () => stream.isProducer(socket),
+			onTranscoder: (exited) => {
+				transcoders.add(exited);
+				void exited.finally(() => transcoders.delete(exited));
+			},
+		});
+		keepAuthorized(socket, token, encounterId, 'patient');
+		socket.on('close', () => {
+			uploads.delete(socket);
+			stream.detachProducer(socket);
+			forgetConsultationIfIdle(encounterId);
+			logger.info({ encounterId, uploads: uploads.size }, 'upload detached');
+		});
+	};
+
+	const serveWatchSocket = (socket: WebSocket, encounterId: EncounterId, token: string) => {
+		joinViewer(socket, consultationStreamOf(encounterId), { encounterId }, () => forgetConsultationIfIdle(encounterId));
+		keepAuthorized(socket, token, encounterId, 'clinician');
+	};
+
+	/**
+	 * `/upload/<encounterId>` (the patient's recorder) and `/watch/<encounterId>` (the clinician's tile). The gateway
+	 * knows nothing about patients or Stations: it verifies the token, then the api says whether this caller may take
+	 * this role for this Encounter. A refusal, a missing Encounter and one of another patient look the same (403).
+	 */
+	const upgradeConsultation = async (
+		request: IncomingMessage,
+		socket: Duplex,
+		head: Buffer,
+		{ role, encounterId }: { role: 'upload' | 'watch'; encounterId: EncounterId },
+	): Promise<void> => {
+		const uploading = role === 'upload';
+		const token = bearerTokenOf(request, uploading ? UPLOAD_SUBPROTOCOL : VIEWER_SUBPROTOCOL);
+		if (!token) return rejectUpgrade(socket, 401);
+		// Callers still being verified count against the caps, so a burst cannot overshoot them.
+		if (
+			uploading ? uploads.size + verifyingUploads >= config.maxUploads : viewerCount + verifying >= config.maxViewers
+		) {
+			return rejectUpgrade(socket, 503);
+		}
+		let verdict: Awaited<ReturnType<ConsultationAuthorizer>>;
+		if (uploading) verifyingUploads += 1;
+		else verifying += 1;
+		try {
+			await verifyAccessToken(token);
+			verdict = await authorizeConsultation(token, encounterId);
+		} catch {
+			return rejectUpgrade(socket, 401);
+		} finally {
+			if (uploading) verifyingUploads -= 1;
+			else verifying -= 1;
+		}
+		if (verdict.outcome === 'unauthenticated') return rejectUpgrade(socket, 401);
+		if (verdict.outcome === 'unavailable') return rejectUpgrade(socket, 503);
+		if (verdict.outcome === 'denied' || verdict.role !== (uploading ? 'patient' : 'clinician')) {
+			return rejectUpgrade(socket, 403);
+		}
+		if (socket.destroyed) return;
+		if (closing) return rejectUpgrade(socket, 503);
+		if (uploading) {
+			uploadSockets.handleUpgrade(request, socket, head, (ws) => serveUploadSocket(ws, encounterId, token));
+		} else {
+			viewerSockets.handleUpgrade(request, socket, head, (ws) => serveWatchSocket(ws, encounterId, token));
+		}
+	};
+
 	const upgrade = async (request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
 		if (closing) return rejectUpgrade(socket, 503);
 		try {
@@ -201,8 +384,14 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 			return rejectUpgrade(socket, 429);
 		}
 		const path = pathOf(request);
+		const consultation = path === undefined ? undefined : parseConsultationPath(path);
+		if (consultation) {
+			if (closing) return rejectUpgrade(socket, 503);
+			return upgradeConsultation(request, socket, head, consultation);
+		}
 		const target = path === undefined ? undefined : parseStreamPath(path);
-		if (!target) return rejectUpgrade(socket, 404);
+		// `patient-` ids belong to consultations. A Bed path must never reach one, even with the producer secret.
+		if (!target || target.streamId.startsWith(PATIENT_STREAM_PREFIX)) return rejectUpgrade(socket, 404);
 		if (closing) return rejectUpgrade(socket, 503);
 
 		if (target.role === 'ingest') {
@@ -213,7 +402,7 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 			return;
 		}
 
-		const token = viewerTokenOf(request);
+		const token = bearerTokenOf(request, VIEWER_SUBPROTOCOL);
 		if (!token) return rejectUpgrade(socket, 401);
 		// Viewers still being verified count against the cap, so a burst cannot overshoot it.
 		if (viewerCount + verifying >= config.maxViewers) return rejectUpgrade(socket, 503);
@@ -258,8 +447,11 @@ export function createGateway({ config, verifyAccessToken, logger }: GatewayOpti
 				server.closeIdleConnections();
 			});
 			clearTimeout(cutOff);
+			// Every socket is closed, so every transcoder was stopped: wait until none is left.
+			await Promise.all(transcoders);
 			viewerSockets.close();
 			producerSockets.close();
+			uploadSockets.close();
 		})();
 		return closed;
 	};

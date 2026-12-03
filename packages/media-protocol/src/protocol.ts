@@ -143,5 +143,9 @@ export function viewerPathOf(streamId: StreamId, rendition: Rendition = DEFAULT_
  * WebSocket close codes the gateway sends on a consultation Stream. The browser cannot read an upgrade status, so a
  * refusal after the upgrade must be a close code the client can tell apart from a dropped network (1006).
  */
+/** The Encounter is no longer in progress (or the caller no longer has access): stop sending, do not reconnect. */
 export const CLOSE_CONSULTATION_ENDED = 4001;
+/** The access token expired while the consultation went on. Sign in again; do not reconnect with the same token. */
+export const CLOSE_SESSION_EXPIRED = 4002;
+/** A newer upload of the same Encounter took over (a reconnect), so this one is stale. */
 export const CLOSE_UPLOAD_REPLACED = 1001;
