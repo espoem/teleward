@@ -52,3 +52,27 @@ export class EncounterConflictError extends Error {
 		super('The Appointment already has an Encounter of another Patient.');
 	}
 }
+
+/** An assistant proposal can be applied once; this one already was. */
+export class ProposalAlreadyAppliedError extends Error {
+	override readonly name = 'ProposalAlreadyAppliedError';
+	constructor() {
+		super('The proposal was already applied.');
+	}
+}
+
+/** The assistant proposed against an urgency that is no longer the one in force. */
+export class StaleProposalError extends Error {
+	override readonly name = 'StaleProposalError';
+	constructor() {
+		super('The urgency changed since the proposal was made.');
+	}
+}
+
+/** The clinician dismissed this proposal; it cannot be applied afterwards. */
+export class ProposalRevokedError extends Error {
+	override readonly name = 'ProposalRevokedError';
+	constructor() {
+		super('The proposal was dismissed.');
+	}
+}

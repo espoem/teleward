@@ -297,6 +297,10 @@ pod runs. That is the reason there is no automatic EKS job. Prices below are est
    A zero-length cluster list, no addresses and no live NAT gateways mean the demo stopped billing.
    The cost query is the final check; allow up to 24 hours for the last charges to appear.
 
+### AI triage assistant settings (documentation only)
+
+The api turns the AI triage assistant on when `OPENROUTER_API_KEY` is set, and then also needs `TRIAGE_PROPOSAL_SECRET` (32 to 256 printable characters; the api refuses to start without it, [ADR 0014](../adr/0014-ai-triage-assistant.md)). Both come from a Secret, never from `values.yaml`, and the chart does not reference them yet: add `secretKeyRef` entries to the api container in the same way as `DATABASE_URL` (`teleward.databaseUrlEnv`) before turning the assistant on in a cluster. `TRIAGE_PER_MINUTE` is counted per api task, so with N replicas a login can send up to N times that a minute; the daily cap lives in PostgreSQL and is exact. Without the key the api answers 503 `off` and the page says the assistant is switched off.
+
 ## 8. Troubleshooting
 
 - Podman socket mount refused: check `KIND_EXPERIMENTAL_PROVIDER=podman` and that the machine is
