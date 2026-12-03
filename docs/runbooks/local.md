@@ -390,7 +390,57 @@ mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeco
 
 It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
 
-## 21. Web Vitals, the end-to-end trace and Lighthouse budgets
+## 21. AI triage assistant
+
+The assistant ([ADR 0014](../adr/0014-ai-triage-assistant.md)) runs on OpenRouter's free models. Tests and CI use a recorded stub and never call OpenRouter.
+
+### Key
+
+The key lives in the macOS Keychain item `openrouter-key` and reaches the api only as `OPENROUTER_API_KEY` in its environment. Add the item once (the command asks for the value, so it never enters your shell history), then copy the `OPENROUTER_API_KEY` line of `mise.local.toml.example` into your git-ignored `mise.local.toml`:
+
+```sh
+security add-generic-password -s openrouter-key -a "$USER" -w
+```
+
+Without a key the Schedule page's assistant says it is switched off. With a key the api also needs `TRIAGE_PROPOSAL_SECRET` (32 to 256 printable characters) and refuses to start without it; the `mise.local.toml.example` line holds a local development default that is not a secret. Settings, all optional: `TRIAGE_MODELS` (comma separated `:free` ids, no spaces), `TRIAGE_PER_MINUTE` (default 20; counted per api task, so N tasks allow up to N times that), `TRIAGE_DAILY_CAP` (default 50, per login and UTC day, kept in PostgreSQL), `TRIAGE_IDLE_TIMEOUT_MS` (default 20000), `TRIAGE_TOTAL_TIMEOUT_MS` (default 120000), `TRIAGE_PROPOSAL_TTL_MS` (default 900000), `OPENROUTER_BASE_URL` (https, or http to this machine).
+
+### Check the model ids (no key needed)
+
+A model qualifies when its id ends in `:free` and it lists `tools` and `tool_choice` among its supported parameters:
+
+```sh
+curl -s https://openrouter.ai/api/v1/models | jq -r '.data[] | select((.id | endswith(":free")) and (.supported_parameters | index("tools")) and (.supported_parameters | index("tool_choice"))) | .id'
+```
+
+### Triage tests
+
+```sh
+mise exec -- pnpm nx run api:integration   # includes triage.spec.ts: stream, tools, fallback, injection, limits on PostgreSQL
+mise exec -- pnpm nx run web:test          # the panel, its quota states in Czech and English
+mise exec -- pnpm nx run scheduling-protocol:test
+```
+
+The end-to-end spec `apps/web-e2e/tests/triage.spec.ts` starts the stub itself and points the api at it (the api's own `OPENROUTER_API_KEY` is replaced with a placeholder), so it needs the same stack as `booking.spec.ts` and a fresh api: stop any api already on the e2e port, or an existing one is reused with its real key. `E2E_OPENROUTER_STUB_PORT` moves the stub (default 4610).
+
+### Run the stub by hand
+
+```sh
+mise exec -- env E2E_OPENROUTER_STUB_PORT=4611 node apps/api/test-integration/support/openrouter-stub.ts
+```
+
+Then start the api against it, in a second terminal, from the repository root with the stack of section 3 up (`.env.local` holds the `COGNITO_*` settings). `TRIAGE_PROPOSAL_SECRET` is part of the line: with a key and no secret the api refuses to start. Build it first with `mise exec -- pnpm nx run api:build`.
+
+```sh
+mise exec -- env OPENROUTER_API_KEY=placeholder-key TRIAGE_PROPOSAL_SECRET=local-development-proposal-secret-0000 OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1 PORT=3100 AUTO_MIGRATE=true node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+```
+
+`AUTO_MIGRATE=true` applies the migrations to the database in `DATABASE_URL`: point it at a database of your own (add `DATABASE_URL=...` to the `env` words) when other branches share the local one.
+
+### Record the fixtures again
+
+`apps/api/test/fixtures/openrouter` holds three recordings: a stream that ends in a tool call, the stream after the tool result and a 429 body. Re-record with a streaming `chat/completions` request to a `:free` model (tools declared; the key from the Keychain through the environment, never printed), save the body, replace the Appointment id with `{{appointmentId}}` and remove user ids. Keep the number of live calls to a handful.
+
+## 22. Web Vitals, the end-to-end trace and Lighthouse budgets
 
 [ADR 0013](../adr/0013-web-vitals-and-end-to-end-trace.md). The web app reports real-user Web Vitals and spans through the api's `/rum` endpoint to the Grafana LGTM collector; one trace follows an Alert acknowledgement from the click to the notifier.
 
@@ -399,7 +449,7 @@ It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with 
 | `VITE_RUM_SAMPLE_RATE`          | web   | `1`     | Share of page loads that report (0 turns RUM off; the build bakes the value in)              |
 | `VITE_RUM_PATH`                 | web   | `/rum`  | Same-origin path of the api's RUM endpoint                                                   |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`   | api   | unset   | Collector the api exports to and forwards `/rum` to; unset accepts and drops browser reports |
-| `API_RUM_RATE_LIMIT_PER_MINUTE` | api   | `120`   | Requests per client per minute on `/rum`                                                     |
+| `API_RUM_RATE_LIMIT_PER_MINUTE` | api   | `600`   | Requests per client per minute on `/rum`                                                     |
 
 ### Web Vitals in Grafana
 
