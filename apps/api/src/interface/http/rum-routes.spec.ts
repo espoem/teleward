@@ -514,7 +514,7 @@ describe('the RUM endpoint', () => {
 			let clock = NOW;
 			const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 			const rum = await open({ collector: 'http://collector.test:4318', now: () => clock });
-			const secret = 'patient-4711-secret';
+			const secret = 'marker-4711-text';
 			const bad = JSON.stringify({ ...trace, [secret]: 1 });
 			for (let i = 0; i < 3; i++) await rum.post('/v1/traces', bad);
 			await rum.post('/v1/traces', JSON.stringify(trace), { 'content-type': 'text/plain' });
