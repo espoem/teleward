@@ -74,6 +74,8 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(async ({ browser, patientBrowser, baseURL }) => {
+	// Three hosted-login round trips; floci's first token after a start also runs its Lambda cold.
+	test.setTimeout(120_000);
 	await closeOpenAppointments();
 	await finishConsultations();
 	patientContext = await patientBrowser.newContext({ baseURL: baseURL! });
