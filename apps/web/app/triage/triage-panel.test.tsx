@@ -1,10 +1,33 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LocaleProvider, messages, type Locale } from '~/i18n';
 import { TriagePanel } from './triage-panel';
 import { TriageActions, TriageNotice, TriageProposal } from './triage-parts';
 
 afterEach(cleanup);
+
+/** A proposal beside the button that asked for it; its answer returns focus to that button, as the panel does. */
+function Holder({ onAnswer, urgency }: { onAnswer: (label: string) => void; urgency: number }) {
+	const asker = useRef<HTMLButtonElement>(null);
+	return (
+		<>
+			<button type="button" ref={asker}>
+				Ask
+			</button>
+			<TriageProposal
+				id="a"
+				urgency={urgency}
+				current={3}
+				signed
+				rationale="R"
+				returnFocusTo={asker}
+				onApply={() => onAnswer('apply')}
+				onDismiss={() => onAnswer('dismiss')}
+			/>
+		</>
+	);
+}
 
 const ID = '01a22b73-dd82-7b25-b92e-b9854e13d7be';
 
@@ -223,6 +246,181 @@ describe('the signature of a proposal by the server', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 		await screen.findByText('Fine.');
 		expect(seen).toEqual([null, null]);
+	});
+});
+
+describe('what assistive technology is told', () => {
+	it('has a polite status region from the first render, empty until something happens', () => {
+		renderPanel(stream(answer('Hello.')));
+		const status = screen.getByTestId('triage-status');
+		expect(status.getAttribute('role')).toBe('status');
+		expect(status.getAttribute('aria-live')).toBe('polite');
+		expect(status.textContent).toBe('');
+	});
+
+	it('announces that the assistant is working, in English and in Czech, and hides the visual twin from the reader', async () => {
+		for (const locale of ['en', 'cs'] as const) {
+			cleanup();
+			const gate = Promise.withResolvers<Response>();
+			render(
+				<LocaleProvider initialLocale={locale}>
+					<TriagePanel
+						appointmentId={ID}
+						patientName="Eva Novak"
+						currentUrgency={3}
+						onClose={() => undefined}
+						deps={{ fetchClient: () => gate.promise, accessToken: () => 't' }}
+					/>
+				</LocaleProvider>,
+			);
+			fireEvent.click(screen.getByRole('button', { name: messages[locale].triageSend }));
+			await waitFor(() => expect(screen.getByTestId('triage-status').textContent).toBe(messages[locale].triageWorking));
+			const visual = screen
+				.getAllByText(messages[locale].triageWorking)
+				.find((node) => node.className.includes('mark'));
+			expect(visual?.getAttribute('aria-hidden')).toBe('true');
+			gate.resolve(stream(answer('Done.')));
+			await screen.findByText('Done.');
+			await waitFor(() => expect(screen.getByTestId('triage-status').textContent).toBe(''));
+		}
+	});
+
+	it('tells the clinician in an alert, not a polite message, when an Apply came too late', async () => {
+		for (const locale of ['en', 'cs'] as const) {
+			cleanup();
+			renderPanel(
+				new Response(
+					JSON.stringify({
+						type: 'about:blank',
+						title: 'Conflict',
+						status: 409,
+						errors: [{ field: 'proposal', code: 'stale' }],
+					}),
+					{ status: 409, headers: { 'content-type': 'application/problem+json' } },
+				),
+				locale,
+			);
+			fireEvent.click(screen.getByRole('button', { name: messages[locale].triageSend }));
+			const notice = await screen.findByRole('alert');
+			expect(notice.getAttribute('data-problem')).toBe('stale');
+			expect(within(notice).getByText(messages[locale].triageStaleTitle).className).toContain('mark-warning');
+			expect(within(notice).getByText(messages[locale].triageStaleBody)).toBeTruthy();
+		}
+	});
+
+	it('announces a proposal with both urgencies and which way it moves, in both languages', () => {
+		for (const locale of ['en', 'cs'] as const) {
+			const text = messages[locale].triageAnnounceProposal(5, 3, messages[locale].triageProposalLower);
+			expect(text).toContain('5');
+			expect(text).toContain('3');
+			expect(text).toContain(messages[locale].triageProposalLower);
+		}
+	});
+
+	it('puts a downgrade in an assertive alert and leaves the other directions to the polite region', () => {
+		for (const [urgency, alert] of [
+			[5, true],
+			[1, false],
+			[3, false],
+		] as const) {
+			cleanup();
+			render(
+				<LocaleProvider initialLocale="en">
+					<TriageProposal
+						id="a"
+						urgency={urgency}
+						current={3}
+						signed
+						rationale="R"
+						onApply={() => undefined}
+						onDismiss={() => undefined}
+					/>
+				</LocaleProvider>,
+			);
+			const direction = screen.getByTestId('triage-proposal-direction');
+			expect(direction.getAttribute('role')).toBe(alert ? 'alert' : null);
+		}
+	});
+
+	it('moves focus to the heading of the proposal when it appears', () => {
+		render(
+			<LocaleProvider initialLocale="en">
+				<TriageProposal
+					id="a"
+					urgency={2}
+					current={3}
+					signed
+					rationale="R"
+					onApply={() => undefined}
+					onDismiss={() => undefined}
+				/>
+			</LocaleProvider>,
+		);
+		expect(document.activeElement).toBe(screen.getByRole('heading', { level: 4, name: 'Proposed urgency' }));
+	});
+
+	it.each([
+		['Apply urgency', 2],
+		['Dismiss', 2],
+	] as const)('returns focus to the control that asked after %s', (name, urgency) => {
+		const answers: string[] = [];
+		render(
+			<LocaleProvider initialLocale="en">
+				<Holder onAnswer={(label) => answers.push(label)} urgency={urgency} />
+			</LocaleProvider>,
+		);
+		expect(document.activeElement?.tagName).toBe('H4');
+		fireEvent.click(screen.getByRole('button', { name }));
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ask' }));
+		expect(answers).toHaveLength(1);
+	});
+});
+
+describe('a downgrade needs a second confirmation', () => {
+	it.each([
+		['en', 'Apply urgency', 'I confirm lowering the priority from 3 to 5 of 5.'],
+		['cs', 'Použít naléhavost', 'Potvrzuji snížení priority z 3 na 5 z 5.'],
+	] as const)('keeps Apply disabled until the box is ticked (%s)', (locale, apply, label) => {
+		const calls: string[] = [];
+		render(
+			<LocaleProvider initialLocale={locale}>
+				<TriageProposal
+					id="a"
+					urgency={5}
+					current={3}
+					signed
+					rationale="R"
+					onApply={() => calls.push('apply')}
+					onDismiss={() => undefined}
+				/>
+			</LocaleProvider>,
+		);
+		const button = screen.getByRole('button', { name: apply }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+		fireEvent.click(button);
+		expect(calls).toEqual([]);
+		fireEvent.click(screen.getByRole('checkbox', { name: label }));
+		expect(button.disabled).toBe(false);
+		fireEvent.click(button);
+		expect(calls).toEqual(['apply']);
+	});
+
+	it('asks for nothing more when the urgency does not drop', () => {
+		render(
+			<LocaleProvider initialLocale="en">
+				<TriageProposal
+					id="a"
+					urgency={1}
+					current={3}
+					signed
+					rationale="R"
+					onApply={() => undefined}
+					onDismiss={() => undefined}
+				/>
+			</LocaleProvider>,
+		);
+		expect(screen.queryByRole('checkbox')).toBeNull();
+		expect((screen.getByRole('button', { name: 'Apply urgency' }) as HTMLButtonElement).disabled).toBe(false);
 	});
 });
 

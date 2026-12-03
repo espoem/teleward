@@ -1,8 +1,9 @@
 import type { QuotaCode } from '@teleward/scheduling-protocol';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useLocale, type Messages } from '~/i18n';
 
 /** What the panel can be told is wrong: a quota state of the api, or a run that stopped. */
-export type TriageProblem = QuotaCode | 'failed';
+export type TriageProblem = QuotaCode | 'failed' | 'stale';
 
 const PROBLEM_TEXT = {
 	minute: ['triageQuotaMinuteTitle', 'triageQuotaMinuteBody'],
@@ -11,6 +12,7 @@ const PROBLEM_TEXT = {
 	unavailable: ['triageUnavailableTitle', 'triageUnavailableBody'],
 	off: ['triageOffTitle', 'triageOffBody'],
 	failed: ['triageFailedTitle', 'triageFailedBody'],
+	stale: ['triageStaleTitle', 'triageStaleBody'],
 } as const satisfies Record<TriageProblem, readonly [keyof Messages, keyof Messages]>;
 
 /**
@@ -21,7 +23,7 @@ const PROBLEM_TEXT = {
 export function TriageNotice({ problem }: { problem: TriageProblem }) {
 	const { t } = useLocale();
 	const [title, body] = PROBLEM_TEXT[problem];
-	const exhausted = problem === 'minute' || problem === 'daily' || problem === 'provider';
+	const exhausted = problem === 'minute' || problem === 'daily' || problem === 'provider' || problem === 'stale';
 	const shape = exhausted
 		? 'mark-severity mark-warning'
 		: problem === 'failed'
@@ -38,7 +40,12 @@ export function TriageNotice({ problem }: { problem: TriageProblem }) {
 /** The assistant is working: the dashed ring of a state in progress, and the word. */
 export function TriageWorking() {
 	const { t } = useLocale();
-	return <span className="mark mark-reconnecting">{t.triageWorking}</span>;
+	// The word is announced by the status region of the panel; this one is for the eyes.
+	return (
+		<span className="mark mark-reconnecting" aria-hidden="true">
+			{t.triageWorking}
+		</span>
+	);
 }
 
 export interface ProposalProps {
@@ -52,44 +59,86 @@ export interface ProposalProps {
 	rationale: string;
 	onApply: () => void;
 	onDismiss: () => void;
+	/** Where focus goes once the clinician has answered: the card disappears, and focus must not fall to the page. */
+	returnFocusTo?: RefObject<HTMLElement | null>;
+}
+
+/** The sentence that says which way a proposal moves the patient: the words of both the card and its announcement. */
+export function proposalDirection(t: Messages, urgency: number, current: number): string {
+	if (urgency > current) return t.triageProposalLower;
+	return urgency < current ? t.triageProposalHigher : t.triageProposalSame;
 }
 
 /**
  * The assistant's proposed urgency, next to the one in force. It is written only when the clinician presses Apply.
- * Urgency 1 is the most urgent, so a larger number is a downgrade: it gets the warning diamond and a sentence, since
- * a patient's words or an Observation can talk the model into lowering a priority.
+ * Urgency 1 is the most urgent, so a larger number is a downgrade: it gets the warning diamond, an assertive
+ * announcement, and a checkbox that has to be ticked before Apply works, since a patient's words or an Observation can
+ * talk the model into lowering a priority. The heading takes focus when the card appears.
  */
-export function TriageProposal({ id, urgency, current, signed, rationale, onApply, onDismiss }: ProposalProps) {
+export function TriageProposal({
+	id,
+	urgency,
+	current,
+	signed,
+	rationale,
+	onApply,
+	onDismiss,
+	returnFocusTo,
+}: ProposalProps) {
 	const { t } = useLocale();
+	const [confirmed, setConfirmed] = useState(false);
+	const headingRef = useRef<HTMLHeadingElement>(null);
+	useEffect(() => headingRef.current?.focus(), []);
 	const downgrade = urgency > current;
 	const heading = `triage-proposal-title-${id}`;
+	const answer = (action: () => void) => () => {
+		action();
+		returnFocusTo?.current?.focus();
+	};
 	return (
 		<section
 			className="triage-proposal"
 			aria-labelledby={heading}
 			data-direction={downgrade ? 'lower' : urgency < current ? 'higher' : 'same'}
 		>
-			<h4 id={heading}>{t.triageProposalTitle}</h4>
+			<h4 id={heading} ref={headingRef} tabIndex={-1}>
+				{t.triageProposalTitle}
+			</h4>
 			<p className="triage-proposal-value" data-testid="triage-proposal-value">
 				{t.triageProposalValue(urgency)}
 			</p>
 			<p data-testid="triage-proposal-current">{t.triageProposalCurrent(current)}</p>
-			<p className={downgrade ? 'mark mark-severity mark-warning' : undefined} data-testid="triage-proposal-direction">
-				{downgrade ? t.triageProposalLower : urgency < current ? t.triageProposalHigher : t.triageProposalSame}
-			</p>
+			{downgrade ? (
+				<p role="alert" className="mark mark-severity mark-warning" data-testid="triage-proposal-direction">
+					{proposalDirection(t, urgency, current)}
+				</p>
+			) : (
+				<p data-testid="triage-proposal-direction">{proposalDirection(t, urgency, current)}</p>
+			)}
 			<p>
 				<span className="queue-label">{t.triageRationale}</span>
 				<br />
 				{rationale}
 			</p>
 			{signed ? null : <p role="alert">{t.triageProposalUnsigned}</p>}
+			{signed && downgrade ? (
+				<label className="triage-confirm">
+					<input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />{' '}
+					{t.triageDowngradeConfirm(current, urgency)}
+				</label>
+			) : null}
 			<p className="triage-actions">
 				{signed ? (
-					<button type="button" className="btn btn-primary" onClick={onApply}>
+					<button
+						type="button"
+						className="btn btn-primary"
+						disabled={downgrade && !confirmed}
+						onClick={answer(onApply)}
+					>
 						{t.triageApply}
 					</button>
 				) : null}
-				<button type="button" className="btn" onClick={onDismiss}>
+				<button type="button" className="btn" onClick={answer(onDismiss)}>
 					{t.triageDismiss}
 				</button>
 			</p>
@@ -106,7 +155,7 @@ export type DoneAction =
 	| { id: string; kind: 'observations' }
 	| { id: string; kind: 'observations-refused' };
 
-function actionText(t: Messages, action: DoneAction): string {
+export function actionText(t: Messages, action: DoneAction): string {
 	switch (action.kind) {
 		case 'assign-waiting':
 			return t.triageDidAssignWaiting;

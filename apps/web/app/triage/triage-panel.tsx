@@ -12,6 +12,8 @@ import { useLocale } from '~/i18n';
 import { assignUrgencyTool, recentObservationsTool, ToolOutcome } from './tool-definition';
 import { triageConnection, type TriageConnectionDeps } from './triage-connection';
 import {
+	actionText,
+	proposalDirection,
 	TriageActions,
 	TriageNotice,
 	TriageProposal,
@@ -82,7 +84,8 @@ export interface TriagePanelProps {
  */
 export function TriagePanel({ appointmentId, patientName, currentUrgency, onClose, deps }: TriagePanelProps) {
 	const { t } = useLocale();
-	const [quota, setQuota] = useState<QuotaCode | undefined>();
+	const [quota, setQuota] = useState<QuotaCode | 'stale' | undefined>();
+	const askRef = useRef<HTMLButtonElement>(null);
 	const [question, setQuestion] = useState(t.triageDefaultQuestion);
 	const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
 	// The server signs each proposal and sends the token in a custom event; Apply sends the latest one back.
@@ -129,6 +132,20 @@ export function TriagePanel({ appointmentId, patientName, currentUrgency, onClos
 	const proposed = approval ? ProposalArgs.safeParse(approval.originalArgs) : undefined;
 	const problem: TriageProblem | undefined = quota ?? (chat.error ? 'failed' : undefined);
 	const working = chat.isLoading;
+	const lastAction = actions.at(-1);
+	// What a screen reader is told, in a polite region that exists from the first render (a region added together with
+	// its text is often not announced): that the assistant works, that a proposal waits, or what the last tool did.
+	const status = working
+		? t.triageWorking
+		: approval && proposed?.success
+			? t.triageAnnounceProposal(
+					proposed.data.urgency,
+					currentUrgency,
+					proposalDirection(t, proposed.data.urgency, currentUrgency),
+				)
+			: lastAction
+				? actionText(t, lastAction)
+				: '';
 
 	return (
 		<section className="triage" aria-labelledby={`triage-title-${appointmentId}`}>
@@ -139,6 +156,9 @@ export function TriagePanel({ appointmentId, patientName, currentUrgency, onClos
 				</button>
 			</header>
 			<p className="field-hint">{t.triageIntro}</p>
+			<div role="status" aria-live="polite" className="sr-only" data-testid="triage-status">
+				{status}
+			</div>
 			<div
 				className="triage-log"
 				aria-live="polite"
@@ -164,6 +184,7 @@ export function TriagePanel({ appointmentId, patientName, currentUrgency, onClos
 					current={currentUrgency}
 					signed={signed.has(approval.toolCallId)}
 					rationale={proposed.data.rationale}
+					returnFocusTo={askRef}
 					onApply={() => approval.resolveInterrupt(true)}
 					onDismiss={() => {
 						approval.resolveInterrupt(false);
@@ -190,7 +211,7 @@ export function TriagePanel({ appointmentId, patientName, currentUrgency, onClos
 					/>
 				</div>
 				<p className="triage-actions">
-					<button type="submit" className="btn btn-primary" aria-disabled={working}>
+					<button type="submit" ref={askRef} className="btn btn-primary" aria-disabled={working}>
 						{t.triageSend}
 					</button>
 					{working ? (

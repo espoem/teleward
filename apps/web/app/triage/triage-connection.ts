@@ -1,5 +1,11 @@
 import { fetchServerSentEvents } from '@tanstack/ai-client';
-import { quotaCodeOf, TRIAGE_PROPOSAL_HEADER, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
+import {
+	isStaleProposal,
+	quotaCodeOf,
+	TRIAGE_PROPOSAL_HEADER,
+	triagePath,
+	type QuotaCode,
+} from '@teleward/scheduling-protocol';
 
 export interface TriageConnectionDeps {
 	/** Where the api answers: empty is the page's own origin, which the dev server and the load balancer route to it. */
@@ -8,8 +14,11 @@ export interface TriageConnectionDeps {
 	accessToken: () => string | undefined;
 	/** The server's signature of the latest proposal; it travels back with Apply so the server writes only that. */
 	proposalToken?: () => string | undefined;
-	/** Called with the quota state a refused request names, or `undefined` when a later request goes through. */
-	onQuota: (code: QuotaCode | undefined) => void;
+	/**
+	 * Called with what a refused request names (a quota state, or `stale` for an Apply that came too late), or
+	 * `undefined` when a later request goes through.
+	 */
+	onQuota: (code: QuotaCode | 'stale' | undefined) => void;
 	/** The fetch to use; the global one by default. */
 	fetchClient?: typeof fetch;
 }
@@ -40,6 +49,12 @@ export function triageConnection(appointmentId: string, deps: TriageConnectionDe
 							.json()
 							.catch(() => undefined);
 						deps.onQuota(quotaCodeOf(body));
+					} else if (response.status === 409) {
+						const body: unknown = await response
+							.clone()
+							.json()
+							.catch(() => undefined);
+						deps.onQuota(isStaleProposal(body) ? 'stale' : undefined);
 					}
 					return response;
 				},

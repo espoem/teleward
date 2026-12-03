@@ -59,6 +59,11 @@ test('a clinician asks the assistant, reads the streamed answer and applies the 
 	await panel.getByRole('button', { name: 'Ask' }).click();
 
 	// The answer is in a polite live region; the proposal waits for the clinician and nothing is written yet.
+	// The proposal is announced politely and takes focus; nothing about it is silent to a screen reader.
+	const status = panel.getByRole('status');
+	await expect(status).toHaveAttribute('aria-live', 'polite');
+	await expect(status).toContainText('The assistant proposes urgency 1 of 5');
+	await expect(panel.getByRole('heading', { name: 'Proposed urgency' })).toBeFocused();
 	await expect(panel.getByTestId('triage-proposal-value')).toHaveText('1 of 5');
 	await expect(panel.getByTestId('triage-proposal-current')).toHaveText('Now: 3 of 5');
 	await expect(panel.getByTestId('triage-proposal-direction')).toContainText('More urgent than now');
@@ -72,7 +77,10 @@ test('a clinician asks the assistant, reads the streamed answer and applies the 
 	).toBe(3);
 
 	await panel.getByRole('button', { name: 'Apply urgency' }).click();
-	await expect(panel.getByText('Urgency set to 1 of 5.')).toBeVisible();
+	await expect(panel.getByText('Urgency set to 1 of 5.', { exact: true }).first()).toBeVisible();
+	// The outcome is announced, and focus is back on the control that asked.
+	await expect(status).toContainText('Urgency set to 1 of 5.');
+	await expect(panel.getByRole('button', { name: 'Ask' })).toBeFocused();
 	await expect(panel.getByTestId('triage-answer')).toContainText('Urgency level 1');
 	await expect(panel.getByTestId('triage-answer')).toHaveAttribute('aria-live', 'polite');
 	// The write went through Scheduling, which republished the WaitingRoom: the queue row changed with no reload.

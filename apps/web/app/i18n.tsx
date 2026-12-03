@@ -238,6 +238,12 @@ const en = {
 	triageProposalHigher: 'More urgent than now: this patient would move up the queue.',
 	triageProposalSame: 'The same as now.',
 	triageProposalUnsigned: 'This proposal carries no confirmation from the server, so it cannot be applied.',
+	triageAnnounceProposal: (urgency: number, current: number, direction: string) =>
+		`The assistant proposes urgency ${urgency} of 5. The urgency now is ${current} of 5. ${direction}`,
+	triageDowngradeConfirm: (current: number, urgency: number) =>
+		`I confirm lowering the priority from ${current} to ${urgency} of 5.`,
+	triageStaleTitle: 'The urgency changed',
+	triageStaleBody: 'The urgency was changed after the assistant proposed this one, so nothing was applied. Ask again.',
 	triageDidTitle: 'What the assistant did',
 	triageDidAssignWaiting: 'Proposed an urgency. Waiting for your confirmation.',
 	triageDidAssignApplied: (urgency: number) => `Urgency set to ${urgency} of 5.`,
@@ -493,6 +499,11 @@ const cs: Messages = {
 	triageProposalHigher: 'Naléhavější než nyní: pacient by se posunul ve frontě dopředu.',
 	triageProposalSame: 'Stejné jako nyní.',
 	triageProposalUnsigned: 'Návrh nemá potvrzení ze serveru, a proto ho nelze použít.',
+	triageAnnounceProposal: (urgency, current, direction) =>
+		`Asistent navrhuje naléhavost ${urgency} z 5. Nyní je naléhavost ${current} z 5. ${direction}`,
+	triageDowngradeConfirm: (current, urgency) => `Potvrzuji snížení priority z ${current} na ${urgency} z 5.`,
+	triageStaleTitle: 'Naléhavost se změnila',
+	triageStaleBody: 'Naléhavost byla změněna po návrhu asistenta, takže se nic nepoužilo. Zeptejte se znovu.',
 	triageDidTitle: 'Co asistent udělal',
 	triageDidAssignWaiting: 'Navrhl naléhavost. Čeká na vaše potvrzení.',
 	triageDidAssignApplied: (urgency) => `Naléhavost nastavena na ${urgency} z 5.`,
