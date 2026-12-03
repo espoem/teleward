@@ -111,7 +111,8 @@ async function openPatientPage(request: Parameters<typeof bookAndArrive>[0]) {
 		.getByRole('link', { name: /Open the appointment/ })
 		.first()
 		.click();
-	await expect(patient.getByText('Waiting', { exact: true })).toBeVisible();
+	// The first visit of a run also compiles the page in the dev server.
+	await expect(patient.getByText('Waiting', { exact: true })).toBeVisible({ timeout: 30_000 });
 	const encounterId = await callNextPatient(request, tokens.clinician);
 	await patient.getByRole('link', { name: 'Open the consultation' }).click();
 	await expect(patient).toHaveURL(`/signed-in/consultations/${encounterId}`);
