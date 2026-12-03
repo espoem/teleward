@@ -5,7 +5,7 @@ import type { Express, NextFunction, Request, RequestHandler, Response } from 'e
 import { rateLimit } from 'express-rate-limit';
 import * as z from 'zod/mini';
 import type { AccessTokenVerifier } from '@teleward/identity';
-import { TRIAGE_CASE_PREFIX, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
+import { TRIAGE_CASE_PREFIX, TRIAGE_PROPOSAL_HEADER, triagePath, type QuotaCode } from '@teleward/scheduling-protocol';
 import { accessTokenOf } from '../interface/http/compartment.js';
 import { sendProblem } from '../interface/http/problem.js';
 import { requireScope } from '../interface/http/require-scope.js';
@@ -16,7 +16,9 @@ import { actorOf, CLINICIAN_APPOINTMENT_SCOPE } from '../scheduling/interface/ac
 import type { SchedulingModule } from '../scheduling/module.js';
 import type { TriageConfig } from './config.js';
 import type { DailyQuota } from './daily-quota.js';
+import { attestProposals } from './attest.js';
 import { runWithFallback } from './fallback.js';
+import { createProposalSigner } from './proposal.js';
 import { caseMessage, SYSTEM_PROMPT } from './prompt.js';
 import { createTriageTools } from './tools.js';
 
@@ -30,9 +32,6 @@ const SUBJECT = /^[\x21-\x7e]{1,128}$/;
 /** A conversation is short: the case, a few questions and the tool turns. */
 const MAX_MESSAGES = 40;
 const MAX_USER_TEXT = 2000;
-/** The model call is cut off after this long, so a hung provider frees the stream. */
-const MODEL_TIMEOUT_MS = 45_000;
-
 export interface TriageDeps {
 	db: Database;
 	scheduling: SchedulingModule;
@@ -78,8 +77,8 @@ const requireSubject: RequestHandler = (_req: Request, res: Response, next: Next
 /**
  * Mounts the AI triage assistant. The order of the middleware is the contract: the shared per-address limiter, then
  * the access token and the Appointment scope, then the per-login limiter (keyed on the verified `sub`), then the body
- * check, then the daily cap, and only then the Appointment lookup and the model. Every refusal before the model
- * costs no OpenRouter request.
+ * check, the switched-off check and the Appointment lookup (both free), then the daily cap, and only then the model.
+ * Every refusal before the model costs no OpenRouter request; a run that no model answers gives its day request back.
  */
 export function registerTriageRoutes(
 	app: Express,
@@ -128,19 +127,21 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 	const actor = actorOf(accessTokenOf(res));
 	if (actor?.kind !== 'clinician') return void sendProblem(res, 403, 'The access token grants no Station.');
 
+	// Everything that costs the provider nothing is checked before the day's budget is touched: a mistyped id, a
+	// Station that is not the clinician's and an assistant that is off spend no request (ADR 0014).
+	if (!deps.config) return quotaProblem(res, 503, 'off', 'The assistant is not configured.');
+	const appointment = await deps.scheduling.reads.findAppointment(id.data.toLowerCase());
+	// A clinician of another Station learns nothing: the answer is the one for an Appointment that is not there.
+	if (!appointment || !mayWorkStation(actor, appointment.stationId)) {
+		return void sendProblem(res, 404, 'Appointment not found.');
+	}
+
 	const now = deps.scheduling.now();
 	const subject = res.locals['triageSubject'] as string;
 	const spent = await deps.quota.take(subject, now);
 	if (!spent.allowed) {
 		res.set('Retry-After', String(Math.max(1, Math.ceil((spent.resetsAt.getTime() - now.getTime()) / 1000))));
 		return quotaProblem(res, 429, 'daily', 'The daily assistant quota is used up. It resets at midnight UTC.');
-	}
-	if (!deps.config) return quotaProblem(res, 503, 'off', 'The assistant is not configured.');
-
-	const appointment = await deps.scheduling.reads.findAppointment(id.data.toLowerCase());
-	// A clinician of another Station learns nothing: the answer is the one for an Appointment that is not there.
-	if (!appointment || !mayWorkStation(actor, appointment.stationId)) {
-		return void sendProblem(res, 404, 'Appointment not found.');
 	}
 
 	const { config } = deps;
@@ -151,10 +152,13 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 		open.delete(abortController);
 	});
 	const observations = clinicalStores(deps.db).observations;
+	const proposals = createProposalSigner(config.proposalSecret, config.proposalTtlMs);
 	const tools = createTriageTools(
-		{ actor, appointment },
+		{ actor, subject, appointment, proposalToken: req.get(TRIAGE_PROPOSAL_HEADER) },
 		{
 			scheduling: deps.scheduling.store,
+			proposals,
+			now: deps.scheduling.now,
 			recentObservations: async (patientId, limit) =>
 				(await observations.page(undefined, { kind: 'patient', patientId }, { size: limit })).rows,
 		},
@@ -166,7 +170,7 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 				...(config.baseUrl ? { serverURL: config.baseUrl } : {}),
 				// The fallback list does the retrying: the SDK's own retries would hold the clinician up.
 				retryConfig: { strategy: 'none' },
-				timeoutMs: MODEL_TIMEOUT_MS,
+				timeoutMs: config.idleTimeoutMs,
 			}),
 		{
 			messages: [caseMessage(appointment), ...messages] as never,
@@ -178,9 +182,14 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 			...(body.resume ? { resume: body.resume } : {}),
 			abortController,
 		},
+		{ idleMs: config.idleTimeoutMs, totalMs: config.totalTimeoutMs },
 		(model, status) => deps.log?.('triage model failed, trying the next', { model, status }),
 	);
 	if (!run.ok) {
+		// No model answered: the request cost the provider nothing, so it costs the clinician none of the day.
+		await deps.quota
+			.refund(subject, now)
+			.catch((error: unknown) => deps.log?.('triage refund failed', { error: String(error) }));
 		return run.failure === 'rate-limited'
 			? quotaProblem(res, 429, 'provider', 'The free model quota is used up for now. Try again later.')
 			: quotaProblem(res, 503, 'unavailable', 'The assistant is unavailable. Try again later.');
@@ -191,5 +200,12 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 		'cache-control': 'no-cache, no-transform',
 		'x-accel-buffering': 'no',
 	});
-	Readable.fromWeb(toServerSentEventsStream(run.stream, abortController) as never).pipe(res);
+	const attested = attestProposals(run.stream, {
+		signer: proposals,
+		appointmentId: appointment.id,
+		subject,
+		model: run.model,
+		now: deps.scheduling.now,
+	});
+	Readable.fromWeb(toServerSentEventsStream(attested, abortController) as never).pipe(res);
 }

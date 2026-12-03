@@ -3,9 +3,20 @@ import { createDomainEvent, orderWaitingRoom, type AppointmentStatus } from '@te
 import { MAX_QUEUE, type QueueEntry } from '@teleward/scheduling-protocol';
 import { appendToOutbox } from '../../infrastructure/persistence/outbox.js';
 import type { Database } from '../../infrastructure/persistence/database.js';
-import { appointments, clinicalEncounters, clinicalPatients } from '../../infrastructure/persistence/schema.js';
+import {
+	appointments,
+	clinicalEncounters,
+	clinicalPatients,
+	triageUrgencyAudit,
+} from '../../infrastructure/persistence/schema.js';
 import { pgError } from '../../interface/http/pg-error.js';
-import { EncounterConflictError, QueueFullError, SlotTakenError, UnknownPatientError } from '../application/errors.js';
+import {
+	EncounterConflictError,
+	ProposalAlreadyAppliedError,
+	QueueFullError,
+	SlotTakenError,
+	UnknownPatientError,
+} from '../application/errors.js';
 import type {
 	AppointmentRecord,
 	AppointmentSearch,
@@ -143,6 +154,15 @@ function transactionOf(tx: Pick<Database, 'select' | 'insert' | 'update'>): Sche
 				.returning({ id: clinicalEncounters.id });
 			if (!row) throw new EncounterConflictError();
 			return { id: row.id };
+		},
+		async recordUrgencyAudit(audit) {
+			// The proposal id is the key: a second apply of one proposal inserts nothing, and the use case refuses it.
+			const inserted = await tx
+				.insert(triageUrgencyAudit)
+				.values(audit)
+				.onConflictDoNothing()
+				.returning({ proposalId: triageUrgencyAudit.proposalId });
+			if (inserted.length === 0) throw new ProposalAlreadyAppliedError();
 		},
 		async publishQueue(stationId) {
 			// Lock first, then read: the queue seen here includes every transaction that took the lock before this one.

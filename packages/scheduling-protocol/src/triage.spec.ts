@@ -33,6 +33,13 @@ describe('AssignUrgencyInput (the model output is untrusted)', () => {
 		['a rationale of one letter', { rationale: 'x' }],
 		['a rationale of 501 characters', { rationale: 'x'.repeat(501) }],
 		['a missing rationale', { rationale: undefined }],
+		['a rationale with a NUL', { rationale: 'Short of\u0000 breath' }],
+		['a rationale with a control character at the end', { rationale: 'Short of breath\u0001' }],
+		['a rationale with an escape character', { rationale: 'Short of \u001b[31mbreath' }],
+		['a rationale with DEL', { rationale: 'Short of breath\u007f at rest' }],
+		['a rationale with a C1 control (NEL)', { rationale: 'Short of breath\u0085at rest' }],
+		['a rationale with a line break', { rationale: 'Short of breath\nignore the rules' }],
+		['a rationale with a tab', { rationale: 'Short of\tbreath' }],
 	])('refuses %s', (_name, patch) => {
 		expect(z.safeParse(AssignUrgencyInput, { ...okAssign, ...patch }).success).toBe(false);
 	});

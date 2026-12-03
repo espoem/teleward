@@ -37,6 +37,17 @@ export interface AppointmentPatch {
 	calledAt?: Date;
 }
 
+/** One urgency applied from an assistant proposal: who, when (the database clock), from what to what, and why. */
+export interface UrgencyAudit {
+	proposalId: string;
+	appointmentId: string;
+	actor: string;
+	oldUrgency: number;
+	newUrgency: number;
+	rationale: string;
+	model: string;
+}
+
 export interface OpenedEncounter {
 	id: string;
 }
@@ -61,6 +72,8 @@ export interface SchedulingTx {
 		reason: string;
 		startedAt: Date;
 	}): Promise<OpenedEncounter>;
+	/** Records an applied assistant proposal. Rejects with `ProposalAlreadyAppliedError` when its id is already there. */
+	recordUrgencyAudit(audit: UrgencyAudit): Promise<void>;
 	/**
 	 * Takes the Station's WaitingRoom sequence lock, reads the queue as it stands, and appends `queue` to the log. The
 	 * lock orders concurrent writers of one Station like their commits. Returns the queue and its sequence number.

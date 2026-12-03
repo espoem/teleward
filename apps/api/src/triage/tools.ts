@@ -10,16 +10,21 @@ import {
 } from '@teleward/scheduling-protocol';
 import { mayWorkStation, type Actor } from '../scheduling/application/actor.js';
 import { assignUrgency } from '../scheduling/application/assign-urgency.js';
-import { AppointmentNotFoundError, NotPermittedError } from '../scheduling/application/errors.js';
+import {
+	AppointmentNotFoundError,
+	NotPermittedError,
+	ProposalAlreadyAppliedError,
+} from '../scheduling/application/errors.js';
 import type { AppointmentRecord, SchedulingStore } from '../scheduling/application/ports.js';
 import type { ObservationRow } from '../infrastructure/persistence/clinical-store.js';
+import type { ProposalSigner } from './proposal.js';
 
 const DEFAULT_OBSERVATIONS = 5;
 /** Longest value or code text handed to the model: Observations carry clinician and device text. */
 const MAX_TEXT = 200;
 
 /** The refusal texts are fixed codes: a tool result goes back to the model, and nothing of the request is echoed. */
-export type ToolRefusal = 'invalid-input' | 'not-in-focus' | 'not-available';
+export type ToolRefusal = 'invalid-input' | 'not-in-focus' | 'not-available' | 'not-proposed';
 
 export type AssignUrgencyResult =
 	| { status: 'applied'; appointmentId: string; urgency: TriageUrgency }
@@ -39,11 +44,17 @@ export type RecentObservationsResult =
  */
 export interface TriageFocus {
 	actor: Actor;
+	/** The clinician's `sub`, the one the proposals are made for. */
+	subject: string;
 	appointment: AppointmentRecord;
+	/** The proposal token the client sent with Apply (`X-Triage-Proposal`); absent when it sent none. */
+	proposalToken: string | undefined;
 }
 
 export interface TriageToolPorts {
 	scheduling: SchedulingStore;
+	proposals: ProposalSigner;
+	now(): Date;
 	recentObservations(patientId: string, limit: number): Promise<ObservationRow[]>;
 }
 
@@ -67,8 +78,9 @@ const recentObservationsDefinition = toolDefinition({
 
 /**
  * The assistant's two server tools, bound to one case. `assignUrgency` waits for the clinician's approval (the
- * TanStack AI approval interrupt) and, once approved, writes through the Scheduling use case, which republishes the
- * WaitingRoom. `recentObservations` reads only the Patient of the case.
+ * TanStack AI approval interrupt) and, once approved, writes only what the server itself proposed: the call must match
+ * the signed proposal token the client sends back, and the token works once. The write goes through the Scheduling
+ * use case, which records the audit row and republishes the WaitingRoom. `recentObservations` reads only the Patient of the case.
  */
 export function createTriageTools(focus: TriageFocus, ports: TriageToolPorts) {
 	const inFocus = (appointmentId: string, patientId?: string): boolean =>
@@ -81,14 +93,33 @@ export function createTriageTools(focus: TriageFocus, ports: TriageToolPorts) {
 		if (!input.success) return { status: 'refused', reason: 'invalid-input' };
 		const appointmentId = input.data.appointmentId.toLowerCase();
 		if (!inFocus(appointmentId)) return { status: 'refused', reason: 'not-in-focus' };
+		// The client resumes with a history it can edit: only a call the server signed is written.
+		const proposal = await ports.proposals.verify(
+			focus.proposalToken,
+			{
+				appointmentId,
+				urgency: input.data.urgency,
+				rationale: input.data.rationale,
+				subject: focus.subject,
+			},
+			ports.now(),
+		);
+		if (!proposal) return { status: 'refused', reason: 'not-proposed' };
 		try {
 			const updated = await assignUrgency(ports.scheduling, {
 				actor: focus.actor,
 				appointmentId,
 				urgency: input.data.urgency as TriageUrgency,
+				proposal: {
+					id: proposal.id,
+					rationale: input.data.rationale,
+					model: proposal.model,
+					approvedBy: focus.subject,
+				},
 			});
 			return { status: 'applied', appointmentId: updated.id, urgency: updated.triageUrgency as TriageUrgency };
 		} catch (error) {
+			if (error instanceof ProposalAlreadyAppliedError) return { status: 'refused', reason: 'not-proposed' };
 			if (error instanceof AppointmentNotFoundError || error instanceof NotPermittedError) {
 				return { status: 'refused', reason: 'not-available' };
 			}

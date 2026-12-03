@@ -495,3 +495,32 @@ export const triageDailyUsage = pgTable(
 		check('triage_daily_usage_used_positive', sql`${table.used} >= 1`),
 	],
 );
+
+// 8. Triage assistant: one row for each urgency a clinician applied from an assistant proposal (ADR 0014). It is
+// written in the transaction that changes the Appointment, so the row and the change stand or fall together. The
+// proposal id is the key: a proposal can be applied once, and a replay finds its row.
+export const triageUrgencyAudit = pgTable(
+	'triage_urgency_audit',
+	{
+		proposalId: uuid('proposal_id').primaryKey(),
+		appointmentId: uuid('appointment_id')
+			.notNull()
+			.references(() => appointments.id),
+		// The `sub` of the clinician who applied it.
+		actor: text('actor').notNull(),
+		oldUrgency: smallint('old_urgency').notNull(),
+		newUrgency: smallint('new_urgency').notNull(),
+		rationale: text('rationale').notNull(),
+		model: text('model').notNull(),
+		appliedAt: timestamp('applied_at', { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		index('triage_urgency_audit_appointment_idx').on(table.appointmentId, table.appliedAt),
+		check('triage_urgency_audit_actor_text', sql`${table.actor} ~ '^[\\x21-\\x7e]{1,128}$'`),
+		check(
+			'triage_urgency_audit_urgency_range',
+			sql`${table.oldUrgency} BETWEEN ${sql.raw(String(TRIAGE_URGENCIES[0]))} AND ${sql.raw(String(TRIAGE_URGENCIES.at(-1)))} AND ${table.newUrgency} BETWEEN ${sql.raw(String(TRIAGE_URGENCIES[0]))} AND ${sql.raw(String(TRIAGE_URGENCIES.at(-1)))}`,
+		),
+		check('triage_urgency_audit_rationale_len', sql`char_length(${table.rationale}) BETWEEN 3 AND 500`),
+	],
+);

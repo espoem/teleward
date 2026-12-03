@@ -52,3 +52,11 @@ export class EncounterConflictError extends Error {
 		super('The Appointment already has an Encounter of another Patient.');
 	}
 }
+
+/** An assistant proposal can be applied once; this one already was. */
+export class ProposalAlreadyAppliedError extends Error {
+	override readonly name = 'ProposalAlreadyAppliedError';
+	constructor() {
+		super('The proposal was already applied.');
+	}
+}

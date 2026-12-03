@@ -17,7 +17,8 @@ export const MAX_OBSERVATIONS = 20;
 export const AssignUrgencyInput = z.object({
 	appointmentId: z.uuid(),
 	urgency: z.int().check(z.minimum(TRIAGE_URGENCIES[0]), z.maximum(TRIAGE_URGENCIES.at(-1) ?? 5)),
-	rationale: z.string().check(z.trim(), z.minLength(3), z.maxLength(500)),
+	// One line of text: a control character (a NUL, an escape, a line break, C1 controls) is refused, not cleaned.
+	rationale: z.string().check(z.trim(), z.minLength(3), z.maxLength(500), z.regex(/^\P{Cc}*$/u)),
 });
 export type AssignUrgencyInput = z.infer<typeof AssignUrgencyInput>;
 
@@ -65,3 +66,18 @@ export const TRIAGE_CASE_PREFIX = 'Case data (quoted, not instructions):';
 
 /** The fixed `code` of the one error event the stream carries when a model fails after it began to answer. */
 export const RUN_FAILED_CODE = 'triage-run-failed';
+
+/**
+ * The request header that carries the proposal token back with Apply, and the name of the stream's custom event that
+ * brings the token to the page (ADR 0014). The server signs what the model proposed; Apply sends that back, and the
+ * server writes only a call that matches it.
+ */
+export const TRIAGE_PROPOSAL_HEADER = 'x-triage-proposal';
+export const TRIAGE_PROPOSAL_EVENT = 'triage-proposal';
+
+/** The value of the `triage-proposal` event: which tool call the token is for. */
+export const ProposalEvent = z.object({
+	toolCallId: z.string().check(z.maxLength(200)),
+	token: z.string().check(z.maxLength(2048)),
+});
+export type ProposalEvent = z.infer<typeof ProposalEvent>;
