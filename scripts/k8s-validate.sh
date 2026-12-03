@@ -14,12 +14,26 @@ schema_location="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# values-eks.yaml carries REPLACE placeholders that the chart refuses to render (templates/guards.yaml).
+# Every EKS render here substitutes a syntactically valid digest and fake Cognito ids.
+digest="sha256:$(printf '0%.0s' $(seq 1 64))"
+eks_overrides=(
+	--set "images.web=ghcr.io/espoem/teleward-web@${digest}"
+	--set "images.api=ghcr.io/espoem/teleward-api@${digest}"
+	--set "images.mediaGateway=ghcr.io/espoem/teleward-media-gateway@${digest}"
+	--set "images.streamSim=ghcr.io/espoem/teleward-stream-sim@${digest}"
+	--set config.cognitoIssuer=https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_example
+	--set config.cognitoClientId=example
+)
+
 for values in values.yaml values-local.yaml values-eks.yaml; do
 	echo "== ${values} =="
-	helm lint deploy/helm/teleward --values "deploy/helm/teleward/${values}"
+	extra=()
+	if [ "$values" = values-eks.yaml ]; then extra=("${eks_overrides[@]}"); fi
+	helm lint deploy/helm/teleward --values "deploy/helm/teleward/${values}" ${extra[@]+"${extra[@]}"}
 	helm template teleward deploy/helm/teleward \
 		--namespace teleward \
-		--values "deploy/helm/teleward/${values}" >"${work}/${values}.yaml"
+		--values "deploy/helm/teleward/${values}" ${extra[@]+"${extra[@]}"} >"${work}/${values}.yaml"
 	kubeconform \
 		-strict \
 		-summary \
@@ -43,42 +57,39 @@ for needle in 'name: https' 'protocol: HTTPS' 'name: teleward-tls' 'Strict-Trans
 	fi
 done
 
-# The chart must refuse an EKS render that has TLS enabled but no Secret name.
-if helm template teleward deploy/helm/teleward \
-	--namespace teleward \
-	--values deploy/helm/teleward/values-eks.yaml \
-	--set gateway.tls.secretName= >"${work}/eks-without-tls.yaml" 2>&1; then
-	echo "FAIL: helm template succeeded with gateway.tls.enabled and an empty secretName" >&2
-	exit 1
-fi
-
-# Default-deny ingress plus the explicit allows, on the local profile where postgres and floci run.
-for needle in \
-	'name: default-deny-ingress' \
-	'name: allow-gateway-web' \
-	'name: allow-gateway-api' \
-	'name: allow-stream-to-media-gateway' \
-	'name: allow-postgres' \
-	'name: allow-floci'; do
-	if ! grep -qF "$needle" "${work}/values-local.yaml.yaml"; then
-		echo "FAIL: the local render is missing NetworkPolicy '${needle}'" >&2
+# The chart must refuse an EKS render that has TLS enabled but no Secret name. Each refusal is matched by
+# its own message, so one failure cannot pass for another.
+expect_refusal() {
+	local message=$1
+	shift
+	if output=$(helm template teleward deploy/helm/teleward --namespace teleward "$@" 2>&1); then
+		echo "FAIL: helm template succeeded where it must refuse: ${message}" >&2
 		exit 1
 	fi
-done
+	if ! grep -qF "$message" <<<"$output"; then
+		echo "FAIL: helm template failed, but not with '${message}':" >&2
+		echo "$output" >&2
+		exit 1
+	fi
+}
+expect_refusal 'gateway.tls.secretName is required' \
+	--values deploy/helm/teleward/values-eks.yaml "${eks_overrides[@]}" --set gateway.tls.secretName=
+# The EKS profile as committed still holds placeholder digests and must not render.
+expect_refusal 'still holds the placeholder' --values deploy/helm/teleward/values-eks.yaml
 
-# The smoke profile adds the local JWKS fixture. The default-deny policy must still let the api and
-# media-gateway fetch it, or the authenticated SSE check fails with 401.
+# Policy structure, not names: selected pods, peers (namespace and pod selector in one peer) and ports must
+# match the client/server matrix of ADR 0012, with nothing extra admitted. The smoke profile adds the
+# local JWKS fixture, which the api and media-gateway fetch.
 printf '{"keys":[]}\n' >"${work}/jwks.json"
 helm template teleward deploy/helm/teleward \
 	--namespace teleward \
 	--values deploy/helm/teleward/values-local.yaml \
 	--set smoke.enabled=true \
 	--set-file smoke.jwks="${work}/jwks.json" >"${work}/values-smoke.yaml"
-if ! grep -qF 'name: allow-apps-to-smoke-issuer' "${work}/values-smoke.yaml"; then
-	echo "FAIL: the smoke render is missing the api/media-gateway to issuer NetworkPolicy" >&2
-	exit 1
-fi
+node scripts/k8s-policy-check.ts local "${work}/values-local.yaml.yaml"
+node scripts/k8s-policy-check.ts smoke "${work}/values-smoke.yaml"
+node scripts/k8s-policy-check.ts eks "${work}/values-eks.yaml.yaml"
 
-# eksctl's ClusterConfig declares tags as map[string]string; a YAML scalar parses but eksctl rejects
-# it. `eksctl create cluster --dry-run` needs AWS STS, so validate the parsed types directly.
+# `eksctl create cluster --dry-run` needs AWS STS, so validate the parsed ClusterConfig directly: strict keys,
+# string-map tags, node group size and the vpc-cni NetworkPolicy switch.
 node scripts/k8s-eks-config.ts deploy/eks/cluster.yaml

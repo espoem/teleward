@@ -10,11 +10,16 @@ metadata:
     teleward: demo
     ttl: "12h"
 vpc:
+  # eksctl's default, pinned so values-eks.yaml's networkPolicy.egress.databaseCidr matches it.
+  cidr: 192.168.0.0/16
   clusterEndpoints:
     publicAccess: true
     privateAccess: false
 addons:
+  # The managed vpc-cni addon enforces NetworkPolicy only when asked: without this the chart's
+  # default-deny policies are accepted by the API server and silently not applied.
   - name: vpc-cni
+    configurationValues: '{"enableNetworkPolicy":"true"}'
   - name: coredns
   - name: kube-proxy
 nodeGroups:

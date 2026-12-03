@@ -130,9 +130,9 @@ jobs:
           done
       - name: Scan each image
         run: |
+          trivy --version
           for service in api web media-gateway stream-sim; do
             echo "== teleward-${service}:local =="
-            trivy --version
             trivy image \
               --severity HIGH,CRITICAL \
               --ignore-unfixed \

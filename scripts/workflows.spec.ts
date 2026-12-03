@@ -19,8 +19,23 @@ describe('the kubernetes-smoke job', () => {
 		);
 	});
 
-	it('uses the read-only GITHUB_TOKEN instead of a gated empty expression', () => {
-		expect(smoke).toContain('NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}');
-		expect(smoke).not.toContain("secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || ''");
+	it('uses the same package token fallback as the other jobs, only inside the install and build steps', () => {
+		const expression = 'NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}';
+		expect(smoke.split(expression)).toHaveLength(3);
+		expect(smoke).not.toContain('NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}');
+		expect(smoke.slice(0, smoke.indexOf('- name: Install dependencies'))).not.toContain('NODE_AUTH_TOKEN');
+	});
+});
+
+describe('the Trivy image scan', () => {
+	const security = readFileSync(new URL('../.github/workflows/security.yml', import.meta.url), 'utf8');
+
+	it('prints the Trivy version once, before the per-image loop', () => {
+		const loop = security.indexOf(
+			'for service in api web media-gateway stream-sim; do\n            echo "== teleward-',
+		);
+		expect(loop).toBeGreaterThan(0);
+		expect(security.split('trivy --version')).toHaveLength(2);
+		expect(security.indexOf('trivy --version')).toBeLessThan(loop);
 	});
 });
