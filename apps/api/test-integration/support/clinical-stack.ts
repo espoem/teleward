@@ -3,7 +3,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey 
 import type pg from 'pg';
 import { createAccessTokenVerifier } from '@teleward/identity';
 import { createDatabasePool, runMigrations } from '../../src/infrastructure/persistence/database.js';
-import { createApiServer, type ApiServerOptions } from '../../src/server.js';
+import { createApiServer, type ApiServer, type ApiServerOptions } from '../../src/server.js';
 import { createTestDatabase } from './database.js';
 
 const issuer = 'http://localhost:4566/eu-north-1_test';
@@ -12,8 +12,10 @@ const clientId = 'spa-client';
 export interface ClinicalStack {
 	pool: pg.Pool;
 	connectionUri: string;
-	/** The api over HTTP, with real PostgreSQL behind it. */
+	/** The api over HTTP, with real PostgreSQL behind it. A `restart` moves it to the new server's port. */
 	base: string;
+	/** Stops the api and starts a new one on the same database and keys: what a deploy or a crash does. */
+	restart(options?: StackOptions): Promise<void>;
 	/** A signed access token carrying exactly these scopes and claims. */
 	token(scope: string, claims?: Record<string, unknown>): Promise<string>;
 	/** A token of a new login that the api's own link table maps to this Patient (which must exist). */
@@ -21,10 +23,21 @@ export interface ClinicalStack {
 	stop(): Promise<void>;
 }
 
+// Open SSE streams hold `server.close` open: end them first, as the real shutdown does.
+async function close(running: ApiServer): Promise<void> {
+	const closed = new Promise<void>((resolve) => running.close(() => resolve()));
+	running.endStreams();
+	await closed;
+}
+
+const urlOf = (running: ApiServer): string => `http://127.0.0.1:${(running.address() as AddressInfo).port}`;
+
+type StackOptions = Partial<
+	Pick<ApiServerOptions, 'development' | 'monitoring' | 'sse' | 'rateLimitPerMinute' | 'triage'>
+>;
+
 /** A database in the shared PostgreSQL 18.7, all migrations applied, and the api listening with a local signing key. */
-export async function startClinicalStack(
-	options: Pick<ApiServerOptions, 'development' | 'monitoring' | 'sse' | 'rateLimitPerMinute'> = {},
-): Promise<ClinicalStack> {
+export async function startClinicalStack(options: StackOptions = {}): Promise<ClinicalStack> {
 	const database = await createTestDatabase('stack');
 	const { connectionUri } = database;
 	await runMigrations(connectionUri);
@@ -33,19 +46,23 @@ export async function startClinicalStack(
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
 	const accessTokens = createAccessTokenVerifier({ issuer, clientId, getKey: createLocalJWKSet({ keys: [jwk] }) });
-	const server = createApiServer({
-		pool,
-		accessTokens,
-		rateLimitPerMinute: 1e5,
-		...options,
-	});
-	// Open SSE streams hold `server.close` open: end them first, as the real shutdown does.
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const listen = async (serverOptions: StackOptions) => {
+		const started = createApiServer({ pool, accessTokens, rateLimitPerMinute: 1e5, ...serverOptions });
+		await new Promise<void>((resolve) => started.listen(0, '127.0.0.1', resolve));
+		return started;
+	};
+	let server = await listen(options);
 
 	return {
 		pool,
 		connectionUri,
-		base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		get base() {
+			return urlOf(server);
+		},
+		async restart(next = options) {
+			await close(server);
+			server = await listen(next);
+		},
 		token: (scope, claims = {}) => sign(privateKey, scope, claims),
 		async patientToken(scope, patientId) {
 			// One login per Patient: a second token for the same Patient is the same login.
@@ -57,9 +74,7 @@ export async function startClinicalStack(
 			return sign(privateKey, scope, { sub: rows[0]!.subject });
 		},
 		async stop() {
-			const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-			server.endStreams();
-			await closed;
+			await close(server);
 			await pool.end();
 			await database.drop();
 		},
