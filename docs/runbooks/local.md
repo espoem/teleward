@@ -379,7 +379,7 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
 
-## AI triage assistant (ticket 22)
+## 20. AI triage assistant
 
 The assistant ([ADR 0014](../adr/0014-ai-triage-assistant.md)) runs on OpenRouter's free models. Tests and CI use a recorded stub and never call OpenRouter.
 
@@ -414,7 +414,7 @@ The end-to-end spec `apps/web-e2e/tests/triage.spec.ts` starts the stub itself a
 ### Run the stub by hand
 
 ```sh
-E2E_OPENROUTER_STUB_PORT=4611 node apps/api/test-integration/support/openrouter-stub.ts
+mise exec -- env E2E_OPENROUTER_STUB_PORT=4611 node apps/api/test-integration/support/openrouter-stub.ts
 ```
 
 Then start the api with `OPENROUTER_API_KEY=placeholder-key OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1`.

@@ -120,7 +120,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Join**: the patient arrives and enters the WaitingRoom. It moves the Appointment from `booked` to `arrived`; joining twice changes nothing.
 - **Call next**: the clinician's one action that takes the head of the WaitingRoom, fulfils its Appointment and opens an Encounter, in one transaction. Two clinicians calling together get two different patients.
 - **Encounter** (Scheduling's use): the in-progress consultation "call next" opens. It links to the Appointment it fulfils and to the Patient.
-- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until the AI triage of ticket 22 assigns it; a clinician can change it by hand.
+- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until a clinician confirms the urgency the AI triage assistant proposes (ticket 22), or sets it by hand.
 - **Position**: where a patient stands in the WaitingRoom, 1 for the next to be called. A patient sees only their own.
 - **Patient link**: the api's own row that maps a login's `sub` to one Patient (`identity_patient_links`). The api reads who is booking from it, never from the request or from a token claim.
 - **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
