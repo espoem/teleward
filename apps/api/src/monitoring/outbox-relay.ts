@@ -4,7 +4,16 @@ import {
 	type EventBridgeClientConfig,
 	type PutEventsRequestEntry,
 } from '@aws-sdk/client-eventbridge';
-import { metrics } from '@opentelemetry/api';
+import {
+	context,
+	propagation,
+	ROOT_CONTEXT,
+	SpanKind,
+	SpanStatusCode,
+	trace,
+	type Span,
+	metrics,
+} from '@opentelemetry/api';
 import { and, asc, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -68,12 +77,39 @@ export interface RelayResult {
 type OutboxRow = typeof outbox.$inferSelect;
 
 /**
- * The EventBridge entry of a row: the CloudEvent is the `Detail`, with `traceparent` carried as an extension
- * attribute. The Detail always holds the CloudEvent `time` (when the event happened), so a consumer never depends on
- * the entry `Time`, which is sent only while EventBridge still accepts it.
+ * The producer span of a row: a child of the request that wrote the row (its stored trace context), so the trace of a
+ * click continues across the outbox. Every row gets its own span, because the rows of one batch come from different
+ * traces. Without an SDK the span is not recorded, but it still carries the stored context on.
  */
-function toEntry(row: OutboxRow, eventBusName: string, now: number): PutEventsRequestEntry {
-	const traceparent = (row.traceContext as { traceparent?: string } | null)?.traceparent;
+function startPublishSpan(row: OutboxRow, eventBusName: string): Span {
+	const stored = (row.traceContext ?? {}) as Record<string, string>;
+	return trace.getTracer('teleward-api').startSpan(
+		'outbox.publish',
+		{
+			kind: SpanKind.PRODUCER,
+			attributes: {
+				'messaging.system': 'aws_eventbridge',
+				'messaging.operation.type': 'send',
+				'messaging.destination.name': eventBusName,
+				'messaging.message.id': row.id,
+				'teleward.event.type': row.eventType,
+			},
+		},
+		propagation.extract(ROOT_CONTEXT, stored),
+	);
+}
+
+/**
+ * The EventBridge entry of a row: the CloudEvent is the `Detail`, with `traceparent` carried as an extension
+ * attribute. The `traceparent` names the row's publish span, so the consumer's span is its child. The Detail always
+ * holds the CloudEvent `time` (when the event happened), so a consumer never depends on the entry `Time`, which is sent
+ * only while EventBridge still accepts it.
+ */
+function toEntry(row: OutboxRow, eventBusName: string, now: number, publishSpan: Span): PutEventsRequestEntry {
+	const carrier: Record<string, string> = {};
+	propagation.inject(trace.setSpan(context.active(), publishSpan), carrier);
+	// Without a registered propagator (no SDK) the inject is a no-op: the stored context then travels on unchanged.
+	const traceparent = carrier['traceparent'] ?? (row.traceContext as { traceparent?: string } | null)?.traceparent;
 	return {
 		EventBusName: eventBusName,
 		Source: EVENT_SOURCE,
@@ -138,9 +174,12 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 		const rejected = new Set<string>();
 		let unavailable = false;
 		const now = Date.now();
+		const publishSpans = rows.map((row) => startPublishSpan(row, options.eventBusName));
 		try {
 			const response = await options.client.send(
-				new PutEventsCommand({ Entries: rows.map((row) => toEntry(row, options.eventBusName, now)) }),
+				new PutEventsCommand({
+					Entries: rows.map((row, index) => toEntry(row, options.eventBusName, now, publishSpans[index]!)),
+				}),
 				options.signal ? { abortSignal: options.signal } : undefined,
 			);
 			const results = response.Entries ?? [];
@@ -165,6 +204,12 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 			unavailable = true;
 			console.error('The outbox relay could not reach EventBridge; the batch stays unpublished.', error);
 		}
+		// A span ends when its row is settled; a row that stays unpublished is an error on its trace.
+		rows.forEach((row, index) => {
+			const span = publishSpans[index]!;
+			if (!accepted.has(row.id)) span.setStatus({ code: SpanStatusCode.ERROR, message: 'not published' });
+			span.end();
+		});
 
 		if (accepted.size > 0) {
 			await tx

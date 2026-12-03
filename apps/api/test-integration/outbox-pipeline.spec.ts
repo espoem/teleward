@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { PutEventsCommand, type EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { SendMessageBatchCommand } from '@aws-sdk/client-sqs';
 import { createDomainEvent } from '@teleward/domain';
-import { metrics } from '@opentelemetry/api';
+import { metrics, propagation } from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { appendToOutbox } from '../src/infrastructure/persistence/outbox.js';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import {
@@ -252,6 +253,8 @@ describe('alert pipeline on floci', () => {
 	});
 
 	it('carries the trace context of the row in the published event', async () => {
+		// The api registers its propagator in src/telemetry.ts; without one, no context is read from the row.
+		propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 		await observe('Heart rate', '155');
 		const traceparent = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01';
 		await stack.pool.query('UPDATE outbox SET trace_context = $1', [JSON.stringify({ traceparent })]);
@@ -263,6 +266,7 @@ describe('alert pipeline on floci', () => {
 			},
 		} as unknown as Pick<EventBridgeClient, 'send'>;
 		await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+		propagation.disable();
 		expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent, specversion: '1.0', type: 'monitoring.alert.raised' });
 	});
 });

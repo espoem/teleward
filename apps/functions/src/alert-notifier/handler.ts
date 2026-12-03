@@ -1,3 +1,4 @@
+import { propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { Pool } from 'pg';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { AlertCloudEvent } from '@teleward/monitoring-protocol';
@@ -61,6 +62,40 @@ export async function notify(db: Queryable, event: AlertCloudEvent): Promise<Not
 }
 
 /**
+ * `notify` inside a consumer span that continues the trace of the message: the CloudEvent's `traceparent` (written by
+ * the api's outbox relay) names the parent. The context is read with the propagator, never parsed by hand; an event
+ * without a valid `traceparent` starts a trace of its own. Without an SDK in the runtime the span is not recorded.
+ */
+function notifyInTrace(db: Queryable, event: AlertCloudEvent, messageId: string): Promise<NotifyOutcome> {
+	const parent = propagation.extract(ROOT_CONTEXT, event.traceparent ? { traceparent: event.traceparent } : {});
+	return trace.getTracer('teleward-alert-notifier').startActiveSpan(
+		'alert.notify',
+		{
+			kind: SpanKind.CONSUMER,
+			attributes: {
+				'messaging.system': 'aws_sqs',
+				'messaging.operation.type': 'process',
+				'messaging.message.id': messageId,
+				'teleward.event.type': event.type,
+			},
+		},
+		parent,
+		async (span) => {
+			try {
+				const outcome = await notify(db, event);
+				span.setAttribute('teleward.notification.outcome', outcome);
+				return outcome;
+			} catch (error) {
+				span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.name : 'unknown' });
+				throw error;
+			} finally {
+				span.end();
+			}
+		},
+	);
+}
+
+/**
  * SQS batch consumer (ReportBatchItemFailures). Each record succeeds or fails alone: a record that is not an Alert
  * CloudEvent, or whose write fails, is reported in `batchItemFailures`, so SQS redelivers only that message and moves it
  * to the dead-letter queue after maxReceiveCount. Logs carry the message id and an error name, never the body or the
@@ -73,7 +108,7 @@ export function createAlertNotifier(db: Queryable, log: NotifierLogger = console
 			try {
 				const parsed = AlertCloudEvent.safeParse(JSON.parse(record.body));
 				if (!parsed.success) throw new RangeError('not an Alert CloudEvent');
-				const outcome = await notify(db, parsed.data);
+				const outcome = await notifyInTrace(db, parsed.data, record.messageId);
 				log.info('alert notification', { messageId: record.messageId, eventId: parsed.data.id, outcome });
 			} catch (error) {
 				log.error('alert notification failed', {
