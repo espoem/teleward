@@ -34,13 +34,30 @@ module.exports = {
 			},
 		},
 		assert: {
-			assertions: {
-				'largest-contentful-paint': median(budget('LHCI_LCP_MS', 2500)),
-				'cumulative-layout-shift': median(budget('LHCI_CLS', 0.1)),
-				// Lighthouse measures in the lab, where no user interacts, so it cannot measure INP. Total Blocking
-				// Time is the lab proxy: main-thread work that would delay an interaction (docs/adr/0013).
-				'total-blocking-time': median(budget('LHCI_TBT_MS', 200)),
-			},
+			// The numbers are the measured median (desktop preset, CI-like laptop run, 2026-12-03) plus a margin for a
+			// shared runner, not the web.dev "good" limits: they must catch a regression long before 2.5 s.
+			// Signed-out shell `/`: LCP 624-646 ms, CLS 0.0028, TBT 0 ms. Directory pages: LCP 208-218 ms, CLS 0.0011 and
+			// 0.0001, TBT 0 ms. See docs/adr/0013 for the table and the reason no signed-in page is measured.
+			assertMatrix: [
+				{
+					matchingUrlPattern: `^${origin}/$`,
+					assertions: {
+						'largest-contentful-paint': median(budget('LHCI_LCP_MS', 1500)),
+						'cumulative-layout-shift': median(budget('LHCI_CLS', 0.02)),
+						// Lighthouse measures in the lab, where no user interacts, so it cannot measure INP. Total Blocking
+						// Time is the lab proxy: main-thread work that would delay an interaction (docs/adr/0013).
+						'total-blocking-time': median(budget('LHCI_TBT_MS', 100)),
+					},
+				},
+				{
+					matchingUrlPattern: `^${origin}/(en|cs)/directory`,
+					assertions: {
+						'largest-contentful-paint': median(budget('LHCI_LCP_MS', 800)),
+						'cumulative-layout-shift': median(budget('LHCI_CLS', 0.02)),
+						'total-blocking-time': median(budget('LHCI_TBT_MS', 100)),
+					},
+				},
+			],
 		},
 		upload: { target: 'filesystem', outputDir: '.lighthouseci' },
 	},
