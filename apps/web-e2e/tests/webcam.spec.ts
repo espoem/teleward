@@ -5,7 +5,8 @@ import {
 	closeOpenAppointments,
 	finishConsultation,
 	finishConsultations,
-	openConsultation,
+	bookAndArrive,
+	callNextPatient,
 } from '../support/scheduling.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
 
@@ -99,14 +100,19 @@ const patientTile = () => doctor.getByRole('article', { name: 'Patient webcam' }
 const tileVideo = () => patientTile().locator('video');
 const currentTime = () => tileVideo().evaluate((video: HTMLVideoElement) => video.currentTime);
 
-/** The patient's way in: the booked visit on the home page, the visit page once called, then the consultation link. */
-async function openPatientPage(request: Parameters<typeof openConsultation>[0]) {
-	const encounterId = await openConsultation(request, tokens);
+/**
+ * The patient's way in: the booked visit on the home page, the visit page while waiting, and when the doctor calls the
+ * patient the page offers the consultation link.
+ */
+async function openPatientPage(request: Parameters<typeof bookAndArrive>[0]) {
+	await bookAndArrive(request, tokens.patient);
 	await signInThroughHostedLogin(patient, patientAccount);
 	await patient
 		.getByRole('link', { name: /Open the appointment/ })
 		.first()
 		.click();
+	await expect(patient.getByText('Waiting', { exact: true })).toBeVisible();
+	const encounterId = await callNextPatient(request, tokens.clinician);
 	await patient.getByRole('link', { name: 'Open the consultation' }).click();
 	await expect(patient).toHaveURL(`/signed-in/consultations/${encounterId}`);
 	await expect(patient.getByRole('heading', { level: 1, name: 'Your consultation' })).toBeVisible();

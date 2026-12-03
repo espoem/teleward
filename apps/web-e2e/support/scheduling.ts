@@ -69,26 +69,25 @@ export const finishConsultation = (encounterId: string): Promise<unknown> =>
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
-/**
- * Opens an in-progress Encounter through the api, as the two real roles do: the patient books and arrives, a clinician
- * of the Station calls the next patient. Returns the Encounter id, which names the consultation.
- */
-export async function openConsultation(
-	request: APIRequestContext,
-	tokens: { patient: string; clinician: string },
-): Promise<string> {
+/** The patient books a Slot and arrives; returns the Appointment id. */
+export async function bookAndArrive(request: APIRequestContext, patientToken: string): Promise<string> {
 	const booked = await request.post(`${apiUrl}/appointments`, {
-		headers: auth(tokens.patient),
+		headers: auth(patientToken),
 		data: { stationId: STATION, start: freshSlot().instant, reason: 'Webcam consultation check' },
 	});
-	if (booked.status() !== 201) throw new Error(`booking answered ${booked.status()}`);
+	if (booked.status() !== 201) throw new Error(`booking answered ${booked.status()}: ${await booked.text()}`);
 	const appointmentId = z.parse(Id, await booked.json()).id;
 	const joined = await request.post(`${apiUrl}/appointments/${appointmentId}/waiting-room`, {
-		headers: auth(tokens.patient),
+		headers: auth(patientToken),
 	});
 	if (!joined.ok()) throw new Error(`joining answered ${joined.status()}`);
+	return appointmentId;
+}
+
+/** A clinician of the Station calls the next patient, which opens the in-progress Encounter; returns its id. */
+export async function callNextPatient(request: APIRequestContext, clinicianToken: string): Promise<string> {
 	const called = await request.post(`${apiUrl}/stations/${STATION}/waiting-room/call-next`, {
-		headers: auth(tokens.clinician),
+		headers: auth(clinicianToken),
 	});
 	if (called.status() !== 200) throw new Error(`calling the next patient answered ${called.status()}`);
 	return z.parse(Called, await called.json()).encounterId;
