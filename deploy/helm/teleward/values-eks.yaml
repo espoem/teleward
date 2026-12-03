@@ -1,0 +1,55 @@
+# EKS profile: external RDS PostgreSQL 18.7 and real AWS endpoints (Cognito, EventBridge).
+# No in-cluster database and no floci: local.enabled stays false. Secrets are pre-created in AWS
+# Secrets Manager and mirrored into Kubernetes Secrets by the cluster's existing secret workflow;
+# only their names appear here. Replace the placeholders before templating.
+#
+# Owner note: ticket 17 (ECS Express) fills in the images.* digests (`@sha256:<64 hex>`) when it publishes the
+# multi-arch images. Until then every REPLACE_WITH placeholder below makes `helm template` and `helm install`
+# fail (templates/guards.yaml), so this profile cannot be deployed with a placeholder by accident.
+local:
+  enabled: false
+
+services:
+  # stream-sim is a local media producer. The EKS profile consumes real media, so it deploys no sim.
+  streamSim:
+    enabled: false
+
+images:
+  web: ghcr.io/espoem/teleward-web@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+  api: ghcr.io/espoem/teleward-api@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+  mediaGateway: ghcr.io/espoem/teleward-media-gateway@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+  streamSim: ghcr.io/espoem/teleward-stream-sim@sha256:REPLACE_WITH_MULTIARCH_DIGEST
+
+config:
+  publicBaseUrl: https://teleward.example.org
+  directoryApiUrl: http://api:3000
+  cognitoIssuer: https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_REPLACE
+  cognitoClientId: REPLACE_WITH_APP_CLIENT_ID
+  monitoringStationId: icu-1
+  apiTrustProxyHops: 1
+  mediaTrustProxyHops: 1
+  allowClusterWs: false
+
+gateway:
+  hostname: teleward.example.org
+  port: 80
+  # The public EKS path serves only HTTPS. Create the Secret from a cert-manager Certificate or an
+  # imported ACM/Let's Encrypt certificate before installing; runbook §7 documents both.
+  tls:
+    enabled: true
+    secretName: teleward-tls
+
+networkPolicy:
+  egress:
+    # eksctl's default VPC CIDR (deploy/eks/cluster.yaml pins it). Narrow it to the RDS subnets.
+    databaseCidr: 192.168.0.0/16
+    # Cognito (JWKS) and the AWS APIs are public HTTPS endpoints with changing addresses: 443 only.
+    httpsCidr: 0.0.0.0/0
+
+secretRefs:
+  databaseUrl:
+    name: teleward-database
+    key: DATABASE_URL
+  mediaIngestToken:
+    name: teleward-media
+    key: MEDIA_INGEST_TOKEN

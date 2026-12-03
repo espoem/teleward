@@ -15,6 +15,7 @@
 		"@fontsource/barlow-condensed": "5.3.0",
 		"@fontsource/ibm-plex-mono": "5.3.0",
 		"@hookform/resolvers": "7.0.10",
+		"@react-router/serve": "8.5.3",
 		"@reduxjs/toolkit": "2.15.0",
 		"@teleward/media-protocol": "workspace:*",
 		"@teleward/monitoring-protocol": "workspace:*",
