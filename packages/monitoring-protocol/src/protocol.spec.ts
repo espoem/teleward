@@ -145,7 +145,49 @@ describe('AlertCloudEvent', () => {
 			'a traceparent with a trailing newline',
 			{ ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\n' },
 		],
+		['a traceparent with an all-zero trace id', { ...event, traceparent: `00-${'0'.repeat(32)}-b7ad6b7169203331-01` }],
+		[
+			'a traceparent with an all-zero parent id',
+			{ ...event, traceparent: `00-0af7651916cd43dd8448eb211c80319c-${'0'.repeat(16)}-01` },
+		],
+		[
+			'a traceparent of version ff',
+			{ ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'.replace('00-', 'ff-') },
+		],
+		['a traceparent that is blank', { ...event, traceparent: '   ' }],
+		['an empty traceparent', { ...event, traceparent: '' }],
+		[
+			'a traceparent with a C1 control character',
+			{ ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\u0085' },
+		],
+		[
+			'a traceparent with a leading zero too many',
+			{ ...event, traceparent: '000-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' },
+		],
+		[
+			'a traceparent one character over',
+			{ ...event, traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-011' },
+		],
 	])('refuses %s', (_name, value) => expect(AlertCloudEvent.safeParse(value).success).toBe(false));
+});
+
+describe('a hostile traceparent (D)', () => {
+	it('is refused in linear time', () => {
+		const base = {
+			specversion: '1.0',
+			id: '0198b9a0-0000-7000-8000-0000000000aa',
+			source: '/teleward/monitoring',
+			type: 'monitoring.alert.acknowledged',
+			time: at,
+			aggregateversion: 2,
+			data: { alertId: ids.a, stationId: 'icu-1', acknowledgedBy: 'user-1', acknowledgedAt: at },
+		};
+		for (const traceparent of ['0'.repeat(50_000), `00-${'0'.repeat(50_000)}`, `${'0-'.repeat(25_000)}`]) {
+			const started = performance.now();
+			expect(AlertCloudEvent.safeParse({ ...base, traceparent }).success).toBe(false);
+			expect(performance.now() - started).toBeLessThan(200);
+		}
+	});
 });
 
 describe('the bounds of an Alert event (F9)', () => {

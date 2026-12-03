@@ -99,6 +99,9 @@ export function decodeWardEvent(message: { id?: string; event?: string; data: st
 	return parsed.success ? parsed.data : undefined;
 }
 
+/** `version-traceid-parentid-flags`, lower-case hex of fixed lengths: no quantifier overlaps, so no backtracking. */
+const TRACEPARENT = /^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/;
+
 const cloudEvent = {
 	specversion: z.literal('1.0'),
 	/** The outbox row id. It stays the same however often the relay publishes the row, so consumers deduplicate on it. */
@@ -108,8 +111,11 @@ const cloudEvent = {
 	time: Instant,
 	/** Position of the event in its aggregate's history (1, 2, 3 ...): a consumer applies an event only if it is newer than the last. */
 	aggregateversion: z.int().check(z.gte(1), z.lte(2_147_483_647)),
-	/** W3C trace context of the request that raised the event (CloudEvents distributed tracing extension). */
-	traceparent: z.optional(z.string().check(z.regex(/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/))),
+	/**
+	 * W3C trace context of the request that raised the event (CloudEvents distributed tracing extension). The shape is
+	 * the one the propagator would accept: version `ff`, an all-zero trace id and an all-zero parent id are invalid.
+	 */
+	traceparent: z.optional(z.string().check(z.regex(TRACEPARENT))),
 };
 
 /** The CloudEvents 1.0 envelope of an Alert event, as the outbox relay publishes it and the notifier reads it. */
