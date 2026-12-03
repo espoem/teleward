@@ -173,6 +173,7 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 		const accepted = new Set<string>();
 		const rejected = new Set<string>();
 		let unavailable = false;
+		let failure: unknown;
 		const now = Date.now();
 		const publishSpans = rows.map((row) => startPublishSpan(row, options.eventBusName));
 		try {
@@ -202,12 +203,16 @@ export async function relayOnce(db: Database, options: RelayOptions): Promise<Re
 			}
 		} catch (error) {
 			unavailable = true;
+			failure = error;
 			console.error('The outbox relay could not reach EventBridge; the batch stays unpublished.', error);
 		}
 		// A span ends when its row is settled; a row that stays unpublished is an error on its trace.
 		rows.forEach((row, index) => {
 			const span = publishSpans[index]!;
-			if (!accepted.has(row.id)) span.setStatus({ code: SpanStatusCode.ERROR, message: 'not published' });
+			if (!accepted.has(row.id)) {
+				span.recordException(failure instanceof Error ? failure : new Error('The row was not published.'));
+				span.setStatus({ code: SpanStatusCode.ERROR, message: 'not published' });
+			}
 			span.end();
 		});
 

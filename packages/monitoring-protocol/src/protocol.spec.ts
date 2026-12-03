@@ -4,7 +4,9 @@ import {
 	AlertRaisedPayload,
 	decodeWardEvent,
 	parseEventId,
+	SpanId,
 	StationId,
+	TraceId,
 	wardEventsPath,
 } from './protocol.js';
 
@@ -303,5 +305,21 @@ describe('regex timing', () => {
 				).toBe(false),
 			[...hostile('a'), ' '.repeat(50_000)],
 		);
+	});
+});
+
+describe('TraceId and SpanId', () => {
+	it.each([
+		[TraceId, 'a'.repeat(32), true],
+		[TraceId, '0'.repeat(32), false],
+		[TraceId, `${'a'.repeat(32)}\n`, false],
+		[TraceId, 'A'.repeat(32), false],
+		[TraceId, 'a'.repeat(31), false],
+		[SpanId, 'b'.repeat(16), true],
+		[SpanId, '0'.repeat(16), false],
+		[SpanId, `${'b'.repeat(16)}\n`, false],
+		[SpanId, 'b'.repeat(17), false],
+	])('%#: %j is accepted: %s', (schema, value, accepted) => {
+		expect(schema.safeParse(value).success).toBe(accepted);
 	});
 });

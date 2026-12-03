@@ -80,7 +80,12 @@ describe('one trace from the click to the notification', () => {
 				birthDate: '1970-01-01',
 			})
 		).json()) as { id: string };
-		expect((await postJson('/fhir/Observation', observationBody(patient.id, 'SpO2', '80'))).status).toBe(201);
+		const created = await postJson('/fhir/Observation', observationBody(patient.id, 'SpO2', '80'));
+		// The answer's body names the cause of a failure, which a bare status code in CI does not.
+		expect({ status: created.status, body: created.status === 201 ? undefined : await created.text() }).toEqual({
+			status: 201,
+			body: undefined,
+		});
 		const { id: alertId } = (await rows<{ id: string }>('SELECT id FROM monitoring_alerts'))[0]!;
 		const relay = () =>
 			relayOnce(createDatabase(stack.pool), { client: floci.eventBridge, eventBusName: pipeline.busName });
@@ -103,7 +108,10 @@ describe('one trace from the click to the notification', () => {
 				{ extensions: { persistedQuery: { version: 1, sha256Hash: ACKNOWLEDGE_HASH } }, variables: { id: alertId } },
 				{ 'content-type': 'application/json', ...carrier },
 			);
-			expect(response.status).toBe(200);
+			expect({ status: response.status, body: response.status === 200 ? undefined : await response.text() }).toEqual({
+				status: 200,
+				body: undefined,
+			});
 		});
 		click.end();
 		const { traceId } = click.spanContext();

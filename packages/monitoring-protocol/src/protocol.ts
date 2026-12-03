@@ -99,8 +99,13 @@ export function decodeWardEvent(message: { id?: string; event?: string; data: st
 	return parsed.success ? parsed.data : undefined;
 }
 
-/** `version-traceid-parentid-flags`, lower-case hex of fixed lengths: no quantifier overlaps, so no backtracking. */
-const TRACEPARENT = /^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/;
+/** A W3C trace id: 32 lower-case hex digits, not all zero. Fixed length and no quantifier overlap, so no backtracking. */
+export const TraceId = z.string().check(z.regex(/^(?!0{32}$)[0-9a-f]{32}$/));
+/** A W3C span id: 16 lower-case hex digits, not all zero. */
+export const SpanId = z.string().check(z.regex(/^(?!0{16}$)[0-9a-f]{16}$/));
+
+/** `version-traceid-parentid-flags`: the same ids as above, and any version but `ff`. */
+const TRACEPARENT = /^(?!ff)[0-9a-f]{2}-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/;
 
 const cloudEvent = {
 	specversion: z.literal('1.0'),
