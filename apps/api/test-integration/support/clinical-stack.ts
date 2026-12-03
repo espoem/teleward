@@ -33,7 +33,7 @@ async function close(running: ApiServer): Promise<void> {
 const urlOf = (running: ApiServer): string => `http://127.0.0.1:${(running.address() as AddressInfo).port}`;
 
 type StackOptions = Partial<
-	Pick<ApiServerOptions, 'development' | 'monitoring' | 'sse' | 'rateLimitPerMinute' | 'triage'>
+	Pick<ApiServerOptions, 'development' | 'monitoring' | 'sse' | 'rateLimitPerMinute' | 'triage' | 'scheduling'>
 >;
 
 /** A database in the shared PostgreSQL 18.7, all migrations applied, and the api listening with a local signing key. */

@@ -1,11 +1,25 @@
 import {
 	DEFAULT_TRIAGE_DAILY_CAP,
+	DEFAULT_TRIAGE_IDLE_TIMEOUT_MS,
+	DEFAULT_TRIAGE_PROPOSAL_TTL_MS,
+	DEFAULT_TRIAGE_TOTAL_TIMEOUT_MS,
 	DEFAULT_TRIAGE_MODELS,
 	DEFAULT_TRIAGE_PER_MINUTE,
 	loadTriageConfig,
 } from './config.js';
 
 const KEY = 'sk-or-v1-0000000000000000';
+const SECRET = 'proposal-secret-for-tests-000000000';
+const ON = { OPENROUTER_API_KEY: KEY, TRIAGE_PROPOSAL_SECRET: SECRET };
+
+function thrownBy(work: () => unknown): unknown {
+	try {
+		work();
+	} catch (error) {
+		return error;
+	}
+	return undefined;
+}
 
 describe('loadTriageConfig', () => {
 	it('is off without a key, and treats an empty key as none', () => {
@@ -14,12 +28,16 @@ describe('loadTriageConfig', () => {
 	});
 
 	it('defaults to the free models, 20 a minute and 50 a day', () => {
-		expect(loadTriageConfig({ OPENROUTER_API_KEY: KEY })).toEqual({
+		expect(loadTriageConfig(ON)).toEqual({
 			apiKey: KEY,
 			baseUrl: undefined,
 			models: DEFAULT_TRIAGE_MODELS,
 			perMinute: DEFAULT_TRIAGE_PER_MINUTE,
 			dailyCap: DEFAULT_TRIAGE_DAILY_CAP,
+			proposalSecret: SECRET,
+			proposalTtlMs: DEFAULT_TRIAGE_PROPOSAL_TTL_MS,
+			idleTimeoutMs: DEFAULT_TRIAGE_IDLE_TIMEOUT_MS,
+			totalTimeoutMs: DEFAULT_TRIAGE_TOTAL_TIMEOUT_MS,
 		});
 		expect([DEFAULT_TRIAGE_PER_MINUTE, DEFAULT_TRIAGE_DAILY_CAP]).toEqual([20, 50]);
 	});
@@ -27,7 +45,9 @@ describe('loadTriageConfig', () => {
 	it('reads the model list, the base URL and the limits', () => {
 		expect(
 			loadTriageConfig({
-				OPENROUTER_API_KEY: KEY,
+				...ON,
+				TRIAGE_IDLE_TIMEOUT_MS: '3000',
+				TRIAGE_TOTAL_TIMEOUT_MS: '30000',
 				OPENROUTER_BASE_URL: 'http://127.0.0.1:4010/api/v1',
 				TRIAGE_MODELS: 'a/one:free,b/two:free',
 				TRIAGE_PER_MINUTE: '5',
@@ -38,6 +58,8 @@ describe('loadTriageConfig', () => {
 			models: ['a/one:free', 'b/two:free'],
 			perMinute: 5,
 			dailyCap: 7,
+			idleTimeoutMs: 3000,
+			totalTimeoutMs: 30_000,
 		});
 	});
 
@@ -64,26 +86,38 @@ describe('loadTriageConfig', () => {
 		['a key with a space', { OPENROUTER_API_KEY: 'sk-or v1 0000000000' }],
 		['a key with a newline', { OPENROUTER_API_KEY: `${KEY}\n` }],
 		['a key that is too short', { OPENROUTER_API_KEY: 'short' }],
+		['no signing secret', { TRIAGE_PROPOSAL_SECRET: undefined }],
+		['an empty signing secret', { TRIAGE_PROPOSAL_SECRET: '' }],
+		['a signing secret of 31 characters', { TRIAGE_PROPOSAL_SECRET: 'x'.repeat(31) }],
+		['a signing secret with a space', { TRIAGE_PROPOSAL_SECRET: `${'x'.repeat(31)} y` }],
+		['a signing secret with a newline', { TRIAGE_PROPOSAL_SECRET: `${SECRET}\n` }],
+		['an idle timeout of 0', { TRIAGE_IDLE_TIMEOUT_MS: '0' }],
+		['an idle timeout of 999 ms', { TRIAGE_IDLE_TIMEOUT_MS: '999' }],
+		['a fractional idle timeout', { TRIAGE_IDLE_TIMEOUT_MS: '2000.5' }],
+		['an idle timeout that is not a number', { TRIAGE_IDLE_TIMEOUT_MS: 'soon' }],
+		['a total timeout of 4 s', { TRIAGE_TOTAL_TIMEOUT_MS: '4000' }],
+		['a huge total timeout', { TRIAGE_TOTAL_TIMEOUT_MS: '86400000' }],
+		['an idle timeout above the total one', { TRIAGE_IDLE_TIMEOUT_MS: '60000', TRIAGE_TOTAL_TIMEOUT_MS: '30000' }],
+		['a proposal lifetime of 1 s', { TRIAGE_PROPOSAL_TTL_MS: '1000' }],
+		['a proposal lifetime of a day', { TRIAGE_PROPOSAL_TTL_MS: '86400000' }],
 	])('refuses %s', (_name, patch) => {
-		expect(() => loadTriageConfig({ OPENROUTER_API_KEY: KEY, ...patch })).toThrow(/./);
+		expect(() => loadTriageConfig({ ...ON, ...patch })).toThrow(/./);
 	});
 
 	it('never puts the key in the error of another bad value', () => {
-		const failure = (): unknown => {
-			try {
-				loadTriageConfig({ OPENROUTER_API_KEY: KEY, TRIAGE_DAILY_CAP: '0' });
-			} catch (error) {
-				return error;
-			}
-			return undefined;
-		};
-		expect(String(failure())).toContain('TRIAGE_DAILY_CAP');
-		expect(String(failure())).not.toContain(KEY);
+		const failure = String(thrownBy(() => loadTriageConfig({ ...ON, TRIAGE_DAILY_CAP: '0' })));
+		expect(failure).toContain('TRIAGE_DAILY_CAP');
+		expect(failure).not.toContain(KEY);
+		expect(failure).not.toContain(SECRET);
+	});
+
+	it('does not need the secret while the assistant is off', () => {
+		expect(loadTriageConfig({ TRIAGE_PROPOSAL_SECRET: SECRET })).toBeUndefined();
 	});
 
 	it('accepts https to any host and http to loopback names only', () => {
 		for (const url of ['https://openrouter.ai/api/v1', 'http://localhost:4010/api/v1', 'http://[::1]:4010/api/v1']) {
-			expect(loadTriageConfig({ OPENROUTER_API_KEY: KEY, OPENROUTER_BASE_URL: url })?.baseUrl).toBe(url);
+			expect(loadTriageConfig({ ...ON, OPENROUTER_BASE_URL: url })?.baseUrl).toBe(url);
 		}
 	});
 });

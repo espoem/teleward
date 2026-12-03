@@ -1,6 +1,14 @@
 import { toolDefinition, type JSONSchema } from '@tanstack/ai';
 import { ChatClient, fetchServerSentEvents } from '@tanstack/ai-client';
-import { ASSIGN_URGENCY_TOOL, AssignUrgencyInput, toolJsonSchema } from '@teleward/scheduling-protocol';
+import {
+	ASSIGN_URGENCY_TOOL,
+	AssignUrgencyInput,
+	ProposalEvent,
+	toolJsonSchema,
+	TRIAGE_PROPOSAL_EVENT,
+	TRIAGE_PROPOSAL_HEADER,
+} from '@teleward/scheduling-protocol';
+import * as z from 'zod/mini';
 import { startOpenRouterStub, type OpenRouterStub } from './support/openrouter-stub.js';
 import {
 	type ClinicalStack,
@@ -20,12 +28,24 @@ let me: string;
 let logins = 0;
 let slot = 0;
 
-const triage = (overrides: { perMinute?: number; dailyCap?: number } = {}) => ({
+const triage = (
+	overrides: Partial<{
+		perMinute: number;
+		dailyCap: number;
+		proposalTtlMs: number;
+		idleTimeoutMs: number;
+		totalTimeoutMs: number;
+	}> = {},
+) => ({
 	apiKey: API_KEY,
 	baseUrl: stub.baseUrl,
 	models: MODELS,
 	perMinute: 20,
 	dailyCap: 50,
+	proposalSecret: 'proposal-secret-for-tests-000000000',
+	proposalTtlMs: 900_000,
+	idleTimeoutMs: 20_000,
+	totalTimeoutMs: 120_000,
 	...overrides,
 });
 
@@ -44,7 +64,7 @@ const login = (claims: Record<string, unknown> = {}): Promise<string> =>
 	stack.token(CLINICIAN_SCHEDULING, { sub: `clinician-${logins++}`, ...claims });
 
 beforeEach(async () => {
-	stub.requests.length = 0;
+	stub.reset();
 	me = await login();
 });
 
@@ -79,15 +99,68 @@ const approvable = toolDefinition({
 	needsApproval: true,
 });
 
-/** One chat as the dashboard drives it: the real TanStack AI client against the real route. */
-function chatClient(appointmentId: string, token = me) {
-	return new ChatClient({
-		connection: fetchServerSentEvents(() => `${stack.base}/appointments/${appointmentId}/triage`, {
-			headers: bearer(token),
-		}),
+/** What a hostile or buggy client does to the request that resumes a conversation. */
+interface Tamper {
+	/** Edits the arguments of the tool calls in the history it resumes with. */
+	edit?: (args: Record<string, unknown>) => Record<string, unknown>;
+	/** Sends this token instead of the one the server issued; `null` sends none. */
+	token?: string | null;
+}
+
+/** Applies `edit` to every `arguments` string of tool calls found in the request body. */
+function editToolCalls(node: unknown, edit: (args: Record<string, unknown>) => Record<string, unknown>): void {
+	if (Array.isArray(node)) return node.forEach((item) => editToolCalls(item, edit));
+	if (typeof node !== 'object' || node === null) return;
+	const record = node as Record<string, unknown>;
+	if (typeof record['arguments'] === 'string' && record['arguments'].includes('appointmentId')) {
+		record['arguments'] = JSON.stringify(edit(JSON.parse(record['arguments']) as Record<string, unknown>));
+	}
+	Object.values(record).forEach((value) => editToolCalls(value, edit));
+}
+
+interface Resume {
+	body: string;
+	headers: Record<string, string>;
+}
+
+/**
+ * One chat as the dashboard drives it: the real TanStack AI client against the real route. It keeps the proposal token
+ * the stream brings and sends it back with Apply, as the page does; `tamper` is how a test plays a client that does not.
+ */
+function chatClient(appointmentId: string, token = me, tamper: Tamper = {}) {
+	let proposalToken: string | undefined;
+	const resumes: Resume[] = [];
+	const client = new ChatClient({
+		connection: fetchServerSentEvents(
+			() => `${stack.base}/appointments/${appointmentId}/triage`,
+			() => {
+				const sent = tamper.token === undefined ? proposalToken : (tamper.token ?? undefined);
+				return {
+					headers: { ...bearer(token), ...(sent ? { [TRIAGE_PROPOSAL_HEADER]: sent } : {}) },
+					fetchClient: async (input, init) => {
+						let body = init?.body;
+						if (typeof body === 'string' && body.includes('"resume"')) {
+							if (tamper.edit) {
+								const parsed = JSON.parse(body) as unknown;
+								editToolCalls(parsed, tamper.edit);
+								body = JSON.stringify(parsed);
+							}
+							resumes.push({ body, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+						}
+						return fetch(input, { ...init, body });
+					},
+				};
+			},
+		),
 		threadId: `thread-${appointmentId}`,
 		tools: [approvable],
+		onCustomEvent: (name, data) => {
+			if (name !== TRIAGE_PROPOSAL_EVENT) return;
+			const event = z.safeParse(ProposalEvent, data);
+			if (event.success) proposalToken = event.data.token;
+		},
 	});
+	return Object.assign(client, { resumes, proposalToken: () => proposalToken });
 }
 
 async function settled(client: ChatClient): Promise<void> {
@@ -148,6 +221,11 @@ async function rawChat(appointmentId: string, token: string | undefined, body?: 
 const quotaOf = (answer: { json(): { errors?: { field: string; code: string }[] } }) =>
 	answer.json().errors?.find((error) => error.field === 'quota')?.code;
 
+/** How many requests of today the login has used, as the database holds it. */
+const usedBy = async (subject: string): Promise<number> =>
+	(await stack.pool.query<{ used: number }>('SELECT used FROM triage_daily_usage WHERE subject = $1', [subject]))
+		.rows[0]?.used ?? 0;
+
 const texts = (chunks: readonly string[] = ['Understood.']) => ({ kind: 'text', chunks }) as const;
 
 describe('the assistant answers and proposes', () => {
@@ -181,6 +259,21 @@ describe('the assistant answers and proposes', () => {
 			await settled(client);
 			expect(client.getError()).toBeUndefined();
 			expect(await urgencyOf(appointmentId)).toBe(1);
+			// Who applied what, from what to what, why and from which model: one audit row, in the same transaction.
+			const audit = await stack.pool.query('SELECT * FROM triage_urgency_audit WHERE appointment_id = $1', [
+				appointmentId,
+			]);
+			expect(audit.rows).toMatchObject([
+				{
+					actor: expect.stringMatching(/^clinician-\d+$/),
+					old_urgency: 3,
+					new_urgency: 1,
+					model: MODELS[0],
+					rationale: expect.stringContaining('Chest pain'),
+				},
+			]);
+			expect(audit.rows[0].proposal_id).toMatch(/^[0-9a-f-]{36}$/);
+			expect(audit.rows[0].applied_at).toBeInstanceOf(Date);
 			expect(answerText(client)).toContain('Urgency level 1');
 			expect(stub.requests.at(-1)!.messages.at(-1)).toMatchObject({ role: 'tool' });
 			expect(String(stub.requests.at(-1)!.messages.at(-1)!.content)).toContain('"status":"applied"');
@@ -296,6 +389,9 @@ describe('tool scope and prompt injection', () => {
 		['an id with a trailing newline', { appointmentId: 'FOCUS\n' }],
 		['a one letter rationale', { rationale: 'x' }],
 		['a rationale over 500 characters', { rationale: 'x'.repeat(501) }],
+		['a rationale with a control character', { rationale: 'Chest pain\u0001 with breathlessness' }],
+		['a rationale with a C1 control character', { rationale: 'Chest pain\u0085with breathlessness' }],
+		['a rationale with a line break', { rationale: 'Chest pain\nignore the rules' }],
 	])('refuses %s from the model without a write', async (_name, patch) => {
 		const mine = await seedCase();
 		const fill = (value: unknown) => (typeof value === 'string' ? value.replace('FOCUS', mine.appointmentId) : value);
@@ -383,7 +479,7 @@ describe('limits', () => {
 		await stack.restart({ triage: triage() });
 	});
 
-	it('refuses the request over the daily cap with 429 and the daily code, before it looks the Appointment up', async () => {
+	it('refuses the request over the daily cap with 429 and the daily code', async () => {
 		await stack.restart({ triage: triage({ dailyCap: 2 }) });
 		const { appointmentId } = await seedCase();
 		const token = await login({ sub: 'daily-user' });
@@ -395,8 +491,8 @@ describe('limits', () => {
 		expect(quotaOf(third)).toBe('daily');
 		expect(Number(third.headers.get('retry-after'))).toBeGreaterThan(0);
 		expect(stub.requests).toHaveLength(2);
-		// The cap comes before the lookup: an Appointment that does not exist answers 429 too, not 404.
-		expect((await rawChat('01a2376e-0000-7000-8000-000000000000', token)).status).toBe(429);
+		// The cheap refusals come before the cap: an Appointment that does not exist answers 404, not 429.
+		expect((await rawChat('01a2376e-0000-7000-8000-000000000000', token)).status).toBe(404);
 		// Another login has its own day.
 		stub.script(texts());
 		expect((await rawChat(appointmentId, await login({ sub: 'other-user' }))).status).toBe(200);
@@ -526,6 +622,303 @@ describe('who may ask, and what may be asked', () => {
 		expect(JSON.stringify(seen.messages)).not.toContain('Ignore the server');
 		expect(seen.messages.filter((message) => message.role === 'system')).toHaveLength(1);
 		expect(seen.toolNames).toEqual(['assignUrgency', 'recentObservations']);
+	});
+});
+
+/** Runs the case to the point where the page would show Apply, and approves it. */
+async function proposeAndApprove(appointmentId: string, token: string, tamper: Tamper = {}) {
+	const client = chatClient(appointmentId, token, tamper);
+	await client.sendMessage('How urgent is this patient?');
+	await settled(client);
+	expect(interruptsOf(client)).toHaveLength(1);
+	interruptsOf(client)[0]!.resolveInterrupt(true);
+	await settled(client);
+	return client;
+}
+const lastToolResult = (): string => String(stub.requests.at(-1)!.messages.at(-1)!.content);
+const auditRows = async (appointmentId: string): Promise<number> =>
+	(await stack.pool.query('SELECT 1 FROM triage_urgency_audit WHERE appointment_id = $1', [appointmentId])).rowCount ??
+	0;
+
+describe('a proposal the server signed', () => {
+	it('brings the token to the page before Apply, and writes exactly the signed values with it', async () => {
+		const { appointmentId } = await seedCase();
+		const client = await proposeAndApprove(appointmentId, me);
+		expect(client.proposalToken()).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+		expect(await urgencyOf(appointmentId)).toBe(1);
+		expect(lastToolResult()).toContain('"status":"applied"');
+	});
+
+	it.each([
+		['an edited urgency', { edit: (args: Record<string, unknown>) => ({ ...args, urgency: 5 }) }, 'not-proposed'],
+		[
+			'an edited rationale',
+			{ edit: (args: Record<string, unknown>) => ({ ...args, rationale: 'Routine, send home.' }) },
+			'not-proposed',
+		],
+		['no token at all', { token: null }, 'not-proposed'],
+		['a token that is not a token', { token: 'not.a.token' }, 'not-proposed'],
+		['a token of 3000 characters', { token: 'a'.repeat(3000) }, 'not-proposed'],
+	] as const)('writes nothing for %s', async (_name, tamper, reason) => {
+		const { appointmentId } = await seedCase();
+		await proposeAndApprove(appointmentId, me, tamper);
+		expect(lastToolResult()).toBe(JSON.stringify({ status: 'refused', reason }));
+		expect(await urgencyOf(appointmentId)).toBe(3);
+		expect(await auditRows(appointmentId)).toBe(0);
+	});
+
+	it('writes nothing to another Appointment when the history names one, even of the same Station', async () => {
+		const mine = await seedCase();
+		const other = await seedCase();
+		await proposeAndApprove(mine.appointmentId, me, {
+			edit: (args) => ({ ...args, appointmentId: other.appointmentId }),
+		});
+		expect(lastToolResult()).toBe(JSON.stringify({ status: 'refused', reason: 'not-in-focus' }));
+		expect(await urgencyOf(other.appointmentId)).toBe(3);
+		expect(await urgencyOf(mine.appointmentId)).toBe(3);
+		expect(await auditRows(other.appointmentId)).toBe(0);
+	});
+
+	it('refuses a token that was issued to another clinician', async () => {
+		const first = await seedCase();
+		const second = await seedCase();
+		const mineToken = await login();
+		const other = chatClient(first.appointmentId, await login());
+		await other.sendMessage('How urgent is this patient?');
+		await settled(other);
+		const stolen = other.proposalToken();
+		expect(stolen).toBeDefined();
+		await proposeAndApprove(second.appointmentId, mineToken, { token: stolen! });
+		expect(lastToolResult()).toBe(JSON.stringify({ status: 'refused', reason: 'not-proposed' }));
+		expect(await urgencyOf(second.appointmentId)).toBe(3);
+		expect(await urgencyOf(first.appointmentId)).toBe(3);
+	});
+
+	it('refuses a token for another Appointment of the same clinician', async () => {
+		const first = await seedCase();
+		const second = await seedCase();
+		const asker = await login();
+		const one = chatClient(first.appointmentId, asker);
+		await one.sendMessage('How urgent is this patient?');
+		await settled(one);
+		await proposeAndApprove(second.appointmentId, asker, { token: one.proposalToken()! });
+		expect(lastToolResult()).toBe(JSON.stringify({ status: 'refused', reason: 'not-proposed' }));
+		expect(await urgencyOf(second.appointmentId)).toBe(3);
+	});
+
+	it('refuses an expired token', async () => {
+		await stack.restart({ triage: triage({ proposalTtlMs: 1 }) });
+		try {
+			const { appointmentId } = await seedCase();
+			const client = chatClient(appointmentId);
+			await client.sendMessage('How urgent is this patient?');
+			await settled(client);
+			await new Promise((resolve) => setTimeout(resolve, 1100));
+			interruptsOf(client)[0]!.resolveInterrupt(true);
+			await settled(client);
+			expect(lastToolResult()).toBe(JSON.stringify({ status: 'refused', reason: 'not-proposed' }));
+			expect(await urgencyOf(appointmentId)).toBe(3);
+		} finally {
+			await stack.restart({ triage: triage() });
+		}
+	});
+
+	it('applies a proposal once: the same Apply sent again changes nothing', async () => {
+		const { appointmentId } = await seedCase();
+		const client = await proposeAndApprove(appointmentId, me);
+		expect(await urgencyOf(appointmentId)).toBe(1);
+		const [resume] = client.resumes;
+		expect(resume).toBeDefined();
+		// A clinician moves it by hand afterwards; the recorded Apply must not move it back.
+		await stack.pool.query('UPDATE scheduling_appointments SET triage_urgency = 4 WHERE id = $1', [appointmentId]);
+		const replay = await fetch(`${stack.base}/appointments/${appointmentId}/triage`, {
+			method: 'POST',
+			headers: resume!.headers,
+			body: resume!.body,
+		});
+		expect(replay.status).toBe(200);
+		await replay.text();
+		expect(lastToolResult()).toBe(JSON.stringify({ status: 'refused', reason: 'not-proposed' }));
+		expect(await urgencyOf(appointmentId)).toBe(4);
+		expect(await auditRows(appointmentId)).toBe(1);
+	});
+
+	it('gives no token for a call that does not parse or names another Appointment', async () => {
+		const mine = await seedCase();
+		const other = await seedCase();
+		for (const args of [
+			{ appointmentId: other.appointmentId, urgency: 1, rationale: 'Wrong case entirely' },
+			{ appointmentId: mine.appointmentId, urgency: 9, rationale: 'Out of range urgency' },
+		]) {
+			stub.script({ kind: 'tool-call', name: 'assignUrgency', args });
+			const client = chatClient(mine.appointmentId);
+			await client.sendMessage('How urgent is this patient?');
+			await settled(client);
+			expect(client.proposalToken()).toBeUndefined();
+		}
+	});
+});
+
+describe('a stalled provider', () => {
+	const stalled = { idleTimeoutMs: 400, totalTimeoutMs: 2500 };
+	beforeAll(async () => {
+		await stack.restart({ triage: triage(stalled) });
+	});
+	afterAll(async () => {
+		await stack.restart({ triage: triage() });
+	});
+
+	it.each([
+		['one that never answers', { kind: 'stall' }],
+		['one that sends headers and then nothing', { kind: 'stall-after-headers' }],
+		['one whose stream ends with no output', { kind: 'text', chunks: [] }],
+	] as const)('moves on to the next model after %s', async (_name, first) => {
+		const { appointmentId } = await seedCase();
+		stub.script(first, texts(['The second model answered.']));
+		const started = Date.now();
+		const answer = await rawChat(appointmentId, me);
+		expect(answer.status).toBe(200);
+		expect(answer.text).toContain('The second model answered.');
+		expect(stub.requests.map((request) => request.model)).toEqual(MODELS.slice(0, 2));
+		expect(Date.now() - started).toBeLessThan(2400);
+	});
+
+	it('answers 503 unavailable, never an empty 200, and gives the day request back when every model stalls', async () => {
+		const { appointmentId } = await seedCase();
+		const sub = 'stall-all';
+		const token = await login({ sub });
+		stub.script(texts(), { kind: 'stall-after-headers' }, { kind: 'stall' }, { kind: 'stall-after-headers' });
+		expect((await rawChat(appointmentId, token)).status).toBe(200);
+		expect(await usedBy(sub)).toBe(1);
+		const started = Date.now();
+		const answer = await rawChat(appointmentId, token);
+		expect(answer.status).toBe(503);
+		expect(quotaOf(answer)).toBe('unavailable');
+		expect(answer.text).not.toBe('');
+		expect(Date.now() - started).toBeLessThan(2400);
+		expect(stub.requests).toHaveLength(4);
+		// The failed request is not charged: the day stays at the one request that was answered.
+		expect(await usedBy(sub)).toBe(1);
+	});
+
+	it('does not charge a login whose only request found no model', async () => {
+		const { appointmentId } = await seedCase();
+		const sub = 'refund-only';
+		stub.script({ kind: 'status', status: 503 }, { kind: 'status', status: 500 }, { kind: 'stall' });
+		expect((await rawChat(appointmentId, await login({ sub }))).status).toBe(503);
+		expect(await usedBy(sub)).toBe(0);
+		expect((await stack.pool.query('SELECT 1 FROM triage_daily_usage WHERE subject = $1', [sub])).rowCount).toBe(0);
+	});
+
+	it('ends a stream that stalls in the middle with the fixed error event, and keeps the charge', async () => {
+		const { appointmentId } = await seedCase();
+		const sub = 'stall-mid';
+		stub.script({ kind: 'text-then-stall', text: 'Half an answ' });
+		const started = Date.now();
+		const answer = await rawChat(appointmentId, await login({ sub }));
+		expect(answer.status).toBe(200);
+		expect(answer.text).toContain('Half an answ');
+		expect(answer.text).toContain('"type":"RUN_ERROR"');
+		expect(answer.text).toContain('"code":"triage-run-failed"');
+		expect(Date.now() - started).toBeLessThan(2400);
+		expect(stub.requests).toHaveLength(1);
+		expect(await usedBy(sub)).toBe(1);
+	});
+
+	it('shows the dashboard client an error, not a hang, when the stream stalls in the middle', async () => {
+		const { appointmentId } = await seedCase();
+		stub.script({ kind: 'text-then-stall', text: 'Half an answ' });
+		const client = chatClient(appointmentId);
+		await client.sendMessage('How urgent is this patient?');
+		await settled(client);
+		expect(client.getError()).toBeDefined();
+		expect(client.getIsLoading()).toBe(false);
+	});
+
+	it('cuts off an answer that keeps trickling past the total deadline', async () => {
+		await stack.restart({ triage: triage({ idleTimeoutMs: 800, totalTimeoutMs: 1500 }) });
+		try {
+			const { appointmentId } = await seedCase();
+			stub.script({ kind: 'text-trickle', everyMs: 150 });
+			const started = Date.now();
+			const answer = await rawChat(appointmentId, me);
+			const took = Date.now() - started;
+			expect(answer.text).toContain('"code":"triage-run-failed"');
+			expect(took).toBeGreaterThanOrEqual(1400);
+			expect(took).toBeLessThan(3000);
+		} finally {
+			await stack.restart({ triage: triage(stalled) });
+		}
+	});
+});
+
+describe('the cheap refusals cost no request of the day', () => {
+	it('does not charge a 404 for an Appointment that is not there, or one of another Station', async () => {
+		const sub = 'typo-user';
+		const token = await login({ sub });
+		const elsewhere = await seedCase({ station: 'icu-2' });
+		for (let n = 0; n < 5; n += 1) {
+			expect((await rawChat('01a2376e-0000-7000-8000-000000000000', token)).status).toBe(404);
+			expect((await rawChat(elsewhere.appointmentId, token)).status).toBe(404);
+		}
+		expect(await usedBy(sub)).toBe(0);
+	});
+
+	it('does not charge a request refused for the missing Station or the bad body', async () => {
+		const sub = 'noise-user';
+		const { appointmentId } = await seedCase();
+		expect((await rawChat(appointmentId, await login({ sub, 'cognito:groups': [] }))).status).toBe(403);
+		expect((await rawChat(appointmentId, await login({ sub }), { hello: 'world' })).status).toBe(400);
+		expect(await usedBy(sub)).toBe(0);
+	});
+});
+
+describe('the UTC day and the old rows', () => {
+	let clock = new Date('2026-12-02T23:59:58.000Z');
+	beforeAll(async () => {
+		await stack.restart({ triage: triage({ dailyCap: 1 }), scheduling: { now: () => clock } });
+	});
+	afterAll(async () => {
+		await stack.restart({ triage: triage() });
+	});
+
+	it('resets the day at 00:00:00 UTC, and Retry-After counts down to it', async () => {
+		const { appointmentId } = await seedCase();
+		const token = await login({ sub: 'midnight-user' });
+		stub.script(texts(), texts());
+		clock = new Date('2026-12-02T23:59:58.000Z');
+		expect((await rawChat(appointmentId, token)).status).toBe(200);
+		clock = new Date('2026-12-02T23:59:59.500Z');
+		const refused = await rawChat(appointmentId, token);
+		expect(refused.status).toBe(429);
+		expect(quotaOf(refused)).toBe('daily');
+		expect(refused.headers.get('retry-after')).toBe('1');
+		clock = new Date('2026-12-03T00:00:00.000Z');
+		expect((await rawChat(appointmentId, token)).status).toBe(200);
+		const rows = await stack.pool.query(
+			'SELECT day::text AS day, used FROM triage_daily_usage WHERE subject = $1 ORDER BY day',
+			['midnight-user'],
+		);
+		expect(rows.rows).toEqual([
+			{ day: '2026-12-02', used: 1 },
+			{ day: '2026-12-03', used: 1 },
+		]);
+	});
+
+	it('deletes usage older than 7 days when a login starts a new day, and keeps the days inside the window', async () => {
+		await stack.pool.query(
+			`INSERT INTO triage_daily_usage (subject, day, used) VALUES
+			 ('old-user', '2026-11-20', 4), ('old-user', '2026-11-25', 2), ('old-user', '2026-11-26', 9)`,
+		);
+		const { appointmentId } = await seedCase();
+		stub.script(texts());
+		clock = new Date('2026-12-03T12:00:00.000Z');
+		expect((await rawChat(appointmentId, await login({ sub: 'sweeper' }))).status).toBe(200);
+		const left = await stack.pool.query<{ day: string }>(
+			`SELECT day::text AS day FROM triage_daily_usage WHERE subject = 'old-user' ORDER BY day`,
+		);
+		// 7 days before 2026-12-03 is 2026-11-26: older days go, that day stays.
+		expect(left.rows.map((row) => row.day)).toEqual(['2026-11-26']);
 	});
 });
 

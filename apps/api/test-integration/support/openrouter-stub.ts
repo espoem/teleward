@@ -22,7 +22,15 @@ export type StubReply =
 	/** A tool call with these raw JSON arguments, as the model would stream them. */
 	| { kind: 'tool-call'; name: string; args: unknown }
 	/** Some text, then a provider failure in the middle of the stream (OpenRouter sends status 200 first). */
-	| { kind: 'text-then-failure'; text: string; providerMessage: string };
+	| { kind: 'text-then-failure'; text: string; providerMessage: string }
+	/** Accepts the request and never answers: no status, no headers, no body. */
+	| { kind: 'stall' }
+	/** Answers 200 with the SSE headers and then stays silent: a free model that hangs before its first token. */
+	| { kind: 'stall-after-headers' }
+	/** Some text, then silence with the stream left open: a model that hangs in the middle of an answer. */
+	| { kind: 'text-then-stall'; text: string }
+	/** A chunk of text every `everyMs`, for as long as the client listens: an answer that never ends. */
+	| { kind: 'text-trickle'; everyMs: number };
 
 export interface RecordedRequest {
 	model: string;
@@ -38,6 +46,8 @@ export interface OpenRouterStub {
 	requests: RecordedRequest[];
 	/** Replies for the next requests, in order. Without a script the stub answers by the last message of the request. */
 	script(...replies: StubReply[]): void;
+	/** Forgets the recorded requests and the replies no request used. */
+	reset(): void;
 	close(): Promise<void>;
 }
 
@@ -117,7 +127,24 @@ export async function startOpenRouterStub(port = 0): Promise<OpenRouterStub> {
 					.end(JSON.stringify({ error: { message: 'Provider returned error', code: reply.status } }));
 				return;
 			}
+			if (reply.kind === 'stall') return; // the socket stays open until the client or the stub closes it
 			res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+			if (reply.kind === 'stall-after-headers') {
+				res.flushHeaders();
+				return;
+			}
+			if (reply.kind === 'text-trickle') {
+				const timer = setInterval(
+					() => res.write(chunk(body.model, { role: 'assistant', content: 'more ' })),
+					reply.everyMs,
+				);
+				res.on('close', () => clearInterval(timer));
+				return;
+			}
+			if (reply.kind === 'text-then-stall') {
+				res.write(chunk(body.model, { role: 'assistant', content: reply.text }));
+				return;
+			}
 			res.end(streamOf(reply, body.model, recorded));
 		})().catch(() => {
 			if (!res.headersSent) res.writeHead(500);
@@ -129,6 +156,10 @@ export async function startOpenRouterStub(port = 0): Promise<OpenRouterStub> {
 		baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`,
 		requests,
 		script: (...replies) => void scripted.push(...replies),
+		reset() {
+			requests.length = 0;
+			scripted.length = 0;
+		},
 		close: () =>
 			new Promise<void>((resolve) => {
 				server.close(() => resolve());
