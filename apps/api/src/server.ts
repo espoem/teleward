@@ -38,7 +38,7 @@ export interface ApiServerOptions {
 	scheduling?: SchedulingOptions;
 	/** OTLP/HTTP collector the browser's telemetry is forwarded to (`/rum`). Unset: it is accepted and dropped. */
 	rumCollectorEndpoint?: string;
-	/** Requests per client per minute on `/rum`. Defaults to 120. */
+	/** Requests per client per minute on `/rum`. Defaults to 600. */
 	rumRatePerMinute?: number;
 }
 

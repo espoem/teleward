@@ -14,7 +14,7 @@ const HttpEnv = z.object({
 	/** Collector the browser's telemetry is forwarded to; the api's own exporter reads the same variable. */
 	OTEL_EXPORTER_OTLP_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
 	/** Requests per client per minute on the public RUM endpoint. */
-	API_RUM_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 120),
+	API_RUM_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 600),
 	/** `development` opens GraphQL to arbitrary operations and introspection. Anything else runs persisted operations only. */
 	NODE_ENV: z.optional(z.string()),
 });

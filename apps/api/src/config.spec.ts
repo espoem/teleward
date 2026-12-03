@@ -7,7 +7,7 @@ describe('loadHttpConfig', () => {
 			rateLimitPerMinute: 300,
 			directoryRateLimitPerMinute: 600,
 			trustProxyHops: 0,
-			rumRatePerMinute: 120,
+			rumRatePerMinute: 600,
 			development: false,
 		});
 	});
@@ -25,7 +25,7 @@ describe('loadHttpConfig', () => {
 			rateLimitPerMinute: 60,
 			directoryRateLimitPerMinute: 90,
 			trustProxyHops: 1,
-			rumRatePerMinute: 120,
+			rumRatePerMinute: 600,
 			development: false,
 		});
 	});
