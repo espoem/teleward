@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-gateway
+spec:
+  replicas: {{ .Values.services.mediaGateway.replicas }}
+  selector:
+    matchLabels:
+      {{- include "teleward.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: media-gateway
+  template:
+    metadata:
+      labels:
+        {{- include "teleward.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: media-gateway
+    spec:
+      serviceAccountName: {{ include "teleward.serviceAccountName" . }}
+      securityContext:
+        {{- include "teleward.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: media-gateway
+          image: {{ .Values.images.mediaGateway }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "teleward.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.mediaGateway.port }}
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: {{ .Values.services.mediaGateway.port | quote }}
+            - name: MEDIA_TRUST_PROXY
+              value: {{ .Values.config.mediaTrustProxyHops | quote }}
+            - name: MEDIA_PING_INTERVAL_MS
+              value: {{ .Values.config.mediaPingIntervalMs | quote }}
+            - name: COGNITO_ISSUER
+              value: {{ .Values.config.cognitoIssuer | quote }}
+            - name: COGNITO_CLIENT_ID
+              value: {{ .Values.config.cognitoClientId | quote }}
+            {{- include "teleward.ingestTokenEnv" . | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources.mediaGateway | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -379,7 +379,18 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
 
-## 12. Patient webcam consultation
+## 20. Kubernetes on kind
+
+The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
+# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
+```
+
+It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
+
+## 21. Patient webcam consultation
 
 A patient shares their webcam during an in-progress consultation and the doctor's Station grid plays it as a "Patient webcam" tile ([ADR 0015](../adr/0015-patient-webcam-stream.md)). The gateway re-encodes every upload with ffmpeg in the pinned container, so a container engine is needed (`CONTAINER_ENGINE=podman` on macOS). Unlike section 10 the gateway asks the api who may upload and watch, so the api and PostgreSQL run too.
 

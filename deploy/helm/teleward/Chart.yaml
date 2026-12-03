@@ -1,0 +1,10 @@
+apiVersion: v2
+name: teleward
+description: Teleward services, local dependencies and Gateway API routes for kind and EKS.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - teleward
+  - gateway-api
+  - envoy-gateway

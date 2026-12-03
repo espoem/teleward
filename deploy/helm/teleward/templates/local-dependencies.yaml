@@ -1,0 +1,243 @@
+{{- if .Values.local.enabled }}
+# Dev-only Secrets. They exist only when the local profile is selected; their values are committed fakes.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.secretRefs.databaseUrl.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.secretRefs.databaseUrl.key }}: {{ required "local.devSecrets.databaseUrl is required" .Values.local.devSecrets.databaseUrl | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: teleward-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: {{ required "local.devSecrets.postgresPassword is required" .Values.local.devSecrets.postgresPassword | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.secretRefs.mediaIngestToken.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.secretRefs.mediaIngestToken.key }}: {{ required "local.devSecrets.mediaIngestToken is required" .Values.local.devSecrets.mediaIngestToken | quote }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        {{- include "teleward.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: postgres
+    spec:
+      # Hook resources run before the chart's ServiceAccount is created.
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.local.postgres.database | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.local.postgres.user | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: teleward-postgres
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          livenessProbe:
+            exec:
+              command: [pg_isready, -U, {{ .Values.local.postgres.user | quote }}, -d, {{ .Values.local.postgres.database | quote }}]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, {{ .Values.local.postgres.user | quote }}, -d, {{ .Values.local.postgres.database | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 10
+          resources:
+            {{- toYaml .Values.resources.postgres | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+      protocol: TCP
+---
+# floci emulates Cognito (and the other AWS services) in the local profile. It drives Lambda through the
+# container runtime socket: the kind node mounts the host socket as described in docs/runbooks/kubernetes.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: floci
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+    app.kubernetes.io/component: floci
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "teleward.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: floci
+  template:
+    metadata:
+      labels:
+        {{- include "teleward.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: floci
+    spec:
+      # Hook resources run before the chart's ServiceAccount is created.
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      # Kubernetes otherwise injects FLOCI_PORT=tcp://..., which Quarkus reads as a numeric port.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: floci
+          image: {{ .Values.images.floci }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # floci chroots into its emulated Lambda runtime and switches supplemental groups.
+          # Only the throwaway local emulator needs this; no application pod is privileged.
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+            readOnlyRootFilesystem: false
+          ports:
+            - name: aws
+              containerPort: 4566
+              protocol: TCP
+          env:
+            - name: AWS_DEFAULT_REGION
+              value: {{ .Values.local.floci.region | quote }}
+            - name: DOCKER_HOST
+              value: unix:///var/run/docker.sock
+          # floci starts its HTTP server after probing the container engine. On rootless Podman the
+          # in-VM socket is not usable from the kind node, so a probe would make this local-only
+          # emulator block `helm --wait` forever. The smoke test does not depend on it.
+          resources:
+            {{- toYaml .Values.resources.floci | nindent 12 }}
+          volumeMounts:
+            - name: docker-socket
+              mountPath: /var/run/docker.sock
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: docker-socket
+          hostPath:
+            path: {{ .Values.local.floci.socketPath }}
+            type: Socket
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: floci
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+  annotations:
+    {{- include "teleward.localHookAnnotations" . | nindent 4 }}
+    app.kubernetes.io/component: floci
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: floci
+  ports:
+    - name: aws
+      port: 4566
+      targetPort: aws
+      protocol: TCP
+{{- end }}
