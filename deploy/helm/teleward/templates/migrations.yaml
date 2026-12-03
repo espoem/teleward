@@ -1,0 +1,68 @@
+# One migration Job per install/upgrade, not an initContainer in every api pod: replicas would otherwise
+# race through the same journal. Drizzle's migrate() takes the advisory lock, and this hook makes the
+# migration a single gate that `helm install --wait --wait-for-jobs` waits for (see ADR 0012).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "teleward.fullname" . }}-migrations
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "teleward.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrations
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "teleward.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrations
+    spec:
+      restartPolicy: OnFailure
+      # A pre-install hook runs before the chart's ServiceAccount exists. Use the namespace default
+      # and do not mount its token: migrations need only the DATABASE_URL Secret.
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "teleward.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        # Helm applies hook resources in weight order but does not wait for them to become ready.
+        # Poll the database with the same driver the api uses before opening the migration journal.
+        - name: wait-for-db
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "teleward.containerSecurityContext" . | nindent 12 }}
+          command:
+            - node
+            - -e
+            - "const {Client}=require('pg');(async()=>{for(let i=0;i<60;i++){const c=new Client({connectionString:process.env.DATABASE_URL});try{await c.connect();await c.query('SELECT 1');await c.end();return}catch{await c.end().catch(()=>{});await new Promise(r=>setTimeout(r,1000))}}process.exit(1)})()"
+          env:
+            {{- include "teleward.databaseUrlEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.api | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: migrations
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "teleward.containerSecurityContext" . | nindent 12 }}
+          command: ["node", "--import", "./dist/telemetry.js", "dist/migrate.js"]
+          env:
+            - name: NODE_ENV
+              value: production
+            {{- include "teleward.databaseUrlEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.api | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

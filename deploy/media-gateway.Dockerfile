@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+# The media-gateway image follows deploy/api.Dockerfile: a pinned multi-arch Node base, a builder on the
+# build platform, a non-root runner with no npm, and only the production deploy output.
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+# The GitHub Packages token enters as a BuildKit secret, never as ARG or ENV (see deploy/api.Dockerfile).
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm fetch --ignore-scripts'
+COPY . .
+RUN --mount=type=secret,id=npm_token \
+    sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
+      export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
+      pnpm install --frozen-lockfile && \
+      pnpm exec nx build media-gateway && \
+      pnpm deploy --filter @teleward/media-gateway --prod /app/deployed'
+
+FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+# The runtime needs neither npm nor npx, so drop them (smaller image, fewer scanner findings).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
+    groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
+COPY --from=builder --chown=1001:1001 /app/deployed/node_modules ./node_modules
+COPY --from=builder --chown=1001:1001 /app/deployed/dist ./dist
+COPY --from=builder --chown=1001:1001 /app/deployed/package.json ./
+USER 1001:1001
+EXPOSE 8090
+# The service already exposes GET /health; the chart uses the same path for its probes.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+CMD ["node", "dist/main.js"]

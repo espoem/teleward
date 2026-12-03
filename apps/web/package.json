@@ -24,6 +24,7 @@
 		"@opentelemetry/resources": "3.1.1",
 		"@opentelemetry/sdk-metrics": "3.1.1",
 		"@opentelemetry/sdk-trace": "3.1.1",
+		"@react-router/serve": "8.5.3",
 		"@reduxjs/toolkit": "2.15.0",
 		"@teleward/media-protocol": "workspace:*",
 		"@teleward/monitoring-protocol": "workspace:*",
@@ -45,7 +46,6 @@
 	},
 	"devDependencies": {
 		"@react-router/dev": "8.5.3",
-		"@react-router/serve": "8.5.2",
 		"@testing-library/dom": "10.4.2",
 		"@testing-library/react": "16.3.3",
 		"@types/culori": "4.0.1",
