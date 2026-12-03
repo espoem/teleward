@@ -1,10 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { Client } from 'pg';
-import { localDatabaseConfig } from '../../../scripts/local-database.ts';
 import { DEMO_PATIENT_ID } from '../../../scripts/seed-demo-patient.ts';
 import { apiUrl, loadEnv } from '../support/env.ts';
 import { linkDemoPatient } from '../support/seed.ts';
+import { closeOpenAppointments, freshSlot, STATION, withDatabase } from '../support/scheduling.ts';
 import { signInThroughHostedLogin } from '../support/sign-in.ts';
 
 // Booking and the WaitingRoom through the real stack: hosted login, the api on PostgreSQL, the web app in a browser.
@@ -14,53 +13,13 @@ const { accounts } = loadEnv();
 const patientAccount = accounts.find((account) => account.role === 'patient')!;
 const doctor = accounts.find((account) => account.role === 'doctor')!;
 const DATABASE_URL = process.env.DATABASE_URL;
-const STATION = 'icu-1';
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const used = new Set<string>();
-
-const SLOT_MS = 30 * 60_000;
-
-/**
- * A Slot no other test of this run uses, 3 to 80 days ahead, as the form offers it: the UTC half hour the api takes,
- * and the local calendar day the browser lists it under (whatever time zone the browser runs in).
- */
-function freshSlot(): { day: string; instant: string } {
-	for (;;) {
-		const days = 3 + Math.floor(Math.random() * 77);
-		const date = new Date(
-			Math.ceil((Date.now() + days * 86_400_000 + Math.floor(Math.random() * 48) * SLOT_MS) / SLOT_MS) * SLOT_MS,
-		);
-		const instant = date.toISOString();
-		if (!used.has(instant)) {
-			used.add(instant);
-			return { day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`, instant };
-		}
-	}
-}
-
-async function withDatabase<T>(run: (client: Client) => Promise<T>): Promise<T> {
-	if (!DATABASE_URL) throw new Error('DATABASE_URL must point at the database the api uses');
-	const client = new Client(localDatabaseConfig(DATABASE_URL));
-	await client.connect();
-	try {
-		return await run(client);
-	} finally {
-		await client.end();
-	}
-}
 
 test.beforeAll(async () => {
 	if (!DATABASE_URL) throw new Error('DATABASE_URL must point at the database the api uses');
 	// Links the seeded patient account (by its `sub`) to the demo Patient; the api migrated the database when it started.
 	await linkDemoPatient();
 	// The database outlives a run: close what earlier runs left open, so the queue starts empty and Slots are free.
-	await withDatabase((client) =>
-		client.query(
-			"UPDATE scheduling_appointments SET status = 'cancelled', version = version + 1 WHERE station_id = $1 AND status IN ('proposed', 'booked', 'arrived')",
-			[STATION],
-		),
-	);
+	await closeOpenAppointments();
 });
 
 // Closes what an earlier test or run left open for the demo Patient, so the page lists only what this test books.

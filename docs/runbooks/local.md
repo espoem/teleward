@@ -378,3 +378,61 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 ```
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
+
+## 12. Patient webcam consultation
+
+A patient shares their webcam during an in-progress consultation and the doctor's Station grid plays it as a "Patient webcam" tile ([ADR 0015](../adr/0015-patient-webcam-stream.md)). The gateway re-encodes every upload with ffmpeg in the pinned container, so a container engine is needed (`CONTAINER_ENGINE=podman` on macOS). Unlike section 10 the gateway asks the api who may upload and watch, so the api and PostgreSQL run too.
+
+### Run the webcam by hand
+
+```sh
+export CONTAINER_ENGINE=podman
+podman compose up -d --wait postgres floci
+pnpm identity:bootstrap
+pnpm nx run-many -t build -p api media-gateway
+```
+
+Start the api, the gateway and the web app, each in its own terminal (the api migrates the database on start):
+
+```sh
+AUTO_MIGRATE=true node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+MEDIA_API_URL=http://localhost:3000 MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)" node --env-file=.env.local --import ./apps/media-gateway/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js
+pnpm --filter @teleward/web dev
+```
+
+Open <http://localhost:5173> in two browsers. Run `pnpm scheduling:seed` once so the patient account is linked to the demo Patient. As `patient@teleward.local`, book a slot, open the appointment and press "I have arrived". As `doctor@teleward.local`, open Schedule and press "Call next patient". The doctor's Stations page then shows a "Waiting for patient camera" tile. On the patient's appointment page press "Open the consultation", then "Share my camera" and allow the camera. The tile turns Live. Stop sharing, unplug the camera or close the consultation and the tile and the patient page say so.
+
+Settings of the gateway, all optional except `MEDIA_API_URL` for consultations:
+
+- `MEDIA_API_URL`: the api the gateway asks (`https:` anywhere, `http:` only to loopback). Without it no consultation is served.
+- `MEDIA_CONSULTATION_CHECK_MS`: how often the api is asked again, default `10000`; a finished consultation closes within it.
+- `MEDIA_MAX_UPLOADS` (default `8`), `MEDIA_MAX_UPLOAD_CHUNK_BYTES` (default `262144`), `MEDIA_MAX_UPLOAD_KBPS` (default `3000`), `MEDIA_UPLOAD_FIRST_FRAGMENT_MS` (default `20000`), `MEDIA_UPLOAD_STALL_MS` (default `10000`): the bounds of an upload.
+- `FFMPEG_MODE` (`container`, or `binary` for the deployed image) and `CONTAINER_ENGINE` (`podman` or `docker`).
+
+### Webcam tests
+
+```sh
+pnpm nx run api:integration                 # the consultation access routes and the IDOR table
+pnpm nx run media-gateway:integration       # real ffmpeg container; a fixture of each container
+pnpm -C apps/web-e2e exec playwright install chromium firefox webkit   # once
+pnpm nx run web-e2e:e2e-webcam              # fake camera: sharing, the tile plays, denied, no camera, camera lost
+```
+
+`web-e2e:e2e-webcam` starts the api, the gateway and the web dev server itself and needs the stack above and `pnpm identity:bootstrap`. `E2E_GATEWAY_PORT` moves the gateway, `E2E_API_URL` the api and `WEB_PORT` the web app. Chromium uses `--use-fake-device-for-media-stream` and `--use-fake-ui-for-media-stream`; Firefox uses `media.navigator.streams.fake` and `media.navigator.permission.disabled`. WebKit has no fake camera, so there the doctor watches in WebKit and the patient shares from Chromium.
+
+### The webcam fixtures
+
+`apps/media-gateway/test/fixtures/webcam-avc1.mp4`, `webcam-vp8.webm` and `webcam-plain.mp4` are about 50 KB each. They were made with the container ffmpeg:
+
+```sh
+export CONTAINER_ENGINE=podman
+mkdir -p /tmp/webcam-fixtures
+podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 \
+ -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -an -c:v libx264 -profile:v high -b:v 120k -pix_fmt yuv420p \
+ -frag_duration 500000 -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof pipe:1 > /tmp/webcam-fixtures/webcam-avc1.mp4
+podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 \
+ -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -an -c:v libvpx -b:v 120k -f webm pipe:1 > /tmp/webcam-fixtures/webcam-vp8.webm
+ls -l /tmp/webcam-fixtures
+```
+
+The output is close to the committed files in size but not byte-identical; the gateway integration test plays the committed files. `webcam-plain.mp4` is the same picture as a non-fragmented MP4 with `moov` first.

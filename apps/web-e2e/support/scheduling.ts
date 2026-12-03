@@ -1,0 +1,95 @@
+import type { APIRequestContext } from '@playwright/test';
+import { Client } from 'pg';
+import * as z from 'zod/mini';
+import { localDatabaseConfig } from '../../../scripts/local-database.ts';
+import { apiUrl } from './env.ts';
+
+export const STATION = 'icu-1';
+
+// The api's own paths, written out: an e2e test names the wire contract, it does not import the code under test.
+const Id = z.object({ id: z.uuid() });
+const Called = z.object({ encounterId: z.uuid() });
+const pad = (n: number) => String(n).padStart(2, '0');
+const used = new Set<string>();
+const SLOT_MS = 30 * 60_000;
+
+/**
+ * A Slot no other test of this run uses, 3 to 80 days ahead, as the form offers it: the UTC half hour the api takes,
+ * and the local calendar day the browser lists it under (whatever time zone the browser runs in).
+ */
+export function freshSlot(): { day: string; instant: string } {
+	for (;;) {
+		const days = 3 + Math.floor(Math.random() * 77);
+		const date = new Date(
+			Math.ceil((Date.now() + days * 86_400_000 + Math.floor(Math.random() * 48) * SLOT_MS) / SLOT_MS) * SLOT_MS,
+		);
+		const instant = date.toISOString();
+		if (!used.has(instant)) {
+			used.add(instant);
+			return { day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`, instant };
+		}
+	}
+}
+
+export async function withDatabase<T>(run: (client: Client) => Promise<T>): Promise<T> {
+	const url = process.env['DATABASE_URL'];
+	if (!url) throw new Error('DATABASE_URL must point at the database the api uses');
+	const client = new Client(localDatabaseConfig(url));
+	await client.connect();
+	try {
+		return await run(client);
+	} finally {
+		await client.end();
+	}
+}
+
+/** Closes what earlier runs left open at the Station, so the queue starts empty and Slots are free. */
+export const closeOpenAppointments = (): Promise<unknown> =>
+	withDatabase((client) =>
+		client.query(
+			"UPDATE scheduling_appointments SET status = 'cancelled', version = version + 1 WHERE station_id = $1 AND status IN ('proposed', 'booked', 'arrived')",
+			[STATION],
+		),
+	);
+
+/** Ends every in-progress consultation of the Station, so the grid shows only the patient tile a test opens. */
+export const finishConsultations = (): Promise<unknown> =>
+	withDatabase((client) =>
+		client.query(
+			"UPDATE clinical_encounters SET status = 'finished' WHERE status = 'in-progress' AND appointment_id IN (SELECT id FROM scheduling_appointments WHERE station_id = $1)",
+			[STATION],
+		),
+	);
+
+/** Ends one consultation, as the doctor closing the Encounter does. */
+export const finishConsultation = (encounterId: string): Promise<unknown> =>
+	withDatabase((client) =>
+		client.query("UPDATE clinical_encounters SET status = 'finished' WHERE id = $1", [encounterId]),
+	);
+
+const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+/**
+ * Opens an in-progress Encounter through the api, as the two real roles do: the patient books and arrives, a clinician
+ * of the Station calls the next patient. Returns the Encounter id, which names the consultation.
+ */
+export async function openConsultation(
+	request: APIRequestContext,
+	tokens: { patient: string; clinician: string },
+): Promise<string> {
+	const booked = await request.post(`${apiUrl}/appointments`, {
+		headers: auth(tokens.patient),
+		data: { stationId: STATION, start: freshSlot().instant, reason: 'Webcam consultation check' },
+	});
+	if (booked.status() !== 201) throw new Error(`booking answered ${booked.status()}`);
+	const appointmentId = z.parse(Id, await booked.json()).id;
+	const joined = await request.post(`${apiUrl}/appointments/${appointmentId}/waiting-room`, {
+		headers: auth(tokens.patient),
+	});
+	if (!joined.ok()) throw new Error(`joining answered ${joined.status()}`);
+	const called = await request.post(`${apiUrl}/stations/${STATION}/waiting-room/call-next`, {
+		headers: auth(tokens.clinician),
+	});
+	if (called.status() !== 200) throw new Error(`calling the next patient answered ${called.status()}`);
+	return z.parse(Called, await called.json()).encounterId;
+}

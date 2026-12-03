@@ -126,3 +126,8 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
 - **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
 - **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.
+
+## Patient webcam (ticket 21)
+
+- **Patient webcam Stream**: the live video of a patient's camera during one in-progress Encounter. The browser records it, the gateway re-encodes it to the grid's 360p H.264 and fans it out, and the clinician's Station grid shows it as a tile marked "Patient webcam". It exists only while the consultation lasts, has no 720p Rendition and is never stored.
+- **Upload**: the patient's WebSocket to the media-gateway (`/upload/<encounter id>`) that carries the recorder's chunks. The token must belong to the Patient who owns that in-progress Encounter; a newer Upload replaces an older one, and the gateway closes it when the Encounter ends.
