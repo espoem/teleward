@@ -35,6 +35,12 @@ const leftoverContainers = (): string[] =>
 	})
 		.split('\n')
 		.filter(Boolean);
+/**
+ * The engine may still list a container for a moment after `rm --force` returned (it removes an `--rm` container
+ * asynchronously, and CI showed one listed right after the gateway closed). Gone means gone within a few seconds.
+ */
+const containersGone = (): Promise<void> =>
+	waitUntil(() => leftoverContainers().length === 0, 'the containers to be gone', 15_000);
 const processExists = (pid: number): boolean => spawnSync('ps', ['-p', String(pid)], { stdio: 'ignore' }).status === 0;
 
 async function waitUntil(predicate: () => boolean, what: string, timeoutMs = 30_000) {
@@ -141,7 +147,7 @@ describe('hostile uploads', () => {
 			await upload.waitFor(() => upload.closed !== undefined, 'the close', 30_000);
 			expect(codes).toContain(upload.closed!.code);
 			await Promise.all(started.map((transcoder) => transcoder.exited));
-			expect(leftoverContainers()).toEqual([]);
+			await containersGone();
 		},
 		60_000,
 	);
@@ -154,7 +160,7 @@ describe('hostile uploads', () => {
 		await upload.waitFor(() => upload.closed !== undefined, 'the close', 30_000);
 		expect([1007, 1011]).toContain(upload.closed!.code);
 		await started[0]!.exited;
-		expect(leftoverContainers()).toEqual([]);
+		await containersGone();
 	}, 60_000);
 });
 
@@ -173,7 +179,7 @@ describe('no process outlives its upload', () => {
 		await started[0]!.exited;
 		// Nothing is left: the engine client is gone (a zombie would still show in `ps`) and so is the container.
 		expect(processExists(pid!)).toBe(false);
-		expect(leftoverContainers()).toEqual([]);
+		await containersGone();
 		// The watcher is told the Stream is gone and keeps its socket.
 		await watch.waitFor(() => watch.trace.at(-1) === 'text:{"type":"offline"}', 'offline');
 	}, 120_000);
@@ -187,7 +193,7 @@ describe('no process outlives its upload', () => {
 		await waitUntil(() => leftoverContainers().length === 1, 'the container', 60_000);
 		await harness.close();
 		expect(processExists(pid!)).toBe(false);
-		expect(leftoverContainers()).toEqual([]);
+		await containersGone();
 	}, 120_000);
 
 	it('runs one ffmpeg for one Encounter even when the patient reconnects', async () => {
