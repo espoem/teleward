@@ -40,6 +40,10 @@ const ALLOWLIST: Allowed[] = [
 	{ declaration: 'clip-path: polygon(50% 0, 100% 100%, 0 100%)', reason: 'critical triangle shape' },
 	{ declaration: 'clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%)', reason: 'warning diamond shape' },
 	{
+		declaration: 'clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)',
+		reason: 'patient webcam hexagon shape',
+	},
+	{
 		declaration:
 			'background: repeating-linear-gradient(45deg, var(--color-state-offline) 0 25%, var(--color-hatch) 25% 50%)',
 		reason: 'offline hatch geometry (angle and stop shares)',

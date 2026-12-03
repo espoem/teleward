@@ -13,6 +13,12 @@
 	gap: var(--space-3);
 }
 
+.tile-patient {
+	padding: var(--space-2);
+	border: var(--border-width-strong) solid var(--color-line-strong);
+	border-radius: var(--radius-md);
+}
+
 .tile-head h3 {
 	font: var(--weight-strong) var(--text-md) / var(--leading-tight) var(--font-label);
 	letter-spacing: var(--tracking-label);

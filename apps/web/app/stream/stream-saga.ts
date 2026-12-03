@@ -1,7 +1,7 @@
 import {
 	BEARER_SUBPROTOCOL_PREFIX,
 	decodeViewerMessage,
-	streamPath,
+	viewerPathOf,
 	VIEWER_SUBPROTOCOL,
 	type ViewerMessage,
 } from '@teleward/media-protocol';
@@ -51,7 +51,7 @@ function connect(
 	player: Player,
 ): EventChannel<SocketEvent> {
 	return eventChannel<SocketEvent>((emit) => {
-		const url = new URL(streamPath('viewer', streamId, rendition), deps.gatewayUrl());
+		const url = new URL(viewerPathOf(streamId, rendition), deps.gatewayUrl());
 		const socket = new WebSocket(url, [VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`]);
 		socket.binaryType = 'arraybuffer';
 		socket.addEventListener('message', ({ data }: MessageEvent<string | ArrayBuffer>) => {
