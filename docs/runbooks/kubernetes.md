@@ -40,12 +40,13 @@ with the pinned `@react-router/serve` 8.5.3; `media-gateway` and `api` expose `/
 has an `ffmpeg` process probe. Each image also carries a Docker `HEALTHCHECK`. Podman warns that it
 ignores `HEALTHCHECK` for OCI-format images; the Kubernetes probes are authoritative in both engines.
 
-On macOS with Podman, export the token installed in `mise.local.toml` into the build only:
+On macOS with Podman, `mise exec` supplies the token from `mise.local.toml` to the build only (as a BuildKit
+secret, never an image layer):
 
 ```sh
-eval "$(mise env --sh 2>/dev/null)"
+export MISE_EXEC_AUTO_INSTALL=0
 for service in api web media-gateway stream-sim; do
-  podman build -f "deploy/${service}.Dockerfile" \
+  mise exec -- podman build -f "deploy/${service}.Dockerfile" \
     --secret id=npm_token,env=NODE_AUTH_TOKEN \
     -t "teleward-${service}:local" .
 done
