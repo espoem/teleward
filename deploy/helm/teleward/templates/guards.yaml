@@ -1,0 +1,14 @@
+{{- /*
+Placeholders in values-eks.yaml (image digests, the Cognito issuer and the app client id) are owned by other
+tickets or by the operator. Refuse to render a manifest that still carries one instead of deploying it.
+*/ -}}
+{{- range $name, $ref := .Values.images }}
+{{- if contains "REPLACE" $ref }}
+{{- fail (printf "images.%s still holds the placeholder %q: set a real image reference (ticket 17 publishes the multi-arch digests)" $name $ref) }}
+{{- end }}
+{{- end }}
+{{- range $name := list "cognitoIssuer" "cognitoClientId" }}
+{{- if contains "REPLACE" (index $.Values.config $name | toString) }}
+{{- fail (printf "config.%s still holds a REPLACE placeholder: set the real Cognito value" $name) }}
+{{- end }}
+{{- end }}

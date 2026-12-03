@@ -379,7 +379,18 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
 
-## 20. AI triage assistant
+## 20. Kubernetes on kind
+
+The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
+# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
+```
+
+It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
+
+## 21. AI triage assistant
 
 The assistant ([ADR 0014](../adr/0014-ai-triage-assistant.md)) runs on OpenRouter's free models. Tests and CI use a recorded stub and never call OpenRouter.
 
@@ -422,3 +433,4 @@ Then start the api with `OPENROUTER_API_KEY=placeholder-key OPENROUTER_BASE_URL=
 ### Record the fixtures again
 
 `apps/api/test/fixtures/openrouter` holds three recordings: a stream that ends in a tool call, the stream after the tool result and a 429 body. Re-record with a streaming `chat/completions` request to a `:free` model (tools declared; the key from the Keychain through the environment, never printed), save the body, replace the Appointment id with `{{appointmentId}}` and remove user ids. Keep the number of live calls to a handful.
+||||||| fb7e283

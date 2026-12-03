@@ -300,7 +300,7 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const own = await new PostgreSqlContainer('docker.io/library/postgres:18.7-alpine').start();
 		const pool = createDatabasePool(own.getConnectionUri());
 		const server = createApiServer({ pool });
-		await new Promise<void>((resolve) => server.listen(0, resolve));
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 		try {

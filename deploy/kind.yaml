@@ -1,0 +1,10 @@
+# kind cluster for the local and CI smoke jobs. The control-plane node shares the container engine
+# socket so the floci pod can emulate Lambda, exactly as compose.yaml does on the host.
+# Under Docker this path is /var/run/docker.sock; the Podman runbook rewrites it to the machine socket.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: /var/run/docker.sock
+        containerPath: /var/run/docker.sock
