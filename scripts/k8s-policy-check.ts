@@ -30,12 +30,14 @@ const Policy = z.object({
 type Peer = z.output<typeof Peer>;
 type Selector = z.output<typeof Selector>;
 
-export type Profile = 'local' | 'smoke' | 'eks';
+export type Profile = 'local' | 'smoke' | 'eks' | 'collector';
 
 const COMPONENT = 'app.kubernetes.io/component';
 const GATEWAY_NAMESPACE = 'envoy-gateway-system';
 const EKS_DATABASE_CIDR = '192.168.0.0/16';
 const ANYWHERE = '0.0.0.0/0';
+/** The collector CIDR the validation render sets for the `collector` profile (the api reaches OTLP/HTTP on 4318). */
+export const COLLECTOR_CIDR = '10.96.0.0/12';
 
 /** One admitted flow: `in:<server><-<client>:<proto>/<port>` or `out:<client>-><server>:<proto>/<port>`. */
 const tcp = (port: number) => `TCP/${port}`;
@@ -72,6 +74,7 @@ export function expectedFlows(profile: Profile): Set<string> {
 			...pair('media-gateway', 'floci', 4566, {}),
 		);
 	}
+	if (profile === 'collector') flows.push(...pair('api', `cidr:${COLLECTOR_CIDR}`, 4318, { server: false }));
 	if (profile === 'smoke') {
 		flows.push(...pair('api', 'smoke-issuer', 8080, {}), ...pair('media-gateway', 'smoke-issuer', 8080, {}));
 	}
@@ -172,7 +175,7 @@ export function checkPolicies(source: string, profile: Profile, namespace = 'tel
 
 const invokedDirectly = process.argv[1]?.endsWith('k8s-policy-check.ts') ?? false;
 if (invokedDirectly) {
-	const profile = z.parse(z.enum(['local', 'smoke', 'eks']), process.argv[2]);
+	const profile = z.parse(z.enum(['local', 'smoke', 'eks', 'collector']), process.argv[2]);
 	const problems = checkPolicies(readFileSync(process.argv[3] ?? 0, 'utf8'), profile);
 	if (problems.length > 0) {
 		console.error(`NetworkPolicy structure does not match the ${profile} matrix:\n${problems.join('\n')}`);

@@ -113,6 +113,10 @@ spec:
         - path:
             type: PathPrefix
             value: /directory
+        # Browser telemetry (Web Vitals and spans): the api forwards it to the private collector (ADR 0013).
+        - path:
+            type: PathPrefix
+            value: /rum
         - path:
             type: Exact
             value: /openapi.json

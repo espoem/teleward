@@ -175,6 +175,14 @@ spec:
         - protocol: TCP
           port: 443
     {{- end }}
+    {{- if .Values.config.otlpEndpoint }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egress.collectorCidr }}
+      ports:
+        - protocol: TCP
+          port: 4318
+    {{- end }}
 ---
 # The Gateway serves viewers and stream-sim is the local producer. media-gateway fetches the JWKS of
 # COGNITO_ISSUER, which is floci (or the smoke issuer) locally and Cognito on EKS.
