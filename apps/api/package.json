@@ -32,6 +32,9 @@
 	},
 	"devDependencies": {
 		"@aws-sdk/client-sqs": "3.1179.0",
+		"@opentelemetry/context-async-hooks": "3.1.1",
+		"@opentelemetry/core": "3.1.1",
+		"@opentelemetry/sdk-trace": "3.1.1",
 		"@teleward/functions": "workspace:*",
 		"@testcontainers/postgresql": "12.2.2",
 		"@types/express": "5.0.6",
