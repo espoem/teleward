@@ -479,3 +479,19 @@ export const outboxAggregateVersions = pgTable(
 		check('outbox_aggregate_versions_positive', sql`${table.lastVersion} >= 1`),
 	],
 );
+
+// 7. Triage assistant: how many assistant requests each login has used on each UTC day. The daily cap reads and moves
+// this row in one conditional statement, so concurrent requests cannot pass it together and a restart forgets nothing.
+export const triageDailyUsage = pgTable(
+	'triage_daily_usage',
+	{
+		subject: text('subject').notNull(),
+		day: date('day', { mode: 'string' }).notNull(),
+		used: integer('used').notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.subject, table.day] }),
+		check('triage_daily_usage_subject_text', sql`${table.subject} ~ '^[\\x21-\\x7e]{1,128}$'`),
+		check('triage_daily_usage_used_positive', sql`${table.used} >= 1`),
+	],
+);

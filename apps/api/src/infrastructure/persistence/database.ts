@@ -20,6 +20,7 @@ import {
 	patientLinks,
 	schedulingWaitingRoomCounters,
 	schedulingWaitingRoomEvents,
+	triageDailyUsage,
 	users,
 } from './schema.js';
 
@@ -38,6 +39,7 @@ const schema = {
 	patientLinks,
 	schedulingWaitingRoomCounters,
 	schedulingWaitingRoomEvents,
+	triageDailyUsage,
 	users,
 };
 
