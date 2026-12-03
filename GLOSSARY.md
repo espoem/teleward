@@ -126,3 +126,10 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
 - **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
 - **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.
+
+## AI triage assistant (ticket 22)
+
+- **Triage assistant**: the chat a clinician opens next to a WaitingRoom entry. It answers in a stream, reads recent Observations and proposes a triage urgency. It only suggests: the urgency is written when the clinician confirms.
+- **Tool call**: the model's request to run one of the server's tools (`assignUrgency`, `recentObservations`). The server parses it, checks that it names the case of the conversation, and refuses anything else. A tool call is shown to the clinician as what the assistant did.
+- **Quota**: how many assistant requests are left. There are three: the per-login limit of 20 a minute, the per-login daily cap (default 50, UTC day, kept in PostgreSQL) and the free models' own quota at OpenRouter. The UI names which one is used up.
+- **Fallback list**: the ordered `:free` models the assistant tries; a model that is rate limited, down or gone before it answered hands over to the next one.

@@ -5,3 +5,5 @@
 NODE_AUTH_TOKEN = "{{ exec(command='security find-generic-password -s github-packages-read -w') }}"
 # pnpm 12 ignores tokens in the project .npmrc; it reads this variable and expands ${NODE_AUTH_TOKEN} in it.
 pnpm_config__auth = '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+# OpenRouter key for the AI triage assistant (ADR 0014). Without it the assistant answers "switched off". Tests never use it.
+OPENROUTER_API_KEY = "{{ exec(command='security find-generic-password -s openrouter-key -w') }}"

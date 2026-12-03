@@ -378,3 +378,47 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 ```
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
+
+## AI triage assistant (ticket 22)
+
+The assistant ([ADR 0014](../adr/0014-ai-triage-assistant.md)) runs on OpenRouter's free models. Tests and CI use a recorded stub and never call OpenRouter.
+
+### Key
+
+The key lives in the macOS Keychain item `openrouter-key` and reaches the api only as `OPENROUTER_API_KEY` in its environment. Add the item once (the command asks for the value, so it never enters your shell history), then copy the `OPENROUTER_API_KEY` line of `mise.local.toml.example` into your git-ignored `mise.local.toml`:
+
+```sh
+security add-generic-password -s openrouter-key -a "$USER" -w
+```
+
+Without a key the Schedule page's assistant says it is switched off. Settings, all optional: `TRIAGE_MODELS` (comma separated `:free` ids, no spaces), `TRIAGE_PER_MINUTE` (default 20), `TRIAGE_DAILY_CAP` (default 50, per login and UTC day), `OPENROUTER_BASE_URL` (https, or http to this machine).
+
+### Check the model ids (no key needed)
+
+A model qualifies when its id ends in `:free` and it lists `tools` and `tool_choice` among its supported parameters:
+
+```sh
+curl -s https://openrouter.ai/api/v1/models | jq -r '.data[] | select((.id | endswith(":free")) and (.supported_parameters | index("tools")) and (.supported_parameters | index("tool_choice"))) | .id'
+```
+
+### Triage tests
+
+```sh
+mise exec -- pnpm nx run api:integration   # includes triage.spec.ts: stream, tools, fallback, injection, limits on PostgreSQL
+mise exec -- pnpm nx run web:test          # the panel, its quota states in Czech and English
+mise exec -- pnpm nx run scheduling-protocol:test
+```
+
+The end-to-end spec `apps/web-e2e/tests/triage.spec.ts` starts the stub itself and points the api at it (the api's own `OPENROUTER_API_KEY` is replaced with a placeholder), so it needs the same stack as `booking.spec.ts` and a fresh api: stop any api already on the e2e port, or an existing one is reused with its real key. `E2E_OPENROUTER_STUB_PORT` moves the stub (default 4610).
+
+### Run the stub by hand
+
+```sh
+E2E_OPENROUTER_STUB_PORT=4611 node apps/api/test-integration/support/openrouter-stub.ts
+```
+
+Then start the api with `OPENROUTER_API_KEY=placeholder-key OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1`.
+
+### Record the fixtures again
+
+`apps/api/test/fixtures/openrouter` holds three recordings: a stream that ends in a tool call, the stream after the tool result and a 429 body. Re-record with a streaming `chat/completions` request to a `:free` model (tools declared; the key from the Keychain through the environment, never printed), save the body, replace the Appointment id with `{{appointmentId}}` and remove user ids. Keep the number of live calls to a handful.
