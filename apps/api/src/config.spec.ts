@@ -1,4 +1,4 @@
-import { loadHttpConfig } from './config.js';
+import { httpConfigWarnings, loadHttpConfig } from './config.js';
 
 describe('loadHttpConfig', () => {
 	it('defaults to 300 requests a minute and no trusted proxy', () => {
@@ -58,5 +58,22 @@ describe('loadHttpConfig', () => {
 			expect(() => loadHttpConfig({ PORT: port })).toThrow('PORT');
 		}
 		expect(loadHttpConfig({ PORT: '65535' }).port).toBe(65535);
+	});
+});
+
+describe('httpConfigWarnings', () => {
+	it('warns in production when no proxy is trusted', () => {
+		expect(httpConfigWarnings(loadHttpConfig({}), { NODE_ENV: 'production' })).toEqual([
+			expect.stringContaining('API_TRUST_PROXY'),
+		]);
+	});
+
+	it.each([
+		['production with one hop', { NODE_ENV: 'production' }, { API_TRUST_PROXY: '1' }],
+		['production with two hops', { NODE_ENV: 'production' }, { API_TRUST_PROXY: '2' }],
+		['development with none', { NODE_ENV: 'development' }, {}],
+		['an unset environment', {}, {}],
+	])('stays quiet for %s', (_name, runtime, settings) => {
+		expect(httpConfigWarnings(loadHttpConfig(settings), runtime)).toEqual([]);
 	});
 });

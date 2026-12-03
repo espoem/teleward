@@ -13,7 +13,8 @@
 		"scheduling:seed": "node scripts/seed-demo-patient.ts",
 		"graphql:persist": "node scripts/persisted-operations.ts",
 		"rum:p75": "node scripts/web-vitals-p75.ts",
-		"lighthouse": "lhci autorun --config=lighthouse/lighthouserc.cjs"
+		"lighthouse": "lhci autorun --config=lighthouse/lighthouserc.cjs",
+		"lighthouse:summary": "node scripts/lighthouse-summary.ts"
 	},
 	"dependencies": {},
 	"devDependencies": {

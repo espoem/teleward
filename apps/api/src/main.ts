@@ -1,5 +1,5 @@
 import { createDatabase, createDatabasePool, runMigrations } from './infrastructure/persistence/database.js';
-import { loadHttpConfig, loadMonitoringConfig, loadRelayConfig } from './config.js';
+import { httpConfigWarnings, loadHttpConfig, loadMonitoringConfig, loadRelayConfig } from './config.js';
 import { createRelayClient, startOutboxRelay, type RelayRunner } from './monitoring/outbox-relay.js';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { createApiServer } from './server.js';
@@ -7,6 +7,7 @@ import { onStopRequested } from './lifecycle.js';
 import { createShutdown } from './shutdown.js';
 
 const { port, ...httpConfig } = loadHttpConfig();
+for (const warning of httpConfigWarnings(httpConfig)) console.warn(warning);
 const pool = createDatabasePool();
 const server = createApiServer({
 	pool,

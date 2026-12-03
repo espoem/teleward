@@ -335,6 +335,10 @@ jobs:
       # Fails the job when the median LCP, CLS or Total Blocking Time of any page breaks its budget.
       - name: Lighthouse CI
         run: pnpm lighthouse
+      # lhci prints only failures. This prints what the runner measured, run by run, for the budget margins (ADR 0013).
+      - name: Print the measured LCP, CLS and TBT
+        if: always()
+        run: node scripts/lighthouse-summary.ts
       # The reports hold the pages of the seeded demo data only: no token and no secret.
       - name: Upload Lighthouse reports
         if: always()
@@ -342,6 +346,8 @@ jobs:
         with:
           name: lighthouse-reports
           path: .lighthouseci/
+          # `.lighthouseci` starts with a dot: without this the action finds no files and uploads nothing.
+          include-hidden-files: true
           retention-days: 7
 
   kubernetes-smoke:

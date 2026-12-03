@@ -32,6 +32,22 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env) {
 	};
 }
 
+/**
+ * Warnings for a deployment that probably forgot `API_TRUST_PROXY`. Behind a load balancer every request arrives from
+ * the balancer's address, so with 0 trusted proxies all clients share one rate-limit bucket (`/rum`, the FHIR and
+ * Directory routes). One hop for an ALB or Envoy alone, two for an ALB in front of Envoy (docs/adr/0013).
+ */
+export function httpConfigWarnings(
+	config: Pick<ReturnType<typeof loadHttpConfig>, 'trustProxyHops'>,
+	env: NodeJS.ProcessEnv = process.env,
+): string[] {
+	return env.NODE_ENV === 'production' && config.trustProxyHops === 0
+		? [
+				'API_TRUST_PROXY is 0 in production: behind a load balancer set it to the number of proxy hops (1 or 2), or all clients share one rate-limit bucket',
+			]
+		: [];
+}
+
 const RelayEnv = z.object({
 	/** Name of the EventBridge bus the outbox relay publishes to. Unset means no relay runs (the stack has no AWS). */
 	EVENT_BUS_NAME: z.optional(z.string().check(z.regex(/^[A-Za-z0-9._/-]{1,256}$/))),

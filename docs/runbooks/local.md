@@ -379,6 +379,17 @@ mise exec -- env DATABASE_URL=postgresql://teleward:teleward_local_password@loca
 
 The e2e spec closes every open Appointment of `icu-1` in the database it runs against, so use the local database only.
 
+## 20. Kubernetes on kind
+
+The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
+# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
+```
+
+It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
+
 ## 21. Web Vitals, the end-to-end trace and Lighthouse budgets
 
 [ADR 0013](../adr/0013-web-vitals-and-end-to-end-trace.md). The web app reports real-user Web Vitals and spans through the api's `/rum` endpoint to the Grafana LGTM collector; one trace follows an Alert acknowledgement from the click to the notifier.
@@ -401,7 +412,7 @@ pnpm rum:p75                                    # p75 LCP, INP and CLS per route
 
 Open `http://127.0.0.1:3001/d/teleward-web-vitals` for the dashboard "Teleward Web Vitals (p75 per route)". The LGTM container loads it when it starts; after editing `deploy/grafana/dashboards/web-vitals.json`, run `podman restart teleward-otel-lgtm` (a running Grafana did not pick up a file that was added after it started). `pnpm rum:p75` exits 1 when no report has arrived yet (reports leave when a page is hidden or after 30 s). It refuses a Grafana URL that is not on `localhost` or `127.0.0.1`.
 
-In production the `/rum` rate limit (120 requests a minute per client, `API_RUM_RATE_LIMIT_PER_MINUTE`) keys on the client address the api resolves. Behind the ALB set `API_TRUST_PROXY=1` on the api service; with the default `0` all visitors share the load balancer's address and one bucket, and reports are dropped with `429`.
+In production the `/rum` rate limit (600 requests a minute per client, `API_RUM_RATE_LIMIT_PER_MINUTE`; a site behind one NAT shares one bucket) keys on the client address the api resolves from `API_TRUST_PROXY`, the number of proxy hops in front of it. The assumed topologies (ADR 0013): ECS Express, ALB to api, `API_TRUST_PROXY=1`; Kubernetes with Envoy Gateway behind an NLB (or kind), `1` (the chart's `config.apiTrustProxyHops`); an ALB in front of Envoy (ALB to Envoy to api), `2`. With the default `0` all visitors share the load balancer's address and one bucket and reports are dropped with `429`; a value that is too high lets a client choose its own address. The api warns at start when `NODE_ENV=production` and the value is `0`. The Helm chart routes `/rum` to the api; set `config.otlpEndpoint` and `networkPolicy.egress.collectorCidr` to forward it to a collector. A refused batch is counted in `teleward.rum.rejected{reason}` and logged once a minute per reason.
 
 ### The end-to-end trace
 
@@ -409,7 +420,7 @@ In production the `/rum` rate limit (120 requests a minute per client, `API_RUM_
 mise exec -- env DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')" TESTCONTAINERS_RYUK_DISABLED=true pnpm -C apps/api exec vitest run --config vitest.integration.config.mts test-integration/end-to-end-trace.spec.ts
 ```
 
-The seam test uses PostgreSQL and floci in containers and asserts one trace id across click, api, relay and notifier. In Grafana, Explore, Tempo, query `{ name = "click acknowledge-alert" }` after the Playwright run above: the trace shows `teleward-web` and `teleward-api` spans.
+The seam test uses PostgreSQL and floci in containers and asserts one trace id across a stand-in click, the api, the relay and the notifier handler (run inside the api's process). The real browser hop is `apps/web-e2e/tests/telemetry.spec.ts` (the Playwright command above), not the seam test. The Lambda's own export is `pnpm -C apps/functions exec vitest run --config vitest.config.mts`, which runs the handler against an OTLP receiver. In Grafana, Explore, Tempo, query `{ name = "click acknowledge-alert" }` after the Playwright run above: the trace shows `teleward-web` and `teleward-api` spans.
 
 ### Lighthouse budgets
 
@@ -420,7 +431,8 @@ pnpm nx run api:migrate
 podman exec -i teleward-postgres psql -U teleward -d teleward -v ON_ERROR_STOP=1 < lighthouse/seed-directory.sql
 pnpm nx run api:build                         # lighthouse/serve.sh runs apps/api/dist/main.js
 VITE_RUM_SAMPLE_RATE=0 pnpm nx run web:build    # the production build, with RUM off
-pnpm lighthouse                                  # LCP < 2.5 s, CLS < 0.1, TBT < 200 ms; median of 3 runs on 4 pages
+pnpm lighthouse                                  # median of 3 runs on 4 pages: LCP <= 1500 ms on /, 800 ms on the Directory; CLS <= 0.02; TBT <= 100 ms
+pnpm lighthouse:summary                          # LCP, CLS and TBT of every run and the median per page (CI prints the same)
 ```
 
 `lhci` needs a Chrome: set `CHROME_PATH` to one (for example the Chromium Playwright installed). To see the gate fail, lower a budget for one run: `LHCI_LCP_MS=1 pnpm lighthouse` exits 1. Reports are written to `.lighthouseci/` (git-ignored).
@@ -428,14 +440,3 @@ pnpm lighthouse                                  # LCP < 2.5 s, CLS < 0.1, TBT <
 ### Real AWS (ticket 17)
 
 The steps are in ADR 0013, "Real-AWS check".
-
-## 20. Kubernetes on kind
-
-The Helm chart, Gateway API routes, image build and smoke checks have their own runbook: [kubernetes.md](kubernetes.md). The short form, after `mise install`:
-
-```sh
-mise exec -- bash scripts/k8s-validate.sh            # lint, template and kubeconform every values file
-# Build the four images (Podman locally, Docker in CI), then see kubernetes.md §4 for the exact kind commands.
-```
-
-It uses `KIND_EXPERIMENTAL_PROVIDER=podman` on macOS and the same commands with Docker in CI. The EKS path is runbook-only; nothing here touches AWS.
