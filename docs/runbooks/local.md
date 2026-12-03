@@ -401,6 +401,8 @@ pnpm rum:p75                                    # p75 LCP, INP and CLS per route
 
 Open `http://127.0.0.1:3001/d/teleward-web-vitals` for the dashboard "Teleward Web Vitals (p75 per route)". The LGTM container loads it when it starts; after editing `deploy/grafana/dashboards/web-vitals.json`, run `podman restart teleward-otel-lgtm` (a running Grafana did not pick up a file that was added after it started). `pnpm rum:p75` exits 1 when no report has arrived yet (reports leave when a page is hidden or after 30 s). It refuses a Grafana URL that is not on `localhost` or `127.0.0.1`.
 
+In production the `/rum` rate limit (120 requests a minute per client, `API_RUM_RATE_LIMIT_PER_MINUTE`) keys on the client address the api resolves. Behind the ALB set `API_TRUST_PROXY=1` on the api service; with the default `0` all visitors share the load balancer's address and one bucket, and reports are dropped with `429`.
+
 ### The end-to-end trace
 
 ```sh
@@ -416,6 +418,7 @@ podman compose up -d --wait postgres
 export DATABASE_URL=postgresql://teleward:teleward_local_password@localhost:5432/teleward
 pnpm nx run api:migrate
 podman exec -i teleward-postgres psql -U teleward -d teleward -v ON_ERROR_STOP=1 < lighthouse/seed-directory.sql
+pnpm nx run api:build                         # lighthouse/serve.sh runs apps/api/dist/main.js
 VITE_RUM_SAMPLE_RATE=0 pnpm nx run web:build    # the production build, with RUM off
 pnpm lighthouse                                  # LCP < 2.5 s, CLS < 0.1, TBT < 200 ms; median of 3 runs on 4 pages
 ```
