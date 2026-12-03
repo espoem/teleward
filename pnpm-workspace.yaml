@@ -7,9 +7,16 @@ packages:
 # pnpm 12 runs no dependency build scripts unless listed here.
 allowBuilds:
   cpu-features: false
+  '@openrouter/sdk': false
   nx: true
   protobufjs: false
   ssh2: false
+
+# Hold the floating TanStack AI dependencies at the oldest version their ranges allow, so no release younger than the
+# two-week rule lands through a caret range (ADR 0014). @tanstack/ai itself is the spec pin 1.8.0.
+overrides:
+  '@tanstack/ai-event-client': 1.1.0
+  '@tanstack/store': 0.11.2
 
 minimumReleaseAgeExclude:
   - '@commitlint/cli@21.3.0'

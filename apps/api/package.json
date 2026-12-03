@@ -16,6 +16,8 @@
 		"@opentelemetry/instrumentation-http": "0.301.2",
 		"@opentelemetry/instrumentation-pg": "0.78.0",
 		"@opentelemetry/sdk-node": "0.301.2",
+		"@tanstack/ai": "1.8.0",
+		"@tanstack/ai-openrouter": "1.1.2",
 		"@teleward/domain": "workspace:*",
 		"@teleward/identity": "workspace:*",
 		"@teleward/monitoring-protocol": "workspace:*",
@@ -32,6 +34,7 @@
 	},
 	"devDependencies": {
 		"@aws-sdk/client-sqs": "3.1179.0",
+		"@tanstack/ai-client": "1.1.1",
 		"@teleward/functions": "workspace:*",
 		"@testcontainers/postgresql": "12.2.2",
 		"@types/express": "5.0.6",

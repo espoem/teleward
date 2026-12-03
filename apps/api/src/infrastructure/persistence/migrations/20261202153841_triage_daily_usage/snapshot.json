@@ -1,0 +1,112 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "3236d366-4d9c-403b-a80d-f6b8f571ac9e",
+	"prevIds": ["04245f3a-97d4-4709-946b-a51bfaddae62"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "triage_daily_usage"],
+			"writes": [
+				"s|tbl|public.triage_daily_usage",
+				"n|tbl|public.triage_daily_usage",
+				"e|tbl|public.triage_daily_usage",
+				"n|rel|public.triage_daily_usage",
+				"n|type|public.triage_daily_usage",
+				"n|rel|public.triage_daily_usage_pkey"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "triage_daily_usage",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "subject",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "day",
+				"type": "date",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "used",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "triage_daily_usage_pkey",
+				"columns": ["subject", "day"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "triage_daily_usage_subject_text",
+				"value": "\"subject\" ~ '^[\\x21-\\x7e]{1,128}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "triage_daily_usage_used_positive",
+				"value": "\"used\" >= 1",
+				"entityType": "checks"
+			}
+		}
+	]
+}
