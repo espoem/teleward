@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { AlertCloudEvent } from '@teleward/monitoring-protocol';
 import { getConfig } from '../directory-consumer/config.js';
+import { initTelemetry, type FunctionTelemetry } from '../telemetry.js';
 import { summaryOf } from './summary.js';
 
 export type Queryable = Pick<Pool, 'query'>;
@@ -122,14 +123,34 @@ export function createAlertNotifier(db: Queryable, log: NotifierLogger = console
 	};
 }
 
-let notifier: ReturnType<typeof createAlertNotifier> | undefined;
+/**
+ * The Lambda entry point around a consumer: the spans of the invocation are flushed before it returns, because the
+ * execution environment is frozen afterwards and a batch exporter would never send them.
+ */
+export function createLambdaHandler(
+	consume: (event: SQSEvent) => Promise<SQSBatchResponse>,
+	telemetry: Pick<FunctionTelemetry, 'flush'>,
+) {
+	return async function lambdaHandler(event: SQSEvent): Promise<SQSBatchResponse> {
+		try {
+			return await consume(event);
+		} finally {
+			await telemetry.flush().catch((error: unknown) => {
+				console.error('alert notifier telemetry flush failed:', error instanceof Error ? error.name : 'unknown');
+			});
+		}
+	};
+}
 
-/** Lambda entry point. The pool is built once per execution environment. */
+let entry: ReturnType<typeof createLambdaHandler> | undefined;
+
+/** Lambda entry point. The pool and the telemetry are built once per execution environment. */
 export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
-	if (!notifier) {
+	if (!entry) {
+		const telemetry = initTelemetry();
 		const pool = new Pool({ connectionString: getConfig().DATABASE_URL, max: 2 });
 		pool.on('error', (error) => console.error('alert notifier pool error:', error.name));
-		notifier = createAlertNotifier(pool);
+		entry = createLambdaHandler(createAlertNotifier(pool), telemetry);
 	}
-	return notifier(event);
+	return entry(event);
 }
