@@ -21,6 +21,12 @@ local linters = new Mapping<String, Step> {
 		check = "markdownlint-cli2 {{ files }}"
 		fix = "markdownlint-cli2 --fix {{ files }}"
 	}
+	// A resolved merge must leave no conflict marker behind (a diff3 base marker once reached the glossary).
+	["conflict-markers"] {
+		glob = List("**/*")
+		exclude = vendored
+		check = "scripts/check-conflict-markers.sh {{ files }}"
+	}
 	["actionlint"] = Builtins.actionlint
 	["shellcheck"] = (Builtins.shellcheck) { exclude = vendored }
 	["shfmt"] = (Builtins.shfmt) { exclude = vendored }

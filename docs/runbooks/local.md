@@ -428,9 +428,14 @@ The end-to-end spec `apps/web-e2e/tests/triage.spec.ts` starts the stub itself a
 mise exec -- env E2E_OPENROUTER_STUB_PORT=4611 node apps/api/test-integration/support/openrouter-stub.ts
 ```
 
-Then start the api with `OPENROUTER_API_KEY=placeholder-key OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1`.
+Then start the api against it, in a second terminal, from the repository root with the stack of section 3 up (`.env.local` holds the `COGNITO_*` settings). `TRIAGE_PROPOSAL_SECRET` is part of the line: with a key and no secret the api refuses to start. Build it first with `mise exec -- pnpm nx run api:build`.
+
+```sh
+mise exec -- env OPENROUTER_API_KEY=placeholder-key TRIAGE_PROPOSAL_SECRET=local-development-proposal-secret-0000 OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1 PORT=3100 AUTO_MIGRATE=true node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+```
+
+`AUTO_MIGRATE=true` applies the migrations to the database in `DATABASE_URL`: point it at a database of your own (add `DATABASE_URL=...` to the `env` words) when other branches share the local one.
 
 ### Record the fixtures again
 
 `apps/api/test/fixtures/openrouter` holds three recordings: a stream that ends in a tool call, the stream after the tool result and a 429 body. Re-record with a streaming `chat/completions` request to a `:free` model (tools declared; the key from the Keychain through the environment, never printed), save the body, replace the Appointment id with `{{appointmentId}}` and remove user ids. Keep the number of live calls to a handful.
-||||||| fb7e283

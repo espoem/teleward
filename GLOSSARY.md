@@ -130,11 +130,10 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 ## AI triage assistant (ticket 22)
 
 - **Triage assistant**: the chat a clinician opens next to a WaitingRoom entry. It answers in a stream, reads recent Observations and proposes a triage urgency. It only suggests: the urgency is written when the clinician confirms.
-- **Proposal**: an urgency the assistant asks for, signed by the server (a token over the Appointment, the urgency, the rationale, the clinician, the model and an expiry). Apply sends the token back; the server writes only a call that matches it, once, and records who applied what in an audit row.
+- **Proposal**: an urgency the assistant asks for, signed by the server (a token over the Appointment, the proposed urgency, the urgency in force when it was made, the rationale, the clinician, the model and an expiry). Apply sends the token back; the server writes only a call that matches it, once, and records who applied what in an audit row. It is refused as stale when the urgency has changed since, and a dismissed proposal is revoked.
 - **Tool call**: the model's request to run one of the server's tools (`assignUrgency`, `recentObservations`). The server parses it, checks that it names the case of the conversation, and refuses anything else. A tool call is shown to the clinician as what the assistant did.
 - **Quota**: how many assistant requests are left. There are three: the per-login limit of 20 a minute, the per-login daily cap (default 50, UTC day, kept in PostgreSQL) and the free models' own quota at OpenRouter. The UI names which one is used up.
 - **Fallback list**: the ordered `:free` models the assistant tries; a model that is rate limited, down or gone before it answered hands over to the next one.
-  ||||||| fb7e283
 
 ## Kubernetes and the Gateway (ticket 18)
 
