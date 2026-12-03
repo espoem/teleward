@@ -14,6 +14,10 @@ const media = process.env.E2E_MEDIA === '1';
 const webcam = process.env.E2E_WEBCAM === '1';
 // The producer secret is new on every run and never leaves the two processes that need it.
 process.env.MEDIA_INGEST_TOKEN ??= randomBytes(24).toString('hex');
+// The AI triage assistant talks to a recorded OpenRouter stub, never to the real service (ADR 0014). The key below is
+// a placeholder the stub ignores; the api's own OPENROUTER_API_KEY from the shell is replaced, so a real key never
+// reaches a test.
+const openRouterStubPort = process.env.E2E_OPENROUTER_STUB_PORT ?? '4610';
 // Another worktree may hold 8090: E2E_GATEWAY_PORT moves the gateway and the address the web app opens.
 const gatewayPort = process.env.E2E_GATEWAY_PORT ?? '8090';
 const mediaGatewayUrl = `ws://127.0.0.1:${gatewayPort}`;
@@ -32,12 +36,27 @@ const web = {
 
 const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	{
+		command: 'node ../api/test-integration/support/openrouter-stub.ts',
+		env: { E2E_OPENROUTER_STUB_PORT: openRouterStubPort },
+		url: `http://127.0.0.1:${openRouterStubPort}/health`,
+		reuseExistingServer: false,
+		timeout: 30_000,
+		gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+	},
+	{
 		// `nx run web-e2e:e2e` builds the api first.
 		// --env-file gives the api the COGNITO_* settings the bootstrap wrote, the same way locally and in CI.
 		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
 		cwd: '../api',
 		// AUTO_MIGRATE applies the migrations on start, the way a deployment does, so the first request finds its tables.
-		env: { ...(process.env as Record<string, string>), AUTO_MIGRATE: 'true', PORT: new URL(apiUrl).port || '3000' },
+		env: {
+			...(process.env as Record<string, string>),
+			AUTO_MIGRATE: 'true',
+			PORT: new URL(apiUrl).port || '3000',
+			OPENROUTER_API_KEY: 'e2e-stub-key-not-a-secret',
+			TRIAGE_PROPOSAL_SECRET: 'e2e-proposal-secret-not-a-secret-000',
+			OPENROUTER_BASE_URL: `http://127.0.0.1:${openRouterStubPort}/api/v1`,
+		},
 		url: `${apiUrl}/health`,
 		reuseExistingServer: !process.env.CI,
 		timeout: 60_000,
@@ -72,7 +91,7 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 ];
 
 const webcamServers: NonNullable<PlaywrightTestConfig['webServer']> = [
-	apiServers[0]!,
+	apiServers[1]!,
 	{
 		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
 		cwd: '../media-gateway',

@@ -5,6 +5,7 @@ import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { createApiServer } from './server.js';
 import { onStopRequested } from './lifecycle.js';
 import { createShutdown } from './shutdown.js';
+import { loadTriageConfig } from './triage/config.js';
 
 const { port, ...httpConfig } = loadHttpConfig();
 const pool = createDatabasePool();
@@ -12,6 +13,7 @@ const server = createApiServer({
 	pool,
 	accessTokens: createAccessTokenVerifierFromEnv(),
 	monitoring: loadMonitoringConfig(),
+	triage: loadTriageConfig(),
 	...httpConfig,
 });
 let relay: RelayRunner | undefined;

@@ -120,12 +120,20 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Join**: the patient arrives and enters the WaitingRoom. It moves the Appointment from `booked` to `arrived`; joining twice changes nothing.
 - **Call next**: the clinician's one action that takes the head of the WaitingRoom, fulfils its Appointment and opens an Encounter, in one transaction. Two clinicians calling together get two different patients.
 - **Encounter** (Scheduling's use): the in-progress consultation "call next" opens. It links to the Appointment it fulfils and to the Patient.
-- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until the AI triage of ticket 22 assigns it; a clinician can change it by hand.
+- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until a clinician confirms the urgency the AI triage assistant proposes (ticket 22), or sets it by hand.
 - **Position**: where a patient stands in the WaitingRoom, 1 for the next to be called. A patient sees only their own.
 - **Patient link**: the api's own row that maps a login's `sub` to one Patient (`identity_patient_links`). The api reads who is booking from it, never from the request or from a token claim.
 - **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
 - **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
 - **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.
+
+## AI triage assistant (ticket 22)
+
+- **Triage assistant**: the chat a clinician opens next to a WaitingRoom entry. It answers in a stream, reads recent Observations and proposes a triage urgency. It only suggests: the urgency is written when the clinician confirms.
+- **Proposal**: an urgency the assistant asks for, signed by the server (a token over the Appointment, the proposed urgency, the urgency in force when it was made, the rationale, the clinician, the model and an expiry). Apply sends the token back; the server writes only a call that matches it, once, and records who applied what in an audit row. It is refused as stale when the urgency has changed since, and a dismissed proposal is revoked.
+- **Tool call**: the model's request to run one of the server's tools (`assignUrgency`, `recentObservations`). The server parses it, checks that it names the case of the conversation, and refuses anything else. A tool call is shown to the clinician as what the assistant did.
+- **Quota**: how many assistant requests are left. There are three: the per-login limit of 20 a minute, the per-login daily cap (default 50, UTC day, kept in PostgreSQL) and the free models' own quota at OpenRouter. The UI names which one is used up.
+- **Fallback list**: the ordered `:free` models the assistant tries; a model that is rate limited, down or gone before it answered hands over to the next one.
 
 ## Kubernetes and the Gateway (ticket 18)
 

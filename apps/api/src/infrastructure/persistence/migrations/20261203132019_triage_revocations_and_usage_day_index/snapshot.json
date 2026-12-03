@@ -1,0 +1,110 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "4273d9f6-67b8-4f7c-9520-8b156913261e",
+	"prevIds": ["f762cd40-12c4-4dff-bd9e-52732a48bd46"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "triage_proposal_revocations"],
+			"writes": [
+				"s|tbl|public.triage_proposal_revocations",
+				"n|tbl|public.triage_proposal_revocations",
+				"e|tbl|public.triage_proposal_revocations",
+				"n|rel|public.triage_proposal_revocations",
+				"n|type|public.triage_proposal_revocations",
+				"n|rel|public.triage_proposal_revocations_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "triage_daily_usage", "triage_daily_usage_day_idx"],
+			"writes": [
+				"s|idx|public.triage_daily_usage_day_idx",
+				"n|idx|public.triage_daily_usage_day_idx",
+				"e|idx|public.triage_daily_usage_day_idx",
+				"n|rel|public.triage_daily_usage_day_idx"
+			],
+			"reads": ["n|tbl|public.triage_daily_usage", "n|sch|public", "n|col|public.triage_daily_usage.day"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "triage_proposal_revocations",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_proposal_revocations",
+				"name": "proposal_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_proposal_revocations",
+				"name": "revoked_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_daily_usage",
+				"name": "triage_daily_usage_day_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "day",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_proposal_revocations",
+				"name": "triage_proposal_revocations_pkey",
+				"columns": ["proposal_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

@@ -1,0 +1,283 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f762cd40-12c4-4dff-bd9e-52732a48bd46",
+	"prevIds": ["3236d366-4d9c-403b-a80d-f6b8f571ac9e"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "triage_urgency_audit"],
+			"writes": [
+				"s|tbl|public.triage_urgency_audit",
+				"n|tbl|public.triage_urgency_audit",
+				"e|tbl|public.triage_urgency_audit",
+				"n|rel|public.triage_urgency_audit",
+				"n|type|public.triage_urgency_audit",
+				"n|rel|public.triage_urgency_audit_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "triage_urgency_audit", "triage_urgency_audit_appointment_idx"],
+			"writes": [
+				"s|idx|public.triage_urgency_audit_appointment_idx",
+				"n|idx|public.triage_urgency_audit_appointment_idx",
+				"e|idx|public.triage_urgency_audit_appointment_idx",
+				"n|rel|public.triage_urgency_audit_appointment_idx"
+			],
+			"reads": [
+				"n|tbl|public.triage_urgency_audit",
+				"n|sch|public",
+				"n|col|public.triage_urgency_audit.appointment_id",
+				"n|col|public.triage_urgency_audit.applied_at"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "triage_urgency_audit"],
+			"writes": [
+				"s|fk|public.triage_urgency_audit.triage_urgency_audit_j8dvm0Gl25H6_fkey",
+				"n|fk|public.triage_urgency_audit.triage_urgency_audit_j8dvm0Gl25H6_fkey",
+				"e|fk|public.triage_urgency_audit.triage_urgency_audit_j8dvm0Gl25H6_fkey",
+				"n|con|public.triage_urgency_audit.triage_urgency_audit_j8dvm0Gl25H6_fkey"
+			],
+			"reads": [
+				"n|tbl|public.triage_urgency_audit",
+				"n|sch|public",
+				"n|tbl|public.scheduling_appointments",
+				"n|sch|public",
+				"n|col|public.triage_urgency_audit.appointment_id",
+				"n|col|public.scheduling_appointments.id",
+				"e|uniqueness|public.scheduling_appointments.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "triage_urgency_audit",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "proposal_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "appointment_id",
+				"type": "uuid",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "actor",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "old_urgency",
+				"type": "smallint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "new_urgency",
+				"type": "smallint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "rationale",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "model",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "applied_at",
+				"type": "timestamp with time zone",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "now()",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "triage_urgency_audit_appointment_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "appointment_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "applied_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "triage_urgency_audit_j8dvm0Gl25H6_fkey",
+				"nameExplicit": false,
+				"columns": ["appointment_id"],
+				"schemaTo": "public",
+				"tableTo": "scheduling_appointments",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "NO ACTION",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "triage_urgency_audit_pkey",
+				"columns": ["proposal_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "triage_urgency_audit_actor_text",
+				"value": "\"actor\" ~ '^[\\x21-\\x7e]{1,128}$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "triage_urgency_audit_urgency_range",
+				"value": "\"old_urgency\" BETWEEN 1 AND 5 AND \"new_urgency\" BETWEEN 1 AND 5",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "triage_urgency_audit",
+				"name": "triage_urgency_audit_rationale_len",
+				"value": "char_length(\"rationale\") BETWEEN 3 AND 500",
+				"entityType": "checks"
+			}
+		}
+	]
+}

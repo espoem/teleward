@@ -17,6 +17,9 @@ import { createSchedulingModule, type SchedulingOptions } from './scheduling/mod
 import { registerSchedulingRoutes } from './scheduling/interface/rest-routes.js';
 import { registerSseRoutes, type SseOptions, type WardStreams } from './monitoring/sse.js';
 import { DEFAULT_THRESHOLDS } from './monitoring/thresholds.js';
+import { DEFAULT_TRIAGE_DAILY_CAP, type TriageConfig } from './triage/config.js';
+import { postgresDailyQuota } from './triage/daily-quota.js';
+import { registerTriageRoutes, type TriageStreams } from './triage/routes.js';
 
 export interface ApiServerOptions {
 	pool: pg.Pool;
@@ -35,6 +38,8 @@ export interface ApiServerOptions {
 	/** Tuning of the SSE streams (heartbeat, poll, replay window). The defaults suit production. */
 	sse?: SseOptions;
 	scheduling?: SchedulingOptions;
+	/** The AI triage assistant's settings; absent when no OpenRouter key is set, and the assistant answers 503 (ADR 0014). */
+	triage?: TriageConfig | undefined;
 }
 
 /** The Station Observations belong to until Beds map Patients to Stations. */
@@ -103,6 +108,17 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		app.locals['wardStreams'] = streams;
 		// The WaitingRoom streams run on the same hub: one SSE stack, one stream cap, one shutdown.
 		registerSchedulingRoutes(app, scheduling, accessTokens, [limiter(sendProblem)], streams.hub);
+		// The AI triage assistant: its own per-login limits and daily cap, then the model (ADR 0014).
+		const db = createDatabase(pool);
+		app.locals['triageStreams'] = registerTriageRoutes(app, accessTokens, [limiter(sendProblem)], {
+			db,
+			scheduling,
+			quota: postgresDailyQuota(db, options.triage?.dailyCap ?? DEFAULT_TRIAGE_DAILY_CAP, (message, fields) =>
+				console.warn(message, fields),
+			),
+			config: options.triage,
+			log: (message, fields) => console.warn(message, fields),
+		});
 	}
 
 	// OpenAPI 3.1 description of every surface (RFC 9457 errors for REST, OperationOutcome under /fhir).
@@ -120,5 +136,10 @@ export function createExpressApp(options: ApiServerOptions): Express {
 export function createApiServer(options: ApiServerOptions): ApiServer {
 	const app = createExpressApp(options);
 	const server = createServer(app);
-	return Object.assign(server, { endStreams: () => (app.locals['wardStreams'] as WardStreams | undefined)?.endAll() });
+	return Object.assign(server, {
+		endStreams: () => {
+			(app.locals['wardStreams'] as WardStreams | undefined)?.endAll();
+			(app.locals['triageStreams'] as TriageStreams | undefined)?.endAll();
+		},
+	});
 }

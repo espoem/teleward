@@ -1,6 +1,8 @@
+import { Fragment, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useLocale } from '~/i18n';
 import type { RootState } from '~/store';
+import { TriagePanel } from '~/triage/triage-panel';
 import { Announcer, ConnectionLine } from './live-parts';
 import { callNextRequested } from './scheduling-slice';
 
@@ -14,6 +16,8 @@ export function SchedulePage() {
 	const station = useSelector((state: RootState) => state.scheduling.station);
 	const announcement = useSelector((state: RootState) => state.scheduling.announcement);
 	const stationId = station.stationId;
+	// The WaitingRoom entry whose triage assistant is open: one at a time, so one conversation streams per page.
+	const [assistantFor, setAssistantFor] = useState<string | undefined>();
 	return (
 		<>
 			<header className="page-head">
@@ -50,17 +54,48 @@ export function SchedulePage() {
 								<th scope="col">{t.scheduleColPatient}</th>
 								<th scope="col">{t.scheduleColUrgency}</th>
 								<th scope="col">{t.scheduleColArrived}</th>
+								<th scope="col">
+									<span className="sr-only">{t.triageOpen}</span>
+								</th>
 							</tr>
 						</thead>
 						<tbody>
-							{station.queue.map((entry, index) => (
-								<tr key={entry.appointmentId}>
-									<td>{index + 1}</td>
-									<th scope="row">{entry.patientName}</th>
-									<td>{t.scheduleUrgency(entry.urgency)}</td>
-									<td>{new Date(entry.arrivedAt).toLocaleTimeString(locale, { timeStyle: 'short' })}</td>
-								</tr>
-							))}
+							{station.queue.map((entry, index) => {
+								const open = assistantFor === entry.appointmentId;
+								return (
+									<Fragment key={entry.appointmentId}>
+										<tr>
+											<td>{index + 1}</td>
+											<th scope="row">{entry.patientName}</th>
+											<td>{t.scheduleUrgency(entry.urgency)}</td>
+											<td>{new Date(entry.arrivedAt).toLocaleTimeString(locale, { timeStyle: 'short' })}</td>
+											<td>
+												<button
+													type="button"
+													className="btn"
+													aria-expanded={open}
+													aria-controls={`triage-row-${entry.appointmentId}`}
+													onClick={() => setAssistantFor(open ? undefined : entry.appointmentId)}
+												>
+													{t.triageOpen}
+												</button>
+											</td>
+										</tr>
+										{open ? (
+											<tr id={`triage-row-${entry.appointmentId}`} className="triage-row">
+												<td colSpan={5}>
+													<TriagePanel
+														appointmentId={entry.appointmentId}
+														patientName={entry.patientName}
+														currentUrgency={entry.urgency}
+														onClose={() => setAssistantFor(undefined)}
+													/>
+												</td>
+											</tr>
+										) : null}
+									</Fragment>
+								);
+							})}
 						</tbody>
 					</table>
 				) : null}
