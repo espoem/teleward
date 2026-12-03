@@ -7,6 +7,7 @@ describe('loadHttpConfig', () => {
 			rateLimitPerMinute: 300,
 			directoryRateLimitPerMinute: 600,
 			trustProxyHops: 0,
+			rumRatePerMinute: 120,
 			development: false,
 		});
 	});
@@ -24,8 +25,19 @@ describe('loadHttpConfig', () => {
 			rateLimitPerMinute: 60,
 			directoryRateLimitPerMinute: 90,
 			trustProxyHops: 1,
+			rumRatePerMinute: 120,
 			development: false,
 		});
+	});
+
+	it('forwards the browser telemetry to the collector named by OTEL_EXPORTER_OTLP_ENDPOINT', () => {
+		expect(loadHttpConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318' }).rumCollectorEndpoint).toBe(
+			'http://localhost:4318',
+		);
+		expect(loadHttpConfig({})).not.toHaveProperty('rumCollectorEndpoint');
+		expect(() => loadHttpConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'file:///etc/passwd' })).toThrow(
+			/OTEL_EXPORTER_OTLP_ENDPOINT/,
+		);
 	});
 
 	it('opens GraphQL to arbitrary operations only for NODE_ENV=development', () => {

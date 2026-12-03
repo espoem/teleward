@@ -11,6 +11,10 @@ const HttpEnv = z.object({
 	API_DIRECTORY_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 600),
 	/** Proxy hops in front of the api (for example 1 behind the ALB); 0 trusts no X-Forwarded-For header. */
 	API_TRUST_PROXY: z.prefault(z.coerce.number().check(z.int(), z.minimum(0)), 0),
+	/** Collector the browser's telemetry is forwarded to; the api's own exporter reads the same variable. */
+	OTEL_EXPORTER_OTLP_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
+	/** Requests per client per minute on the public RUM endpoint. */
+	API_RUM_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 120),
 	/** `development` opens GraphQL to arbitrary operations and introspection. Anything else runs persisted operations only. */
 	NODE_ENV: z.optional(z.string()),
 });
@@ -22,6 +26,8 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env) {
 		rateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
 		directoryRateLimitPerMinute: parsed.API_DIRECTORY_RATE_LIMIT_PER_MINUTE,
 		trustProxyHops: parsed.API_TRUST_PROXY,
+		rumRatePerMinute: parsed.API_RUM_RATE_LIMIT_PER_MINUTE,
+		...(parsed.OTEL_EXPORTER_OTLP_ENDPOINT ? { rumCollectorEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT } : {}),
 		development: parsed.NODE_ENV === 'development',
 	};
 }

@@ -5,6 +5,7 @@ import type pg from 'pg';
 import type { AccessTokenVerifier } from '@teleward/identity';
 import { withLinkedPatient } from './identity/linked-patient.js';
 import { createDatabase } from './infrastructure/persistence/database.js';
+import { createRumRouter } from './interface/http/rum-routes.js';
 import { createDirectoryRouter } from './interface/http/directory-routes.js';
 import { errorHandler, sendProblem } from './interface/http/problem.js';
 import { sendOutcome } from './interface/http/fhir-outcome.js';
@@ -35,6 +36,10 @@ export interface ApiServerOptions {
 	/** Tuning of the SSE streams (heartbeat, poll, replay window). The defaults suit production. */
 	sse?: SseOptions;
 	scheduling?: SchedulingOptions;
+	/** OTLP/HTTP collector the browser's telemetry is forwarded to (`/rum`). Unset: it is accepted and dropped. */
+	rumCollectorEndpoint?: string;
+	/** Requests per client per minute on `/rum`. Defaults to 120. */
+	rumRatePerMinute?: number;
 }
 
 /** The Station Observations belong to until Beds map Patients to Stations. */
@@ -47,6 +52,11 @@ export interface ApiServer extends Server {
 
 export function createExpressApp(options: ApiServerOptions): Express {
 	const app = express();
+	// Before the app-wide JSON parser: the RUM routes have their own, smaller body limit (docs/adr/0013).
+	app.use(
+		'/rum',
+		createRumRouter({ collectorEndpoint: options.rumCollectorEndpoint, ratePerMinute: options.rumRatePerMinute }),
+	);
 	// FHIR clients send application/fhir+json; both types carry JSON.
 	app.use(express.json({ type: ['application/json', 'application/fhir+json'] }));
 
