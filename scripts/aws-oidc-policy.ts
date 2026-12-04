@@ -187,7 +187,7 @@ export function deployPolicy(account: string): PolicyDocument {
 				Sid: 'SmokeNotifierLog',
 				Effect: 'Allow',
 				Action: ['logs:FilterLogEvents'],
-				Resource: [arn('logs', account, 'log-group:/aws/lambda/teleward-*:*')],
+				Resource: [arn('logs', account, 'log-group:/teleward/*:*')],
 			},
 		],
 	};
@@ -584,6 +584,7 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Effect: 'Allow',
 			Action: [
 				'logs:CreateLogGroup',
+				'logs:DescribeLogGroups',
 				'logs:DeleteLogGroup',
 				'logs:DeleteRetentionPolicy',
 				'logs:ListTagsForResource',
@@ -593,6 +594,7 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Resource: [
 				arn('logs', account, 'log-group:/teleward/*'),
 				arn('logs', account, 'log-group:/aws/lambda/teleward-*'),
+				arn('logs', account, 'log-group::log-stream:'),
 			],
 		},
 		{

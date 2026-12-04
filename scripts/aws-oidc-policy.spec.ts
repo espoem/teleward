@@ -123,7 +123,7 @@ describe('the deploy role', () => {
 		const logs = statements.filter((statement) => statement.Action?.some((action) => action.startsWith('logs:')));
 		expect(logs).toHaveLength(1);
 		expect(logs[0]?.Action).toEqual(['logs:FilterLogEvents']);
-		expect(logs[0]?.Resource).toEqual([`arn:aws:logs:eu-north-1:${ACCOUNT}:log-group:/aws/lambda/teleward-*:*`]);
+		expect(logs[0]?.Resource).toEqual([`arn:aws:logs:eu-north-1:${ACCOUNT}:log-group:/teleward/*:*`]);
 	});
 });
 

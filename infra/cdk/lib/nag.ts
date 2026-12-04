@@ -7,12 +7,12 @@ export const ACCEPTED: Record<string, { id: string; reason: string }[]> = {
 		{
 			id: 'AwsSolutions-VPC7',
 			reason:
-				'A flow log is a billed CloudWatch ingest on a disposable one-hour VPC with no private subnet; the ALB and RDS logs are the audit trail.',
+				'A flow log is a billed CloudWatch ingest on a disposable one-hour VPC with no NAT; the ALB and RDS logs are the audit trail.',
 		},
 		{
 			id: 'AwsSolutions-EC23',
 			reason:
-				'The database sits in a public subnet because the account has no NAT gateway (ADR 0016: a NAT costs more per hour than the whole stack); it is protected by TLS, a 32-byte password and a security group that allows 5432 from anywhere, which is the trade-off the ADR records.',
+				'The rule cannot read an ingress whose source is another security group (a token). The only ingress on the endpoint group is 443 from the Lambda group, and teleward-stack.spec.ts asserts that no 0.0.0.0/0 ingress exists.',
 		},
 		{
 			id: 'AwsSolutions-RDS3',
@@ -34,23 +34,19 @@ export const ACCEPTED: Record<string, { id: string; reason: string }[]> = {
 		},
 		...[
 			'service-role/AWSLambdaBasicExecutionRole',
+			'service-role/AWSLambdaVPCAccessExecutionRole',
 			'CloudWatchLambdaApplicationSignalsExecutionRolePolicy',
 			'service-role/AmazonECSTaskExecutionRolePolicy',
 			'service-role/AmazonECSInfrastructureRoleforExpressGatewayServices',
 		].map((policy) => ({
 			id: `AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/${policy}]`,
 			reason:
-				'An AWS managed policy that AWS documents for this role (Lambda logging, Application Signals, ECS task execution, Express infrastructure); a hand-copied policy would drift from it.',
+				'An AWS managed policy that AWS documents for this role (Lambda logging, Lambda network interfaces, Application Signals, ECS task execution, Express infrastructure); a hand-copied policy would drift from it.',
 		})),
 		{
 			id: 'AwsSolutions-L1',
 			reason:
 				'nodejs24.x is the newest Lambda Node.js runtime the stack can use (cdk-nag compares against a list that may lag).',
-		},
-		{
-			id: 'AwsSolutions-COG2',
-			reason:
-				'MFA is OPTIONAL pool-wide on purpose: Cognito has no per-group MFA, patients sign in without TOTP and clinicians are enrolled (ADR 0003).',
 		},
 		{
 			id: 'AwsSolutions-COG8',

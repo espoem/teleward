@@ -1,4 +1,5 @@
 import { CfnOutput, Fn, Stack, type StackProps } from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
@@ -37,7 +38,7 @@ export interface TelewardStackProps extends StackProps {
 	functionsCode: lambda.Code;
 	/** scripts/pre-token-generation.ts as `index.mjs` next to `scopes.mjs`. */
 	preTokenCode: lambda.Code;
-	/** The AWS Lambda Layer for OpenTelemetry (ADOT) for eu-north-1. Resolved by the workflow, see the runbook. */
+	/** The AWS Lambda Layer for OpenTelemetry (ADOT), pinned to a version in teleward-app.ts. */
 	adotLayerArn?: string;
 	/** Bus that proxyloom publishes provider.upserted to. Unset: the directory consumer's queue has no producer. */
 	providerEventBusName?: string;
@@ -70,7 +71,10 @@ export class TelewardStack extends Stack {
 		const database = new Database(this, 'Database', {
 			vpc: network.vpc,
 			passwordParameterName: `/teleward/${SECRET_PARAMETERS.databasePassword}`,
+			allowFrom: [network.taskSecurityGroup, network.functionSecurityGroup],
 		});
+		// The Lambda group has no open outbound rule, so the way to the database is a rule of its own.
+		network.functionSecurityGroup.addEgressRule(database.securityGroup, ec2.Port.tcp(5432), 'PostgreSQL');
 		const databaseEnvironment = {
 			PGHOST: database.instance.dbInstanceEndpointAddress,
 			PGPORT: database.instance.dbInstanceEndpointPort,
@@ -105,11 +109,13 @@ export class TelewardStack extends Stack {
 			environment: { ...lambdaDatabaseEnvironment, ...adotEnvironment },
 			eventBus: bus,
 			layers: adotLayers,
+			network: network.functionNetwork,
 		});
 		const directory = new DirectoryConsumer(this, 'DirectoryConsumer', {
 			code: props.functionsCode,
 			environment: { ...lambdaDatabaseEnvironment, ...adotEnvironment },
 			layers: adotLayers,
+			network: network.functionNetwork,
 			...(props.providerEventBusName
 				? { eventBus: events.EventBus.fromEventBusName(this, 'ProviderBus', props.providerEventBusName) }
 				: {}),
@@ -157,6 +163,7 @@ export class TelewardStack extends Stack {
 		const common = {
 			clusterName: cluster.clusterName,
 			subnetIds: network.publicSubnetIds,
+			securityGroupIds: [network.taskSecurityGroup.securityGroupId],
 			executionRole,
 			infrastructureRole,
 		};
@@ -236,6 +243,8 @@ export class TelewardStack extends Stack {
 			ManagedTargetGroupArns: managed('targetGroups'),
 			ManagedSecurityGroupArns: managed('securityGroups'),
 			ManagedLogGroupArns: managed('logGroups'),
+			ManagedCertificateArns: managed('certificates'),
+			ManagedAlarmArns: managed('alarms'),
 		})) {
 			new CfnOutput(this, name, { value });
 		}
@@ -243,7 +252,6 @@ export class TelewardStack extends Stack {
 			WebUrl: web.url,
 			ApiUrl: api.url,
 			MediaGatewayUrl: mediaGateway.url,
-			DatabaseEndpoint: database.instance.dbInstanceEndpointAddress,
 			DatabaseInstanceIdentifier: database.instance.instanceIdentifier,
 			UserPoolId: identity.userPool.userPoolId,
 			SpaClientId: identity.spaClient.userPoolClientId,

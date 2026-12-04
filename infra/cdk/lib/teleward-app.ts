@@ -8,6 +8,14 @@ import { EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
 /** The one region of the account (docs/runbooks/production.md): every other region answers AccessDenied. */
 export const REGION = 'eu-north-1';
 
+/**
+ * The ADOT Application Signals layer for Node.js, version 18 in eu-north-1: created 2026-11-21, compatible with nodejs24.x
+ * and x86_64 (`aws lambda get-layer-version-by-arn`, read 2026-12-04). AWS publishes it from account 615299751070 and
+ * refuses `lambda list-layer-versions` on it, so the version is pinned here, not looked up. A newer version is a
+ * deliberate edit of this line.
+ */
+export const ADOT_LAYER_ARN = 'arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs:18';
+
 const Context = z.object({
 	stage: z.prefault(z.string().check(z.regex(/^[a-z][a-z0-9]{0,11}$/)), 'demo'),
 	ttlHours: z.prefault(z.string(), '1'),
@@ -15,8 +23,9 @@ const Context = z.object({
 	imageTag: z.optional(z.string().check(z.regex(/^[0-9a-f]{40}$/))),
 	functionsDir: z.prefault(z.string(), '.build/functions'),
 	preTokenDir: z.prefault(z.string(), '.build/pre-token'),
-	adotLayerArn: z.optional(
+	adotLayerArn: z.prefault(
 		z.string().check(z.regex(/^arn:aws:lambda:eu-north-1:\d{12}:layer:[A-Za-z0-9_-]+:\d{1,5}$/)),
+		ADOT_LAYER_ARN,
 	),
 	providerEventBusName: z.optional(z.string().check(z.regex(/^[A-Za-z0-9._/-]{1,256}$/))),
 	webOrigin: z.optional(z.url({ protocol: /^https$/ })),
@@ -44,7 +53,7 @@ export function buildApp(
 			repositories: registry.repositories,
 			functionsCode: options.code?.functions ?? lambda.Code.fromAsset(context.functionsDir),
 			preTokenCode: options.code?.preToken ?? lambda.Code.fromAsset(context.preTokenDir),
-			...(context.adotLayerArn ? { adotLayerArn: context.adotLayerArn } : {}),
+			adotLayerArn: context.adotLayerArn,
 			...(context.providerEventBusName ? { providerEventBusName: context.providerEventBusName } : {}),
 			...(context.webOrigin ? { webOrigin: context.webOrigin } : {}),
 		});

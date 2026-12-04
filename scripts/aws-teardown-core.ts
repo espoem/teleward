@@ -62,6 +62,8 @@ export interface ManagedArns {
 	targetGroups: string[];
 	securityGroups: string[];
 	logGroups: string[];
+	certificates: string[];
+	alarms: string[];
 }
 
 export const MANAGED_OUTPUTS = {
@@ -70,6 +72,8 @@ export const MANAGED_OUTPUTS = {
 	ManagedTargetGroupArns: 'targetGroups',
 	ManagedSecurityGroupArns: 'securityGroups',
 	ManagedLogGroupArns: 'logGroups',
+	ManagedCertificateArns: 'certificates',
+	ManagedAlarmArns: 'alarms',
 } as const satisfies Record<string, keyof ManagedArns>;
 
 const ARN = /^arn:aws:[a-z0-9-]+:eu-north-1:\d{12}:[A-Za-z0-9:/_.*-]{1,500}$/;
@@ -83,6 +87,8 @@ export function managedArnsFromOutputs(outputs: Readonly<Record<string, string>>
 		targetGroups: [],
 		securityGroups: [],
 		logGroups: [],
+		certificates: [],
+		alarms: [],
 	};
 	for (const [output, key] of Object.entries(MANAGED_OUTPUTS)) {
 		const candidates = (outputs[output] ?? '').split(',').filter((value) => value !== '');
@@ -92,7 +98,14 @@ export function managedArnsFromOutputs(outputs: Readonly<Record<string, string>>
 	return result;
 }
 
-export type LeftoverKind = 'listener-rule' | 'target-group' | 'load-balancer' | 'security-group' | 'log-group';
+export type LeftoverKind =
+	| 'listener-rule'
+	| 'target-group'
+	| 'load-balancer'
+	| 'security-group'
+	| 'log-group'
+	| 'certificate'
+	| 'metric-alarm';
 
 export interface LeftoverAction {
 	kind: LeftoverKind;
@@ -108,7 +121,8 @@ export interface LeftoverPlan {
 /**
  * What to delete after the stack is gone. `existing` is the subset of the recorded ARNs that still exists, and
  * `rulesByLoadBalancer` lists the non-default listener rules of each existing load balancer. The order is the order
- * AWS accepts: rules, then target groups, then the balancer, then the security groups it held, then log groups.
+ * AWS accepts: rules, then target groups, then the balancer, then the security groups it held, then log groups, alarms
+ * and the certificate.
  * The shared balancer is deleted only when every rule left on it is one of ours: another Express service of the
  * account may be using it.
  */
@@ -137,6 +151,9 @@ export function planLeftovers(
 		else plan.actions.push({ kind: 'security-group', arn });
 	}
 	for (const arn of still(recorded.logGroups)) plan.actions.push({ kind: 'log-group', arn });
+	for (const arn of still(recorded.alarms)) plan.actions.push({ kind: 'metric-alarm', arn });
+	// The load balancer's listener holds the certificate until the balancer is gone, so it goes last.
+	for (const arn of still(recorded.certificates)) plan.actions.push({ kind: 'certificate', arn });
 	return plan;
 }
 

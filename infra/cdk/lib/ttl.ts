@@ -20,4 +20,3 @@ export function expiresAt(now: Date, ttlHours: string): string {
 
 /** The tag `teardown` reads. Any other format is ignored by it, so this one value is the whole contract. */
 export const EXPIRES_AT_TAG = 'expires-at';
-export const EXPIRES_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;

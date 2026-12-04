@@ -5,6 +5,7 @@
 //
 // With AWS_ENDPOINT_URL set it must be a local floci (the dry-run in CI); without it, it talks to the real account in
 // eu-north-1 with the credentials of the environment. The logic is in aws-teardown-run.ts and aws-teardown-core.ts.
+import { ACMClient, DeleteCertificateCommand, DescribeCertificateCommand } from '@aws-sdk/client-acm';
 import {
 	CloudFormationClient,
 	DeleteStackCommand,
@@ -12,6 +13,7 @@ import {
 	paginateDescribeStacks,
 	type Stack,
 } from '@aws-sdk/client-cloudformation';
+import { CloudWatchClient, DeleteAlarmsCommand, DescribeAlarmsCommand } from '@aws-sdk/client-cloudwatch';
 import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { DescribeSecurityGroupsCommand, DeleteSecurityGroupCommand, EC2Client } from '@aws-sdk/client-ec2';
 import {
@@ -84,6 +86,8 @@ function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Pr
 	const elb = new ElasticLoadBalancingV2Client(base);
 	const ec2 = new EC2Client(base);
 	const logs = new CloudWatchLogsClient(base);
+	const acm = new ACMClient(base);
+	const alarms = new CloudWatchClient(base);
 
 	return {
 		async listStacks() {
@@ -189,6 +193,19 @@ function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Pr
 				const { logGroups } = await logs.send(new DescribeLogGroupsCommand({ logGroupNamePrefix: name }));
 				if ((logGroups ?? []).some((group) => group.logGroupName === name)) existing.add(arn);
 			}
+			for (const arn of recorded.certificates) {
+				if (
+					await exists(
+						async () =>
+							(await acm.send(new DescribeCertificateCommand({ CertificateArn: arn }))).Certificate !== undefined,
+					)
+				)
+					existing.add(arn);
+			}
+			for (const arn of recorded.alarms) {
+				const { MetricAlarms } = await alarms.send(new DescribeAlarmsCommand({ AlarmNames: [alarmName(arn)] }));
+				if ((MetricAlarms ?? []).length > 0) existing.add(arn);
+			}
 			return { existing, rulesByLoadBalancer };
 		},
 		async deleteLeftover(action: LeftoverAction) {
@@ -207,9 +224,26 @@ function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Pr
 					return;
 				case 'log-group':
 					await logs.send(new DeleteLogGroupCommand({ logGroupName: logGroupName(action.arn) }));
+					return;
+				case 'certificate':
+					await acm.send(new DeleteCertificateCommand({ CertificateArn: action.arn }));
+					return;
+				case 'metric-alarm':
+					await alarms.send(new DeleteAlarmsCommand({ AlarmNames: [alarmName(action.arn)] }));
 			}
 		},
+		async strayLogGroups(prefix) {
+			const arns: string[] = [];
+			const { logGroups } = await logs.send(new DescribeLogGroupsCommand({ logGroupNamePrefix: prefix }));
+			for (const group of logGroups ?? []) if (group.arn) arns.push(group.arn);
+			return arns;
+		},
 	};
+}
+
+/** `arn:aws:cloudwatch:eu-north-1:111111111111:alarm:name` gives `name`. */
+function alarmName(arn: string): string {
+	return arn.replace(/^arn:aws:cloudwatch:[^:]+:\d{12}:alarm:/, '');
 }
 
 /** `arn:aws:logs:eu-north-1:111111111111:log-group:/aws/ecs/x:*` gives `/aws/ecs/x`. */
@@ -229,7 +263,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 		strict: true,
 	});
 	const endpoint = env['AWS_ENDPOINT_URL'];
-	if (endpoint) assertLocalEndpoint(endpoint, false);
+	if (endpoint)
+		assertLocalEndpoint(
+			endpoint,
+			false,
+			'Unset AWS_ENDPOINT_URL to tear down the real account (the endpoint override is for floci only).',
+		);
 	if (env['AWS_REGION'] && env['AWS_REGION'] !== REGION) throw new Error(`AWS_REGION must be ${REGION}`);
 	if (!values.expired && values.stack.length === 0) throw new Error('Pass --expired or --stack NAME');
 	for (const name of values.stack) if (!STACK_NAME.test(name)) throw new Error(`Refusing stack name '${name}'`);
@@ -268,6 +307,11 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 	}
 	for (const report of reports) {
 		if (report.leftoversRemaining.length > 0) failed = true;
+		// A recorded resource that was left on purpose still bills (a shared load balancer): that is a failure to look at.
+		for (const skipped of report.skipped) {
+			failed = true;
+			console.error(`WARNING ${report.stack}: left in place, ${skipped.arn}: ${skipped.reason}`);
+		}
 		console.log(
 			JSON.stringify({
 				...report,

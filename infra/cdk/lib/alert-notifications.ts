@@ -1,10 +1,12 @@
-import { Duration } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
+import type { FunctionNetwork } from './network.ts';
 
 export interface AlertNotificationsProps {
 	/** The built functions (apps/functions dist plus production node_modules). */
@@ -13,6 +15,8 @@ export interface AlertNotificationsProps {
 	environment: Record<string, string>;
 	/** Lambda layers, such as the ADOT layer (ticket 17). */
 	layers?: lambda.ILayerVersion[];
+	/** Run in the VPC that holds the database (ticket 17). Unset, the function runs outside any VPC. */
+	network?: FunctionNetwork;
 	/** The bus the api's outbox relay publishes to (`EVENT_BUS_NAME`). */
 	eventBus: events.IEventBus;
 }
@@ -53,6 +57,13 @@ export class AlertNotifications extends Construct {
 			memorySize: 256,
 			environment: props.environment,
 			...(props.layers ? { layers: props.layers } : {}),
+			...props.network,
+			// One day of logs, in a group of the stack: it goes with the stack and not on its own, forever.
+			logGroup: new logs.LogGroup(this, 'Logs', {
+				logGroupName: `/teleward/${Stack.of(this).stackName}/alert-notifier`,
+				retention: logs.RetentionDays.ONE_DAY,
+				removalPolicy: RemovalPolicy.DESTROY,
+			}),
 		});
 		this.handler.addEventSource(
 			new SqsEventSource(this.queue, {

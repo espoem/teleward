@@ -13,6 +13,9 @@ const TGS = ['web', 'api', 'media'].map((n) =>
 );
 const SGS = [arn('ec2', 'security-group/sg-0aaa1111'), arn('ec2', 'security-group/sg-0bbb2222')];
 const LOGS = [arn('logs', 'log-group:/aws/ecs/teleward-demo-web:*')];
+const CERTS = [arn('acm', 'certificate/9f1c0d2e-0000-4000-8000-000000000001')];
+const ALARMS = [arn('cloudwatch', 'alarm:TargetTracking-service/teleward-demo/teleward-demo-web-AlarmHigh')];
+const STRAY = arn('logs', 'log-group:/aws/lambda/teleward-demo-registry-CustomAutoDeleteFunction:*');
 
 const OUTPUTS = {
 	DatabaseInstanceIdentifier: 'teleward-demo-database',
@@ -21,6 +24,8 @@ const OUTPUTS = {
 	ManagedTargetGroupArns: TGS.join(','),
 	ManagedSecurityGroupArns: SGS.join(','),
 	ManagedLogGroupArns: LOGS.join(','),
+	ManagedCertificateArns: CERTS.join(','),
+	ManagedAlarmArns: ALARMS.join(','),
 };
 const TAGS = { project: 'teleward', 'expires-at': '2026-12-04T13:00:00Z' };
 
@@ -42,7 +47,8 @@ class FakeAccount implements Backend {
 	};
 	database: { status: string } | undefined = { status: 'available' };
 	snapshots = new Map<string, { status: string; polls: number }>();
-	live = new Set<string>([...RULES, ...TGS, LB, ...SGS, ...LOGS]);
+	live = new Set<string>([...RULES, ...TGS, LB, ...SGS, ...LOGS, ...CERTS, ...ALARMS, STRAY]);
+	strayPrefixes: string[] = [];
 	foreignRules: string[] = [];
 	calls: string[] = [];
 	deleteLag = 2;
@@ -94,6 +100,10 @@ class FakeAccount implements Backend {
 		}
 		return { existing, rulesByLoadBalancer: rules };
 	}
+	async strayLogGroups(prefix: string) {
+		this.strayPrefixes.push(prefix);
+		return this.live.has(STRAY) ? [STRAY] : [];
+	}
 	async deleteLeftover(action: LeftoverAction) {
 		this.calls.push(`${action.kind} ${action.arn.split('/').pop()}`);
 		if (!this.live.has(action.arn)) throw new AwsError(`${action.kind}NotFound`);
@@ -133,7 +143,12 @@ describe('tearDownStack', () => {
 			'listener-rule',
 			'listener-rule',
 			'log-group',
+			'log-group',
+			'metric-alarm',
+			'certificate',
 		]);
+		// A log group no template declares (a CDK custom-resource function's) is found by the stack-name prefix.
+		expect(account.strayPrefixes).toEqual(['/aws/lambda/teleward-demo-']);
 		expect(report.leftoversRemaining).toEqual([]);
 		expect(account.live.size).toBe(0);
 	});

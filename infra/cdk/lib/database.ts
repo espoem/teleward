@@ -10,6 +10,8 @@ export interface DatabaseProps {
 	vpc: ec2.IVpc;
 	/** SSM SecureString holding the master password. CloudFormation cannot create a SecureString, so the owner does (runbook). */
 	passwordParameterName: string;
+	/** The only sources of port 5432: the Express tasks and the VPC Lambda functions. */
+	allowFrom: ec2.ISecurityGroup[];
 }
 
 /**
@@ -18,9 +20,9 @@ export interface DatabaseProps {
  * then deletes the stack (a second, CloudFormation-made final snapshot would be untracked and billed). Deleting the
  * stack by hand takes no snapshot. The password is an `ssm-secure` dynamic reference, so there is no Secrets Manager secret.
  *
- * Public on purpose: the notifier Lambda runs outside the VPC (a VPC Lambda has no egress without NAT or interface
- * endpoints, and ADOT needs egress). TLS is forced by the engine default (`rds.force_ssl`), the password is 32+
- * random characters, and the database lives at most `MAX_TTL_HOURS` hours. docs/adr/0016 has the costed alternative.
+ * Not reachable from the internet: `PubliclyAccessible` is false, the instance lives in the isolated subnets (no route
+ * to an internet gateway), and its security group admits 5432 only from the groups in `allowFrom`. TLS is forced by
+ * the engine default (`rds.force_ssl`).
  */
 export class Database extends Construct {
 	readonly instance: rds.DatabaseInstance;
@@ -30,16 +32,22 @@ export class Database extends Construct {
 		super(scope, id);
 		this.securityGroup = new ec2.SecurityGroup(this, 'SecurityGroup', {
 			vpc: props.vpc,
-			description: 'teleward PostgreSQL: 5432 from the tasks and the Lambda functions (TLS and password only)',
+			description: 'teleward PostgreSQL: 5432 from the Express tasks and the VPC Lambda functions only',
 			allowAllOutbound: false,
 		});
-		this.securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(5432), 'TLS-only PostgreSQL, see ADR 0016');
+		for (const source of props.allowFrom) {
+			this.securityGroup.addIngressRule(
+				source,
+				ec2.Port.tcp(5432),
+				'PostgreSQL from the api tasks and the Lambda functions',
+			);
+		}
 		this.instance = new rds.DatabaseInstance(this, 'Instance', {
 			engine: rds.DatabaseInstanceEngine.postgres({ version: rds.PostgresEngineVersion.of('18.7', '18') }),
 			instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MICRO),
 			vpc: props.vpc,
-			vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
-			publiclyAccessible: true,
+			vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+			publiclyAccessible: false,
 			securityGroups: [this.securityGroup],
 			multiAz: false,
 			allocatedStorage: 20,
@@ -60,14 +68,6 @@ export class Database extends Construct {
 		notes.acknowledgeWarning(
 			'CloudFormation-Validate::E9006',
 			'The bundled CloudFormation schema of aws-cdk-lib 2.278 lists PostgreSQL up to 18.6; RDS in eu-north-1 offers 18.7 (owner decision 2026-11-28). The runbook pre-flight checks it with describe-db-engine-versions.',
-		);
-		notes.acknowledgeWarning(
-			'CloudFormation-Validate::W2508',
-			'The Lambda functions run outside the VPC; TLS and a 32+ character password protect the port (ADR 0016).',
-		);
-		notes.acknowledgeWarning(
-			'CloudFormation-Validate::W9011',
-			'Public on purpose, see the class comment and ADR 0016.',
 		);
 	}
 }

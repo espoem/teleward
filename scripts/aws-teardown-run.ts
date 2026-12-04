@@ -24,6 +24,8 @@ export interface Backend {
 	/** Which of the recorded ARNs still exist, and the non-default rules of each existing load balancer. */
 	inspectManaged(recorded: ManagedArns): Promise<{ existing: Set<string>; rulesByLoadBalancer: Map<string, string[]> }>;
 	deleteLeftover(action: LeftoverAction): Promise<void>;
+	/** ARNs of the log groups whose name starts with `prefix`: what CDK's own custom-resource functions leave behind. */
+	strayLogGroups(prefix: string): Promise<string[]>;
 }
 
 export interface Clock {
@@ -169,6 +171,10 @@ export async function tearDownStack(backend: Backend, name: string, o: RunOption
 		return report;
 	}
 	const recorded = managedArnsFromOutputs(stack.outputs);
+	// Lambda functions CDK adds on its own (the ECR repository emptier, the default security group restrictor) log into
+	// groups that no template declares and no retention covers. The stack name is a strict `teleward-` pattern.
+	const strays = await backend.strayLogGroups(`/aws/lambda/${name}-`);
+	recorded.logGroups = [...new Set([...recorded.logGroups, ...strays])];
 	report.snapshot = await snapshotDatabase(backend, stack, o);
 	if (o.dryRun) {
 		o.log(

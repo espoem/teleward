@@ -1,6 +1,7 @@
-import { Duration, RemovalPolicy } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 import {
 	cognitoScopeName,
@@ -47,6 +48,11 @@ export class Identity extends Construct {
 			code: props.preTokenCode,
 			timeout: Duration.seconds(5),
 			memorySize: 128,
+			logGroup: new logs.LogGroup(this, 'PreTokenLogs', {
+				logGroupName: `/teleward/${Stack.of(this).stackName}/pre-token-generation`,
+				retention: logs.RetentionDays.ONE_DAY,
+				removalPolicy: RemovalPolicy.DESTROY,
+			}),
 		});
 		this.userPool = new cognito.UserPool(this, 'UserPool', {
 			userPoolName: props.poolName,
@@ -54,8 +60,9 @@ export class Identity extends Construct {
 			signInAliases: { email: true },
 			autoVerify: { email: true },
 			selfSignUpEnabled: false,
-			// OPTIONAL is a pool-wide setting: Cognito has no per-group MFA, so each clinician is enrolled and preferred (bootstrap).
-			mfa: cognito.Mfa.OPTIONAL,
+			// Cognito has no per-group MFA, so a pool-wide REQUIRED is the only setting under which a clinician cannot sign in
+			// with a password alone. Every seeded user, patients included, is enrolled by the bootstrap (ADR 0003, 0016).
+			mfa: cognito.Mfa.REQUIRED,
 			mfaSecondFactor: { otp: true, sms: false },
 			passwordPolicy: {
 				minLength: 8,

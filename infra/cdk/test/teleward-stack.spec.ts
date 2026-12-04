@@ -34,17 +34,29 @@ const values = (resources: Record<string, unknown>) =>
 describe('network: no NAT gateway', () => {
 	const { template } = synth();
 
-	it('has no NAT gateway, no Elastic IP and no interface endpoint (each costs per hour)', () => {
+	it('has no NAT gateway and no Elastic IP, and exactly two interface endpoints (each costs per hour)', () => {
 		template.resourceCountIs('AWS::EC2::NatGateway', 0);
 		template.resourceCountIs('AWS::EC2::EIP', 0);
-		template.resourceCountIs('AWS::EC2::VPCEndpoint', 0);
+		template.resourceCountIs('AWS::EC2::VPCEndpoint', 2);
+		const services = values(template.findResources('AWS::EC2::VPCEndpoint')).map((endpoint) =>
+			JSON.stringify(endpoint.Properties['ServiceName']),
+		);
+		expect(services.some((name) => name.includes('.ssm'))).toBe(true);
+		expect(services.some((name) => name.includes('.xray'))).toBe(true);
+		for (const endpoint of values(template.findResources('AWS::EC2::VPCEndpoint'))) {
+			expect(endpoint.Properties['VpcEndpointType']).toBe('Interface');
+			expect(endpoint.Properties['SubnetIds']).toHaveLength(1);
+		}
 	});
 
-	it('has two public subnets and nothing private', () => {
-		template.resourceCountIs('AWS::EC2::Subnet', 2);
-		for (const subnet of values(template.findResources('AWS::EC2::Subnet'))) {
-			expect(subnet.Properties['MapPublicIpOnLaunch']).toBe(true);
-		}
+	it('has two public subnets for the tasks and two isolated ones, and no route to the internet from the isolated ones', () => {
+		const subnets = values(template.findResources('AWS::EC2::Subnet'));
+		expect(subnets).toHaveLength(4);
+		expect(subnets.filter((subnet) => subnet.Properties['MapPublicIpOnLaunch'] === true)).toHaveLength(2);
+		// One default route to the internet gateway per public subnet, none for the isolated ones.
+		const routes = values(template.findResources('AWS::EC2::Route'));
+		expect(routes).toHaveLength(2);
+		for (const route of routes) expect(route.Properties['DestinationCidrBlock']).toBe('0.0.0.0/0');
 	});
 });
 
@@ -83,11 +95,30 @@ describe('database: RDS PostgreSQL 18.7 at the smallest size', () => {
 		expect(JSON.stringify(template.toJSON())).not.toContain('secretsmanager');
 	});
 
-	it('is public, with TLS and a password as the only protection (ADR 0016)', () => {
-		template.hasResourceProperties('AWS::RDS::DBInstance', { PubliclyAccessible: true });
-		template.hasResourceProperties('AWS::EC2::SecurityGroup', {
-			SecurityGroupIngress: [Match.objectLike({ FromPort: 5432, ToPort: 5432, CidrIp: '0.0.0.0/0' })],
-		});
+	it('is not publicly accessible and lives in the isolated subnets', () => {
+		template.hasResourceProperties('AWS::RDS::DBInstance', { PubliclyAccessible: false });
+		const [group] = values(template.findResources('AWS::RDS::DBSubnetGroup'));
+		const isolated = values(template.findResources('AWS::EC2::Subnet')).filter(
+			(subnet) => subnet.Properties['MapPublicIpOnLaunch'] !== true,
+		).length;
+		expect(group?.Properties['SubnetIds']).toHaveLength(isolated);
+	});
+
+	it('admits 5432 from the task group and the Lambda group only, never from a CIDR range', () => {
+		const rules = values(template.findResources('AWS::EC2::SecurityGroupIngress')).filter(
+			(rule) => rule.Properties['FromPort'] === 5432,
+		);
+		expect(rules).toHaveLength(2);
+		for (const rule of rules) {
+			expect(rule.Properties['SourceSecurityGroupId']).toBeDefined();
+			expect(rule.Properties['CidrIp']).toBeUndefined();
+			expect(rule.Properties['ToPort']).toBe(5432);
+		}
+		const inline = values(template.findResources('AWS::EC2::SecurityGroup')).flatMap(
+			(group) => group.Properties['SecurityGroupIngress'] ?? [],
+		);
+		expect(JSON.stringify(inline)).not.toContain('0.0.0.0/0');
+		expect(JSON.stringify(template.toJSON())).not.toContain('"CidrIp":"0.0.0.0/0","FromPort":5432');
 	});
 });
 
@@ -245,10 +276,10 @@ describe('outputs the teardown and the smoke read', () => {
 describe('identity: Cognito', () => {
 	const { template } = synth();
 
-	it('runs the Essentials tier with optional TOTP and no SMS', () => {
+	it('runs the Essentials tier with required TOTP and no SMS', () => {
 		template.hasResourceProperties('AWS::Cognito::UserPool', {
 			UserPoolTier: 'ESSENTIALS',
-			MfaConfiguration: 'OPTIONAL',
+			MfaConfiguration: 'ON',
 			EnabledMfas: ['SOFTWARE_TOKEN_MFA'],
 			DeletionProtection: 'INACTIVE',
 			AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
@@ -397,5 +428,76 @@ describe('context validation', () => {
 		['a stage with a dash', { stage: 'a-b' }],
 	])('rejects %s', (_name, context) => {
 		expect(() => synth(context)).toThrow(/./);
+	});
+});
+
+describe('exposure: what can reach the database and AWS APIs without a NAT', () => {
+	const { template } = synth();
+	const functions = values(template.findResources('AWS::Lambda::Function'));
+	const named = (handler: string) => functions.find((fn) => String(fn.Properties['Handler']).startsWith(handler))!;
+
+	it('runs the two database Lambda functions in the isolated subnet of one zone, with the Lambda group', () => {
+		for (const handler of ['alert-notifier/', 'directory-consumer/']) {
+			const config = named(handler).Properties['VpcConfig'];
+			expect(config.SubnetIds).toHaveLength(1);
+			expect(config.SecurityGroupIds).toHaveLength(1);
+		}
+	});
+
+	it('leaves the pre-token function (no database, no AWS call) outside the VPC', () => {
+		expect(named('index.handler').Properties['VpcConfig']).toBeUndefined();
+	});
+
+	it('lets the Lambda group send only to the database and the two endpoints', () => {
+		const egress = values(template.findResources('AWS::EC2::SecurityGroupEgress'));
+		expect(egress.map((rule) => rule.Properties['ToPort']).toSorted()).toEqual([443, 5432]);
+		for (const rule of egress) expect(rule.Properties['CidrIp']).toBeUndefined();
+		const lambdaGroup = values(template.findResources('AWS::EC2::SecurityGroup')).find((group) =>
+			String(group.Properties['GroupDescription']).startsWith('teleward VPC Lambda'),
+		);
+		// allowAllOutbound false leaves a deny-all placeholder egress, never an open one.
+		expect(JSON.stringify(lambdaGroup?.Properties['SecurityGroupEgress'] ?? [])).not.toContain('0.0.0.0/0');
+	});
+
+	it('gives every Express service the task group, so the database admits it', () => {
+		for (const service of values(template.findResources('AWS::ECS::ExpressGatewayService'))) {
+			expect(service.Properties['NetworkConfiguration'].SecurityGroups).toHaveLength(1);
+			expect(service.Properties['NetworkConfiguration'].Subnets).toHaveLength(2);
+		}
+	});
+
+	it('does not print the database endpoint as an output', () => {
+		expect(Object.keys(template.toJSON().Outputs)).not.toContain('DatabaseEndpoint');
+		expect(JSON.stringify(template.toJSON().Outputs)).not.toContain('Endpoint.Address');
+	});
+});
+
+describe('log groups and the ADOT layer', () => {
+	const { template } = synth();
+
+	it('keeps one day of logs in a group of the stack for every function and service, named under /teleward/', () => {
+		const groups = values(template.findResources('AWS::Logs::LogGroup'));
+		expect(groups).toHaveLength(6);
+		for (const group of groups) {
+			expect(group.Properties['RetentionInDays']).toBe(1);
+			expect(JSON.stringify(group.Properties['LogGroupName'])).toContain('/teleward/teleward-demo/');
+			expect(group.DeletionPolicy).toBe('Delete');
+		}
+	});
+
+	it('pins the ADOT layer to version 18 with no lookup, when the context names none', () => {
+		const { template: pinned } = synth({ adotLayerArn: undefined });
+		const layers = values(pinned.findResources('AWS::Lambda::Function')).flatMap(
+			(fn) => (fn.Properties['Layers'] ?? []) as string[],
+		);
+		expect(layers).toEqual([
+			'arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs:18',
+			'arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs:18',
+		]);
+	});
+
+	it('records the certificates and alarms Express creates, for the teardown', () => {
+		const outputs = Object.keys(template.toJSON().Outputs);
+		expect(outputs).toEqual(expect.arrayContaining(['ManagedCertificateArns', 'ManagedAlarmArns']));
 	});
 });

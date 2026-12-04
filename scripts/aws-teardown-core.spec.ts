@@ -135,10 +135,12 @@ describe('planLeftovers', () => {
 		targetGroups: [arn('elasticloadbalancing', 'targetgroup/t/1')],
 		securityGroups: [arn('ec2', 'security-group/sg-1')],
 		logGroups: [arn('logs', 'log-group:/g:*')],
+		certificates: [arn('acm', 'certificate/c1')],
+		alarms: [arn('cloudwatch', 'alarm:a1')],
 	};
 	const all = new Set(Object.values(recorded).flat());
 
-	it('orders rules, target groups, balancer, security groups, log groups', () => {
+	it('orders rules, target groups, balancer, security groups, log groups, alarms, certificates', () => {
 		const plan = planLeftovers(recorded, all, new Map([[LB, recorded.listenerRules]]));
 		expect(plan.actions.map((a) => a.kind)).toEqual([
 			'listener-rule',
@@ -146,6 +148,8 @@ describe('planLeftovers', () => {
 			'load-balancer',
 			'security-group',
 			'log-group',
+			'metric-alarm',
+			'certificate',
 		]);
 		expect(plan.skipped).toEqual([]);
 	});
@@ -160,7 +164,13 @@ describe('planLeftovers', () => {
 			all,
 			new Map([[LB, [...recorded.listenerRules, arn('elasticloadbalancing', 'listener-rule/app/x/1/a/other')]]]),
 		);
-		expect(plan.actions.map((a) => a.kind)).toEqual(['listener-rule', 'target-group', 'log-group']);
+		expect(plan.actions.map((a) => a.kind)).toEqual([
+			'listener-rule',
+			'target-group',
+			'log-group',
+			'metric-alarm',
+			'certificate',
+		]);
 		expect(plan.skipped).toHaveLength(2);
 	});
 });

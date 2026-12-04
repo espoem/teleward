@@ -16,7 +16,8 @@ function build() {
 }
 
 describe('cdk-nag AwsSolutions', () => {
-	it('finds nothing unacknowledged in any stack', () => {
+	// Two synths with the full rule pack take 30 s and more on a busy machine, so the default 5 s is far too short.
+	it('finds nothing unacknowledged in any stack', { timeout: 180_000 }, () => {
 		expect(() => build().synth()).not.toThrow();
 	});
 
@@ -26,7 +27,7 @@ describe('cdk-nag AwsSolutions', () => {
 		}
 	});
 
-	it('is a gate: a rule that is not acknowledged would fail the synth', () => {
+	it('is a gate: a rule that is not acknowledged would fail the synth', { timeout: 180_000 }, () => {
 		const saved = ACCEPTED['teleward-demo']!.splice(0);
 		try {
 			expect(() => build().synth()).toThrow(/AwsSolutions/);

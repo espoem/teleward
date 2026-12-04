@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EXPIRES_AT_PATTERN, expiresAt, MAX_TTL_HOURS } from '../lib/ttl.ts';
+import { expiresAtOf } from '../../../scripts/aws-teardown-core.ts';
+import { EXPIRES_AT_TAG, expiresAt, MAX_TTL_HOURS } from '../lib/ttl.ts';
 
 describe('expiresAt', () => {
 	const now = new Date('2026-12-04T10:15:30.123Z');
@@ -9,7 +10,8 @@ describe('expiresAt', () => {
 		['4', '2026-12-04T14:15:30Z'],
 	])('adds %s hours in UTC with seconds precision', (hours, expected) => {
 		expect(expiresAt(now, hours)).toBe(expected);
-		expect(expected).toMatch(EXPIRES_AT_PATTERN);
+		// The one contract: the teardown reads back exactly the instant the stack wrote.
+		expect(expiresAtOf({ tags: { [EXPIRES_AT_TAG]: expected } })?.toISOString()).toBe(new Date(expected).toISOString());
 	});
 
 	it('rolls over midnight', () => {
