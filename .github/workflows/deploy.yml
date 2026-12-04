@@ -57,13 +57,21 @@ jobs:
             echo "teardown.yml is '${state}' on ${REPO}: enable it, or GitHub never starts the hourly run." >&2
             exit 1
           fi
-          last="$(gh run list --repo "${REPO}" --workflow teardown.yml --branch main --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty')"
-          if [[ -z "${last}" ]] || (( $(date +%s) - $(date -d "${last}" +%s) > 10800 )); then
-            echo "No successful teardown run in the last 3 hours (last: ${last:-never}). Run it once by hand and wait for the hourly one:" >&2
+          # A run counts only when its `teardown` job itself succeeded: that job runs in the production-teardown environment and
+          # assumes the teardown role, so it proves the environment, the role and its trust. A run whose job was skipped (no
+          # variable, a deploy in progress) is not a heartbeat.
+          proven=""
+          while read -r id created; do
+            if (( $(date +%s) - $(date -d "${created}" +%s) > 10800 )); then break; fi
+            conclusion="$(gh api "repos/${REPO}/actions/runs/${id}/jobs" --jq '[.jobs[] | select(.name == "teardown") | .conclusion] | first // ""')"
+            if [[ "${conclusion}" == "success" ]]; then proven="${created}"; break; fi
+          done < <(gh run list --repo "${REPO}" --workflow teardown.yml --branch main --status success --limit 5 --json databaseId,createdAt --jq '.[] | "\(.databaseId) \(.createdAt)"')
+          if [[ -z "${proven}" ]]; then
+            echo "No teardown run in the last 3 hours whose teardown job succeeded (it assumes the teardown role in the production-teardown environment). If the first run cannot assume the role, check the role's trust conditions (sub, ref, job_workflow_ref); nothing has been created yet. Run it once by hand:" >&2
             echo "  gh workflow run teardown.yml --ref main -f dry_run=true" >&2
             exit 1
           fi
-          echo "The teardown is armed (last successful run ${last})."
+          echo "The teardown is armed (last proof ${proven})."
 
   deploy:
     needs: armed

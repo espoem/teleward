@@ -47,6 +47,9 @@ describe('the deploy workflow arms the teardown first', () => {
 		expect(armed).toContain('actions/workflows/teardown.yml');
 		expect(armed).toContain('"${state}" != "active"');
 		expect(armed).toContain('--status success');
+		// The run is not enough: its teardown job must have succeeded, which proves the environment and the role.
+		expect(armed).toContain('select(.name == "teardown")');
+		expect(armed).toContain('"${conclusion}" == "success"');
 		expect(armed).toContain('> 10800');
 		expect(armed).toContain('actions: read');
 		expect(armed).not.toContain('id-token');
@@ -90,10 +93,12 @@ describe('the expiry counts from the end of the deploy', () => {
 		expect(last).toContain('"${STACK}-registry" "${STACK}"');
 	});
 
-	it('does not tear down while a deploy run is in progress, queued or waiting', () => {
+	it('does not tear down while a deploy run is in progress or queued, but not for one waiting on the approval', () => {
 		expect(teardown).toMatch(/\n {2}teardown:\n {4}name: teardown\n {4}needs: idle/);
 		expect(teardown).toContain("needs.idle.outputs.busy != 'true'");
-		for (const status of ['in_progress', 'queued', 'waiting']) expect(teardown).toContain(status);
+		for (const status of ['in_progress', 'queued']) expect(teardown).toContain(status);
+		// A run waiting for approval can wait for 30 days; it would silence every hourly teardown meanwhile.
+		expect(teardown).not.toMatch(/for status in [^;]*waiting/);
 		expect(teardown).toContain('--workflow deploy.yml');
 	});
 });

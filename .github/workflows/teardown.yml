@@ -51,7 +51,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           busy=false
-          for status in in_progress queued waiting; do
+          for status in in_progress queued; do
             count="$(gh run list --repo "${REPO}" --workflow deploy.yml --status "${status}" --json databaseId --jq length)"
             [[ "${count}" == "0" ]] || busy=true
           done

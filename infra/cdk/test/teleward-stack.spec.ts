@@ -534,6 +534,22 @@ describe('the permissions boundary and the project bootstrap', () => {
 			expect(JSON.stringify(role.Properties['PermissionsBoundary'])).toContain('policy/teleward-boundary');
 	});
 
+	// The execution policy lets CloudFormation delete these only when they carry project=teleward; without the tag the
+	// stack would stick in DELETE_FAILED and the endpoints would keep billing.
+	it.each([
+		'AWS::EC2::VPC',
+		'AWS::EC2::Subnet',
+		'AWS::EC2::InternetGateway',
+		'AWS::EC2::RouteTable',
+		'AWS::EC2::VPCEndpoint',
+		'AWS::EC2::SecurityGroup',
+	])('tags every %s with project=teleward, which its tag-scoped delete needs', (type) => {
+		const resources = values(template.findResources(type));
+		expect(resources.length).toBeGreaterThan(0);
+		for (const resource of resources)
+			expect(resource.Properties['Tags']).toContainEqual({ Key: 'project', Value: 'teleward' });
+	});
+
 	it('has the roles the stack needs to be checked at all', () => {
 		expect(values(template.findResources('AWS::IAM::Role')).length).toBeGreaterThanOrEqual(6);
 	});

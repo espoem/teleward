@@ -249,8 +249,35 @@ describe('the CDK execution policies', () => {
 	});
 
 	// Without the boundary an inline `Action: *` policy on a `teleward-x` role is an administrator (review F1).
+	// IAM offers the key `iam:PermissionsBoundary` on these role actions only (service authorization reference for IAM,
+	// read 2026-12-04). On any other action the key is absent from the request, so a condition on it denies the call.
+	const BOUNDARY_KEY_ACTIONS = [
+		'iam:AttachRolePolicy',
+		'iam:CreateRole',
+		'iam:DeleteRole',
+		'iam:DeleteRolePermissionsBoundary',
+		'iam:DeleteRolePolicy',
+		'iam:DetachRolePolicy',
+		'iam:PutRolePermissionsBoundary',
+		'iam:PutRolePolicy',
+		'iam:UpdateAssumeRolePolicy',
+		'iam:UpdateRole',
+		'iam:UpdateRoleDescription',
+	];
+
+	it('puts the boundary condition only on actions that carry the key, and leaves tagging unconditioned', () => {
+		for (const statement of allowed(statements).filter(
+			(s) => s.Condition?.['StringEquals']?.['iam:PermissionsBoundary'],
+		))
+			for (const action of statement.Action ?? []) expect(BOUNDARY_KEY_ACTIONS).toContain(action);
+		const tags = statements.find((s) => s.Sid === 'TagRoles');
+		expect(tags?.Action).toEqual(['iam:TagRole', 'iam:UntagRole']);
+		expect(tags?.Condition).toBeUndefined();
+		expect(tags?.Resource).toBe(`arn:aws:iam::${ACCOUNT}:role/teleward-*`);
+	});
+
 	it('allow every IAM role write only while the role carries the permissions boundary', () => {
-		const writes = /^iam:(Create|Delete|Put|Attach|Detach|Tag|Untag|Update)/;
+		const writes = /^iam:(Create|Delete|Put|Attach|Detach|Update)/;
 		const writers = allowed(statements).filter((s) =>
 			s.Action?.some((a) => writes.test(a) && !/ServiceLinked/.test(a)),
 		);

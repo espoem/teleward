@@ -507,13 +507,19 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'iam:DetachRolePolicy',
 				'iam:PutRolePermissionsBoundary',
 				'iam:PutRolePolicy',
-				'iam:TagRole',
-				'iam:UntagRole',
 				'iam:UpdateAssumeRolePolicy',
 				'iam:UpdateRole',
 			],
 			Resource: roles,
 			Condition: { StringEquals: { 'iam:PermissionsBoundary': boundary } },
+		},
+		{
+			// IAM does not offer `iam:PermissionsBoundary` on tagging (service authorization reference, read 2026-12-04), so a
+			// condition on it would deny the tags CDK puts on every role it creates. Tags cannot widen what a role may do.
+			Sid: 'TagRoles',
+			Effect: 'Allow',
+			Action: ['iam:TagRole', 'iam:UntagRole'],
+			Resource: roles,
 		},
 		{
 			Sid: 'ReadRoles',

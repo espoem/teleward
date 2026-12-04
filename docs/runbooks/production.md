@@ -70,7 +70,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it evaluates the documents and creates nothing). The script runs 34 cases, among them: a role is created only with the boundary, never over `teleward-github-*`, and the boundary cannot be removed or changed; a stack role cannot create roles or assume the bootstrap roles; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles; the teardown role deletes only tagged resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it evaluates the documents and creates nothing). The script runs 37 cases, among them: a role is created only with the boundary, never over `teleward-github-*`, and the boundary cannot be removed or changed; a stack role cannot create roles or assume the bootstrap roles; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles; the teardown role deletes only tagged resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
@@ -148,7 +148,7 @@ JSON
 gh api -X PUT repos/espoem/teleward/actions/permissions/workflow --field default_workflow_permissions=read --field can_approve_pull_request_reviews=false
 ```
 
-Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts), and enable the schedule's workflow if GitHub lists it as disabled:
+Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts; its `teardown` job must succeed, which proves the environment, the role and its trust conditions). If that first run cannot assume the role, suspect the `sub`, `ref` and `job_workflow_ref` conditions of the trust document; nothing has been created yet, so the failure is safe, and enable the schedule's workflow if GitHub lists it as disabled:
 
 ```sh
 gh workflow run teardown.yml --ref main -f dry_run=true
@@ -227,7 +227,7 @@ curl -sS https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/curre
 
 ## 11. Tear down
 
-The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed, or that is older than 8 hours, and retries every stack stuck in `DELETE_FAILED`. It skips a stack a deploy is still creating or updating, and does nothing while a run of `deploy.yml` is in progress, queued or waiting. It runs in the `production-teardown` environment, which has no reviewer and is limited to `main`.
+The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed, or that is older than 8 hours, and retries every stack stuck in `DELETE_FAILED`. It skips a stack a deploy is still creating or updating, and does nothing while a run of `deploy.yml` is in progress or queued. It runs in the `production-teardown` environment, which has no reviewer and is limited to `main`.
 
 The order inside a run: snapshot the database; delete the stack; if the delete ends in `DELETE_FAILED` (Express leaves its load balancer in the stack's subnets, which blocks the VPC), sweep the Express leftovers and delete the stack again, up to three times; sweep once more. The leftovers are found by tag (`project=teleward` and `stage=<stage>`, through the Resource Groups Tagging API) as well as in the stack outputs, so they are found when the stack is already gone, when a deploy failed before it wrote its outputs, and after an interrupted run. A run with `--expired` also sweeps every stage that has tagged resources and no stack. A refused delete (an untagged resource the role may not touch) is reported and the others still go. To remove one now, or to look first:
 
