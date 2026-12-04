@@ -3,7 +3,6 @@
 // that maps groups to SMART scopes, and one seeded user per role (clinicians enrolled with TOTP). It writes the
 // git-excluded `.env.local` at the repository root. See docs/adr/0003-identity-and-token-handling.md.
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { parseEnv } from 'node:util';
 import * as cognito from '@aws-sdk/client-cognito-identity-provider';
 import * as lambda from '@aws-sdk/client-lambda';
@@ -11,11 +10,14 @@ import { strToU8, zipSync } from 'fflate';
 import * as otpauth from 'otpauth';
 import * as z from 'zod/mini';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
+import { preTokenGenerationFiles } from './pre-token-bundle.ts';
 import { writePrivateFile } from './private-file.ts';
 import { acquireLock } from './run-lock.ts';
 import { hasPreTokenTrigger, poolUpdateInput } from './user-pool-update.ts';
 import {
+	cognitoScopeName,
 	DEFAULT_RESOURCE_SERVER as RESOURCE_SERVER,
+	requestableScope,
 	ROLES,
 	SMART_SCOPES,
 	type Role,
@@ -96,18 +98,10 @@ async function ensurePool(): Promise<string> {
 	return required(created.UserPool?.Id, 'user pool id');
 }
 
-const stripTypes = (url: string) => stripTypeScriptTypes(readFileSync(new URL(url, import.meta.url), 'utf8'));
-
-/** The Lambda: scripts/pre-token-generation.ts and the shared scopes module, types stripped, as ES modules. */
+/** The Lambda: scripts/pre-token-generation.ts and the shared scopes module, as ES modules. */
 function preTokenGenerationZip(): Uint8Array {
-	const handler = stripTypes('./pre-token-generation.ts').replace(
-		/'\.\.\/packages\/domain\/src\/identity\/scopes\.ts'/,
-		"'./scopes.mjs'",
-	);
-	return zipSync({
-		'index.mjs': strToU8(handler),
-		'scopes.mjs': strToU8(stripTypes('../packages/domain/src/identity/scopes.ts')),
-	});
+	const files = preTokenGenerationFiles();
+	return zipSync(Object.fromEntries(Object.entries(files).map(([name, content]) => [name, strToU8(content)])));
 }
 
 async function ensurePreTokenLambda(poolId: string): Promise<string> {
@@ -205,9 +199,9 @@ async function configurePool(poolId: string): Promise<void> {
 		idp.send(new cognito.CreateGroupCommand({ UserPoolId: poolId, GroupName: STATION_GROUP })),
 	);
 	const resourceServer = { UserPoolId: poolId, Identifier: RESOURCE_SERVER, Name: 'teleward SMART on FHIR' };
-	const scopes = [...SMART_SCOPES, 'openid'].map((ScopeName) => ({
-		ScopeName,
-		ScopeDescription: `SMART on FHIR scope ${ScopeName}`,
+	const scopes = [...SMART_SCOPES, 'openid'].map((scope) => ({
+		ScopeName: cognitoScopeName(scope),
+		ScopeDescription: `SMART on FHIR scope ${scope}`,
 	}));
 	const existing = await ignoring('ResourceNotFoundException', () =>
 		idp.send(new cognito.DescribeResourceServerCommand({ UserPoolId: poolId, Identifier: RESOURCE_SERVER })),
@@ -241,7 +235,7 @@ const ensureSpaClient = (poolId: string) =>
 		ExplicitAuthFlows: ['ALLOW_REFRESH_TOKEN_AUTH'],
 		AllowedOAuthFlows: ['code'],
 		AllowedOAuthFlowsUserPoolClient: true,
-		AllowedOAuthScopes: ['openid', 'email', ...SMART_SCOPES.map((scope) => `${RESOURCE_SERVER}/${scope}`)],
+		AllowedOAuthScopes: ['openid', 'email', ...SMART_SCOPES.map((scope) => requestableScope(scope, RESOURCE_SERVER))],
 		CallbackURLs: [`${env.WEB_ORIGIN}/auth/callback`],
 		LogoutURLs: [`${env.WEB_ORIGIN}/`],
 		SupportedIdentityProviders: ['COGNITO'],

@@ -11,6 +11,8 @@ export interface DirectoryConsumerProps {
 	code: lambda.Code;
 	/** Environment for the function, including DATABASE_URL. The deploy ticket supplies it from a secret. */
 	environment: Record<string, string>;
+	/** Lambda layers, such as the ADOT layer (ticket 17). */
+	layers?: lambda.ILayerVersion[];
 	/** Bus that receives provider.upserted from proxyloom. Optional: without it the queue is fed by another producer. */
 	eventBus?: events.IEventBus;
 	/** Receives per message before it goes to the dead-letter queue. */
@@ -48,6 +50,7 @@ export class DirectoryConsumer extends Construct {
 			timeout: FUNCTION_TIMEOUT,
 			memorySize: 256,
 			environment: props.environment,
+			...(props.layers ? { layers: props.layers } : {}),
 		});
 		this.handler.addEventSource(
 			new SqsEventSource(this.queue, {

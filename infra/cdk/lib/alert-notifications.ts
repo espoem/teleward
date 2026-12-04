@@ -11,6 +11,8 @@ export interface AlertNotificationsProps {
 	code: lambda.Code;
 	/** Environment for the function, including DATABASE_URL. The deploy ticket supplies it from a secret. */
 	environment: Record<string, string>;
+	/** Lambda layers, such as the ADOT layer (ticket 17). */
+	layers?: lambda.ILayerVersion[];
 	/** The bus the api's outbox relay publishes to (`EVENT_BUS_NAME`). */
 	eventBus: events.IEventBus;
 }
@@ -50,6 +52,7 @@ export class AlertNotifications extends Construct {
 			timeout: FUNCTION_TIMEOUT,
 			memorySize: 256,
 			environment: props.environment,
+			...(props.layers ? { layers: props.layers } : {}),
 		});
 		this.handler.addEventSource(
 			new SqsEventSource(this.queue, {

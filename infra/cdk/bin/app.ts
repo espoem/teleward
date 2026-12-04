@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+import * as z from 'zod/mini';
+import { buildApp } from '../lib/teleward-app.ts';
+
+// The CLI passes `-c key=value` and cdk.json's context to the app as this JSON object.
+const context = z.parse(z.record(z.string(), z.unknown()), JSON.parse(process.env['CDK_CONTEXT_JSON'] ?? '{}'));
+buildApp(context);
