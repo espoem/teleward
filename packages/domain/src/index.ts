@@ -1,9 +1,11 @@
 export { createDomainEvent, type DomainEvent } from './shared/domain-event.js';
 export {
+	cognitoScopeName,
 	DEFAULT_RESOURCE_SERVER,
 	DEMO_PATIENT_ID,
 	normalizeScope,
 	OIDC_SCOPES,
+	requestableScope,
 	ROLE_SCOPES,
 	ROLES,
 	scopesOfClaim,

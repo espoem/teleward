@@ -51,8 +51,11 @@ export const relations = defineRelations(schema);
 export type DatabaseRelations = ExtractTablesWithRelations<{}, typeof schema>;
 export type Database = NodePgDatabase<DatabaseRelations>;
 
+/** A deployment sets PGHOST, PGUSER, PGDATABASE and PGPASSWORD instead of one URL; node-postgres reads them itself. */
+const MISSING_DATABASE = 'DATABASE_URL (or PGHOST) is not set (mise.toml sets the local DATABASE_URL)';
+
 export function createDatabasePool(connectionString = process.env.DATABASE_URL): Pool {
-	if (!connectionString) throw new Error('DATABASE_URL is not set (mise.toml sets the local one)');
+	if (!connectionString && !process.env.PGHOST) throw new Error(MISSING_DATABASE);
 	const pool = new Pool({
 		connectionString,
 		// Fail fast instead of hanging on a host that drops packets, so /health can answer 503.
@@ -90,7 +93,7 @@ export async function runMigrations(
 	migrationsFolder = getMigrationsFolder(),
 	signal?: AbortSignal,
 ): Promise<void> {
-	if (!connectionString) throw new Error('DATABASE_URL is not set (mise.toml sets the local one)');
+	if (!connectionString && !process.env.PGHOST) throw new Error(MISSING_DATABASE);
 	signal?.throwIfAborted();
 	// Owning the socket lets an abort close the session while a query waits on the server.
 	const socket = new Socket();

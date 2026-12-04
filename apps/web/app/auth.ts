@@ -35,7 +35,9 @@ const SCOPE = [
 		'user/Appointment.*',
 		'launch',
 		'fhirUser',
-	].map((scope) => `teleward/${scope}`),
+		// Real Cognito rejects "/" in a scope name, so the request carries the dotted form (`teleward/user.*.read`);
+		// the api and the trigger map it back with `normalizeScope` in @teleward/domain.
+	].map((scope) => `teleward/${scope.replaceAll('/', '.')}`),
 ].join(' ');
 
 export type Role = 'doctor' | 'nurse' | 'patient';

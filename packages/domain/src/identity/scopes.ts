@@ -33,14 +33,28 @@ export const DEFAULT_RESOURCE_SERVER = 'teleward';
 const KNOWN: readonly string[] = [...SMART_SCOPES, ...OIDC_SCOPES];
 
 /**
+ * The name Cognito stores for a SMART scope under the resource server. Real Cognito rejects `/` in a scope name (the
+ * API pattern is `[\x21\x23-\x2E\x30-\x5B\x5D-\x7E]+`), so `user/*.read` becomes `user.*.read` and a token carries
+ * `teleward/user.*.read`. floci accepts both forms.
+ */
+export const cognitoScopeName = (scope: string): string => scope.replaceAll('/', '.');
+
+/** The scope an app client requests: the resource server prefix, then the Cognito form of the SMART name. */
+export const requestableScope = (scope: string, resourceServer: string): string =>
+	`${resourceServer}/${cognitoScopeName(scope)}`;
+
+const FROM_COGNITO_NAME = new Map(SMART_SCOPES.map((scope) => [cognitoScopeName(scope), scope]));
+
+/**
  * The canonical name of one scope: the resource server prefix is stripped, then the name must match a known
- * scope exactly. Anything else (a foreign prefix, stray whitespace, another case, an unknown name) is
- * `undefined`, never repaired.
+ * scope exactly, in the SMART form or (after a prefix only) the Cognito form. Anything else (a foreign prefix, stray
+ * whitespace, another case, an unknown name) is `undefined`, never repaired.
  */
 export function normalizeScope(scope: string, resourceServer: string): string | undefined {
 	const prefix = `${resourceServer}/`;
-	const name = scope.startsWith(prefix) ? scope.slice(prefix.length) : scope;
-	return KNOWN.includes(name) ? name : undefined;
+	if (!scope.startsWith(prefix)) return KNOWN.includes(scope) ? scope : undefined;
+	const name = scope.slice(prefix.length);
+	return KNOWN.includes(name) ? name : FROM_COGNITO_NAME.get(name);
 }
 
 /** The canonical scopes in a space-delimited `scope` claim. Unknown or malformed entries are dropped. */

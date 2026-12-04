@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
-import { apiUrl, loadEnv } from './support/env.ts';
+import { apiUrl, loadEnv, remote } from './support/env.ts';
 
 // Loads `.env.local` into process.env, which the web servers below inherit.
 loadEnv();
@@ -143,19 +143,22 @@ export default defineConfig({
 		video: 'retain-on-failure',
 		screenshot: 'only-on-failure',
 	},
-	projects: webcam
-		? [
-				{ name: 'webcam-chromium', use: chromiumFakeCamera, testMatch: /webcam/ },
-				{ name: 'webcam-firefox', use: firefoxFakeCamera, testMatch: /webcam/ },
-				// WebKit watches; the patient captures in Chromium (WebKit has no fake camera).
-				{ name: 'webcam-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /webcam/ },
-			]
-		: media
+	projects: remote
+		? [{ name: 'cognito-remote', use: { ...devices['Desktop Chrome'] }, testMatch: /scopes|mfa|ws-idle/ }]
+		: webcam
 			? [
-					{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
-					{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
-					{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
+					{ name: 'webcam-chromium', use: chromiumFakeCamera, testMatch: /webcam/ },
+					{ name: 'webcam-firefox', use: firefoxFakeCamera, testMatch: /webcam/ },
+					// WebKit watches; the patient captures in Chromium (WebKit has no fake camera).
+					{ name: 'webcam-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /webcam/ },
 				]
-			: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid|webcam/ }],
-	webServer: webcam ? webcamServers : media ? mediaServers : apiServers,
+			: media
+				? [
+						{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
+						{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
+						{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
+					]
+				: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid|webcam/ }],
+	// A remote run drives the deployed stack: nothing starts locally.
+	webServer: remote ? [] : webcam ? webcamServers : media ? mediaServers : apiServers,
 });

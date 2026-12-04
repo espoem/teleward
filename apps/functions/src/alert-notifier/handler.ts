@@ -2,7 +2,7 @@ import { propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from '@ope
 import { Pool } from 'pg';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { AlertCloudEvent } from '@teleward/monitoring-protocol';
-import { getConfig } from '../directory-consumer/config.js';
+import { createPool } from '../database.js';
 import { initTelemetry, type FunctionTelemetry } from '../telemetry.js';
 import { summaryOf } from './summary.js';
 
@@ -148,7 +148,7 @@ let entry: ReturnType<typeof createLambdaHandler> | undefined;
 export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
 	if (!entry) {
 		const telemetry = initTelemetry();
-		const pool = new Pool({ connectionString: getConfig().DATABASE_URL, max: 2 });
+		const pool = await createPool();
 		pool.on('error', (error) => console.error('alert notifier pool error:', error.name));
 		entry = createLambdaHandler(createAlertNotifier(pool), telemetry);
 	}

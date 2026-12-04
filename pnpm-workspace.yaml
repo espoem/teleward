@@ -7,6 +7,8 @@ packages:
 # pnpm 12 runs no dependency build scripts unless listed here.
 allowBuilds:
   cpu-features: false
+  # The binary comes from the platform package; the install script only checks it.
+  esbuild: false
   '@openrouter/sdk': false
   nx: true
   protobufjs: false

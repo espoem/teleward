@@ -1,0 +1,11 @@
+{
+	"app": "node bin/app.ts",
+	"output": "cdk.out",
+	"toolkitStackName": "teleward-toolkit",
+	"context": {
+		"@aws-cdk/core:bootstrapQualifier": "tlward",
+		"@aws-cdk/core:checkSecretUsage": true,
+		"@aws-cdk/aws-iam:minimizePolicies": true,
+		"@aws-cdk/core:validateSnapshotRemovalPolicy": true
+	}
+}
