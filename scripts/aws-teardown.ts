@@ -42,7 +42,7 @@ import {
 	type ManagedArns,
 	type StackSummary,
 } from './aws-teardown-core.ts';
-import { tearDownStack, type Backend, type StackReport } from './aws-teardown-run.ts';
+import { outcomeOf, tearDownStack, type Backend, type StackReport } from './aws-teardown-run.ts';
 
 const REGION = 'eu-north-1';
 
@@ -305,13 +305,10 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 			console.error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
+	const outcome = outcomeOf(reports);
+	if (outcome.failed) failed = true;
+	for (const warning of outcome.warnings) console.error(warning);
 	for (const report of reports) {
-		if (report.leftoversRemaining.length > 0) failed = true;
-		// A recorded resource that was left on purpose still bills (a shared load balancer): that is a failure to look at.
-		for (const skipped of report.skipped) {
-			failed = true;
-			console.error(`WARNING ${report.stack}: left in place, ${skipped.arn}: ${skipped.reason}`);
-		}
 		console.log(
 			JSON.stringify({
 				...report,

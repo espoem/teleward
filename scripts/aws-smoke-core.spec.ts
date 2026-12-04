@@ -169,6 +169,14 @@ describe('the notifier log line (gap G-17, positive proof)', () => {
 		expect(judgeNotifierLog([applied.replace('sent', outcome)], IDS.valid).join(' ')).toMatch(/did not apply/),
 	);
 
+	it('reads the line when the log format escaped its quotes (JSON logging)', () =>
+		expect(
+			judgeNotifierLog(
+				[`{"message":"alert notification {\\"eventId\\":\\"${IDS.valid}\\",\\"outcome\\":\\"sent\\"}"}`],
+				IDS.valid,
+			),
+		).toEqual([]));
+
 	it('ignores a line that mentions the id but is not the notifier line', () =>
 		expect(judgeNotifierLog([`something ${IDS.valid} "outcome":"sent"`], IDS.valid)).toHaveLength(1));
 });

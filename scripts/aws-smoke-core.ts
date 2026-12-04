@@ -85,7 +85,9 @@ export function judgeDeadLetters(bodies: readonly string[], events: PipelineEven
 export function judgeNotifierLog(messages: readonly string[], validId: string): string[] {
 	const line = messages.find((message) => message.includes('alert notification ') && message.includes(validId));
 	if (!line) return ['the notifier never logged the valid event: the rule, the queue or the function dropped it'];
-	return /"outcome":"sent"/.test(line) ? [] : [`the notifier did not apply the valid event: ${line.slice(0, 200)}`];
+	return /\\?"outcome\\?":\\?"sent\\?"/.test(line)
+		? []
+		: [`the notifier did not apply the valid event: ${line.slice(0, 200)}`];
 }
 
 /**

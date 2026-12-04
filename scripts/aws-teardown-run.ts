@@ -155,6 +155,17 @@ async function removeLeftovers(backend: Backend, recorded: ManagedArns, stack: s
  * Tears one stack down. Safe to run twice and to run twice at once: every step first looks at what exists, treats
  * "already gone" as done, and the snapshot name is fixed by the deployment, so two runs make one snapshot.
  */
+/**
+ * What the process reports after every stack was handled: a leftover that remains, and a recorded resource that was
+ * left on purpose (a shared load balancer still bills), both fail the run and print as warnings.
+ */
+export function outcomeOf(reports: readonly StackReport[]): { failed: boolean; warnings: string[] } {
+	const warnings = reports.flatMap((report) =>
+		report.skipped.map((skipped) => `WARNING ${report.stack}: left in place, ${skipped.arn}: ${skipped.reason}`),
+	);
+	return { failed: warnings.length > 0 || reports.some((report) => report.leftoversRemaining.length > 0), warnings };
+}
+
 export async function tearDownStack(backend: Backend, name: string, o: RunOptions): Promise<StackReport> {
 	const report: StackReport = {
 		stack: name,

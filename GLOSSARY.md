@@ -18,7 +18,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Access token**: the short-lived JWT (RS256) issued by Cognito that the api verifies to authorize a request. It carries `client_id`, `token_use=access`, `cognito:groups` and the SMART scopes in `scope`. The web app keeps it in memory only.
 - **ID token**: the JWT carrying identity claims (email, groups) used by the web to display the signed-in user's role.
 - **PKCE**: Proof Key for Code Exchange; the S256 challenge/verifier pair that lets a public SPA client use the authorization-code flow without a client secret.
-- **MFA (TOTP)**: a second sign-in factor, a time-based one-time code from an authenticator app. Doctors and nurses are enrolled; patients are not.
+- **MFA (TOTP)**: a second sign-in factor, a time-based one-time code from an authenticator app. On the local pool doctors and nurses are enrolled and patients are not; the deployed pool requires it for everyone (ADR 0016).
 - **SMART scope**: an OAuth scope following SMART on FHIR (e.g. `patient/*.read`, `user/*.read`, `launch`, `openid`, `fhirUser`) granting least-privilege access to FHIR resources.
 
 ## Scheduling

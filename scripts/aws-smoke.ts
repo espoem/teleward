@@ -114,16 +114,7 @@ async function pipeline(o: StackOutputs): Promise<string[]> {
 	const logStop = Date.now() + 5 * 60_000;
 	let notifierProblems = judgeNotifierLog(seen, events.valid.id);
 	while (notifierProblems.length > 0 && Date.now() < logStop) {
-		const { events: found } = await logs
-			.send(
-				new FilterLogEventsCommand({
-					logGroupName: o.AlertNotifierLogGroup,
-					filterPattern: `"${events.valid.id}"`,
-					startTime: Date.now() - 10 * 60_000,
-				}),
-			)
-			.catch(() => ({ events: [] }));
-		seen.push(...(found ?? []).map((entry) => entry.message ?? ''));
+		seen.push(...(await notifierLines(logs, o.AlertNotifierLogGroup, events.valid.id)));
 		notifierProblems = judgeNotifierLog(seen, events.valid.id);
 		if (notifierProblems.length > 0) await sleep(10_000);
 	}
@@ -159,6 +150,33 @@ async function pipeline(o: StackOutputs): Promise<string[]> {
 		);
 	}
 	return [...notifierProblems, ...judgeDeadLetters(parked, events).problems];
+}
+
+/**
+ * Every line of the notifier's log group that names the event. FilterLogEvents can return an empty page with a
+ * token, so the pages are followed. Only a missing group is "no lines yet"; a denied or throttled call must fail the
+ * smoke with its own error, not as "the notifier never logged".
+ */
+async function notifierLines(logs: CloudWatchLogsClient, logGroupName: string, eventId: string): Promise<string[]> {
+	const lines: string[] = [];
+	let nextToken: string | undefined;
+	try {
+		do {
+			const page = await logs.send(
+				new FilterLogEventsCommand({
+					logGroupName,
+					filterPattern: `"${eventId}"`,
+					startTime: Date.now() - 10 * 60_000,
+					...(nextToken ? { nextToken } : {}),
+				}),
+			);
+			lines.push(...(page.events ?? []).map((entry) => entry.message ?? ''));
+			nextToken = page.nextToken;
+		} while (nextToken);
+	} catch (error) {
+		if (!(error instanceof Error) || error.name !== 'ResourceNotFoundException') throw error;
+	}
+	return lines;
 }
 
 async function describePool(o: StackOutputs) {

@@ -36,7 +36,10 @@ export interface PasswordStep {
 	verifier: string;
 }
 
-async function passwordStep(account: Pick<Account, 'email' | 'password'>, scope: string): Promise<PasswordStep> {
+export async function afterPassword(
+	account: Pick<Account, 'email' | 'password'>,
+	scope: string,
+): Promise<PasswordStep> {
 	const verifier = oauth.generateRandomCodeVerifier();
 	const params = {
 		response_type: 'code',
@@ -65,9 +68,6 @@ async function passwordStep(account: Pick<Account, 'email' | 'password'>, scope:
 	return { asksForCode: /name="code"/.test(page), code, status: response.status, page, submit, verifier };
 }
 
-/** The password step alone, for a test that asserts the hosted login does not hand out a code without the second factor. */
-export const afterPassword = passwordStep;
-
 /**
  * Runs the authorization-code flow with PKCE against the hosted login without the web app, so a test can
  * craft the `scope` parameter. Returns the access token. Real Cognito answers the password with a second-factor
@@ -78,7 +78,7 @@ export async function signInRequesting(
 	account: Pick<Account, 'email' | 'password' | 'totpSecret'>,
 	scope: string,
 ): Promise<string> {
-	const step = await passwordStep(account, scope);
+	const step = await afterPassword(account, scope);
 	let { code } = step;
 	if (remote && account.totpSecret && !step.asksForCode)
 		throw new Error('The hosted login did not ask for the TOTP code of an enrolled account (MFA is not required).');

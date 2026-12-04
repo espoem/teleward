@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { snapshotIdentifier, type LeftoverAction, type ManagedArns, type StackSummary } from './aws-teardown-core.ts';
-import { tearDownStack, type Backend, type Clock, type RunOptions } from './aws-teardown-run.ts';
+import {
+	outcomeOf,
+	tearDownStack,
+	type StackReport,
+	type Backend,
+	type Clock,
+	type RunOptions,
+} from './aws-teardown-run.ts';
 
 const ACCOUNT = '111111111111';
 const arn = (service: string, resource: string) => `arn:aws:${service}:eu-north-1:${ACCOUNT}:${resource}`;
@@ -185,6 +192,18 @@ describe('tearDownStack', () => {
 		expect(report.skipped.map((skip) => skip.arn)).toContain(LB);
 		expect(report.skipped.map((skip) => skip.arn)).toEqual(expect.arrayContaining(SGS));
 		expect(report.leftoversDeleted.map((action) => action.kind)).not.toContain('load-balancer');
+		// A balancer left on purpose still bills: it is a warning and a failed run, never a quiet success.
+		const outcome = outcomeOf([report]);
+		expect(outcome.failed).toBe(true);
+		expect(outcome.warnings.join('\n')).toContain(`WARNING teleward-demo: left in place, ${LB}`);
+	});
+
+	it('reports success only for a run that left nothing behind', () => {
+		const clean = { stack: 'teleward-demo', leftoversRemaining: [], skipped: [] } as unknown as StackReport;
+		expect(outcomeOf([clean])).toEqual({ failed: false, warnings: [] });
+		expect(
+			outcomeOf([{ ...clean, leftoversRemaining: [{ kind: 'security-group', arn: SGS[0]! }] } as never]).failed,
+		).toBe(true);
 	});
 
 	it('is idempotent: a second run finds nothing and takes no second snapshot', async () => {

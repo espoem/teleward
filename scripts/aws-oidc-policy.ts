@@ -187,7 +187,8 @@ export function deployPolicy(account: string): PolicyDocument {
 				Sid: 'SmokeNotifierLog',
 				Effect: 'Allow',
 				Action: ['logs:FilterLogEvents'],
-				Resource: [arn('logs', account, 'log-group:/teleward/*:*')],
+				// `*` also matches the `:*` stream suffix, so one entry covers the group ARN with and without it.
+				Resource: [arn('logs', account, 'log-group:/teleward/*')],
 			},
 		],
 	};
