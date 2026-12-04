@@ -44,7 +44,10 @@ export interface RuntimeConfigResult {
  * anything else throws, so a deployment never starts with a half-configured app.
  */
 export function applyRuntimeConfig(buildDir: string, env: NodeJS.ProcessEnv): RuntimeConfigResult {
-	const files = [...scriptFiles(buildDir)].map((path) => ({ path, text: readFileSync(path, 'utf8') }));
+	const files = [...scriptFiles(buildDir)].map((path) => {
+		const text = readFileSync(path, 'utf8');
+		return { path, text, original: text };
+	});
 	const result: RuntimeConfigResult = { replaced: [], unset: [] };
 	for (const [name, placeholder] of Object.entries(PLACEHOLDERS) as [RuntimeVariable, string][]) {
 		const value = env[name];
@@ -60,7 +63,8 @@ export function applyRuntimeConfig(buildDir: string, env: NodeJS.ProcessEnv): Ru
 		for (const file of holders) file.text = file.text.split(placeholder).join(value);
 		result.replaced.push(name);
 	}
-	for (const file of files) writeFileSync(file.path, file.text);
+	// Only a file that changed is written, so a container with a read-only root filesystem and no variables still starts.
+	for (const file of files) if (file.text !== file.original) writeFileSync(file.path, file.text);
 	return result;
 }
 

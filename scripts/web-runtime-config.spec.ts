@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -39,6 +39,11 @@ describe('applyRuntimeConfig', () => {
 		const result = applyRuntimeConfig(dir, { VITE_COGNITO_ISSUER: ISSUER, VITE_COGNITO_CLIENT_ID: '' });
 		expect(result.unset).toContain('VITE_COGNITO_CLIENT_ID');
 		expect(readFileSync(join(dir, 'client/assets/entry.js'), 'utf8')).toContain(PLACEHOLDERS.VITE_COGNITO_CLIENT_ID);
+	});
+
+	it('writes nothing when no variable is set, so a read-only filesystem still starts', () => {
+		for (const file of ['client/assets/entry.js', 'server/index.js']) chmodSync(join(dir, file), 0o444);
+		expect(applyRuntimeConfig(dir, {}).replaced).toEqual([]);
 	});
 
 	it('is idempotent: a restart of the same container finds the value already in place', () => {
