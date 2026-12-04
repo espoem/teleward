@@ -28,6 +28,8 @@ export const API_PATHS_ON_WEB_ORIGIN = ['/graphql', '/stations', '/appointments'
 /** An ALB rule holds at most five condition values (the host counts as one), so the paths go into two rules. */
 const PATHS_PER_RULE = 3;
 
+export const DEFAULT_ROUTE_PRIORITY = 10_000;
+
 export interface TelewardStackProps extends StackProps {
 	/** Names the stack's resources (`teleward-<stage>-api`), so two stages can live side by side. */
 	stage: string;
@@ -42,7 +44,11 @@ export interface TelewardStackProps extends StackProps {
 	adotLayerArn?: string;
 	/** Bus that proxyloom publishes provider.upserted to. Unset: the directory consumer's queue has no producer. */
 	providerEventBusName?: string;
-	/** Listener-rule priority for the first api route. Express's own rules sit above it. */
+	/**
+	 * Listener-rule priority for the first api route. Express numbers its own rules from the bottom of the 1 to 50000
+	 * range (not documented; checked at the first deploy), so these start at 10000, where a collision is unlikely and
+	 * would show as a CloudFormation error, not as a rule that silently routes wrongly.
+	 */
 	routePriority?: number;
 	/**
 	 * The web service's public origin. It is an output of the first deploy, so the second deploy passes it back in:
@@ -228,7 +234,7 @@ export class TelewardStack extends Stack {
 			secrets: {},
 		});
 
-		routeApiPathsOnWebOrigin(this, web, api, props.routePriority ?? 1);
+		routeApiPathsOnWebOrigin(this, web, api, props.routePriority ?? DEFAULT_ROUTE_PRIORITY);
 
 		// What Express created, recorded for the teardown (scripts/aws-teardown-core.ts reads these outputs).
 		const services = [web, api, mediaGateway];

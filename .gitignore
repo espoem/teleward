@@ -31,3 +31,4 @@ build/
 infra/cdk/cdk.out/
 infra/cdk/.build/
 infra/cdk/cdk.context.json
+iam-documents/

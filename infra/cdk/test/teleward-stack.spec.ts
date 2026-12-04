@@ -237,6 +237,8 @@ describe('ECS Express Mode: web, api and media-gateway', () => {
 			expect(rule.Properties['Actions'][0].Type).toBe('forward');
 		}
 		expect(new Set(rules.map((rule) => rule.Properties['Priority'])).size).toBe(2);
+		// Far from the low numbers Express gives its own rules, so a route never takes one of them.
+		for (const rule of rules) expect(rule.Properties['Priority']).toBeGreaterThanOrEqual(10_000);
 	});
 
 	it('keeps a CloudWatch log group of one day per service, so a teardown leaves none', () => {

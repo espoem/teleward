@@ -20,6 +20,8 @@ import {
 	UpdateAssumeRolePolicyCommand,
 } from '@aws-sdk/client-iam';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildPlan, REGION, type Plan } from './aws-oidc-policy.ts';
 
@@ -94,7 +96,11 @@ async function apply(plan: Plan, iam: IAMClient): Promise<void> {
 export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
 	const { values } = parseArgs({
 		args: argv,
-		options: { apply: { type: 'boolean', default: false }, 'with-teardown-role': { type: 'boolean', default: false } },
+		options: {
+			apply: { type: 'boolean', default: false },
+			'with-teardown-role': { type: 'boolean', default: false },
+			'write-documents': { type: 'string' },
+		},
 		strict: true,
 	});
 	if (env['AWS_REGION'] !== REGION) throw new Error(`Set AWS_REGION=${REGION}`);
@@ -103,6 +109,18 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 	if (!Account) throw new Error('STS returned no account');
 	const plan = buildPlan(Account, { teardownRole: values['with-teardown-role'] });
 	console.log(JSON.stringify(plan, null, 2));
+	if (values['write-documents']) {
+		// One file per document, for `aws accessanalyzer validate-policy` (docs/runbooks/production.md, step 2).
+		const directory = values['write-documents'];
+		mkdirSync(directory, { recursive: true });
+		for (const role of plan.roles) {
+			writeFileSync(join(directory, `trust-${role.name}.json`), JSON.stringify(role.trust));
+			writeFileSync(join(directory, `identity-${role.name}.json`), JSON.stringify(role.policy));
+		}
+		for (const policy of plan.executionPolicies)
+			writeFileSync(join(directory, `identity-${policy.name}.json`), JSON.stringify(policy.document));
+		console.log(`\nWrote the documents to ${directory}`);
+	}
 	if (!values.apply) {
 		console.log('\nDry run: nothing was changed. Review the plan, then rerun with --apply.');
 		return 0;

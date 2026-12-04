@@ -164,9 +164,9 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 ## AWS deploy (ticket 17)
 
-- **TTL deploy**: a deployment that expires. The deploy workflow takes `ttl_hours` (1 to 4) and writes `expires-at` on every resource of the stacks. The deployment is not removed by the deploy itself: the nightly **Teardown** removes it once the time has passed.
+- **TTL deploy**: a deployment that expires. The deploy workflow takes `ttl_hours` (1 to 4) and writes `expires-at` on every resource of the stacks. The deployment is not removed by the deploy itself: the hourly **Teardown** removes it once the time has passed.
 - **Teardown**: the removal of an expired deployment by `scripts/aws-teardown.ts`: snapshot the database, delete the CloudFormation stacks, then remove the **Express Mode leftovers**. It is idempotent, so a rerun or a second run at once changes nothing. `--dry-run` only reports.
-- **Express Mode leftovers**: what ECS Express creates on its own and may keep after its service is deleted: the shared ALB, its listener rules, target groups and security groups, and the service log groups. The stack records their ARNs as outputs and the teardown deletes each one that still exists, except a load balancer a service of another stack still uses.
+- **Express Mode leftovers**: what ECS Express creates on its own and may keep after its service is deleted: the shared ALB, its listener rules, target groups and security groups, its managed certificate and scaling alarms, and the log groups. The stack records their ARNs as outputs and the teardown deletes each one that still exists, except a load balancer a service of another stack still uses.
 - **Cognito scope name**: how a SMART scope is spelled inside real Cognito. A resource-server scope name may not contain a slash, so `user/*.read` is `user.*.read` there and `teleward/user.*.read` in a token. `normalizeScope` maps it back to the SMART form; floci accepted the slash form.
 - **Smoke steps**: the checks the deploy workflow runs against the live stack: health of the three services, the `/rum` route, the Cognito scope and TOTP tests, an unchanged user pool after the pre-token trigger is reattached, a viewer WebSocket held for 75 s, and an alert event carried through EventBridge, SQS and the notifier Lambda with a poison event redriven to the dead-letter queue.
 
