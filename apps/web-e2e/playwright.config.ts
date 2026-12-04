@@ -105,7 +105,7 @@ export default defineConfig({
 		screenshot: 'only-on-failure',
 	},
 	projects: remote
-		? [{ name: 'cognito-remote', use: { ...devices['Desktop Chrome'] }, testMatch: /scopes|mfa/ }]
+		? [{ name: 'cognito-remote', use: { ...devices['Desktop Chrome'] }, testMatch: /scopes|mfa|ws-idle/ }]
 		: media
 			? [
 					{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },

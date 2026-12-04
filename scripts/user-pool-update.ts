@@ -4,7 +4,7 @@ import type { UpdateUserPoolCommandInput, UserPoolType } from '@aws-sdk/client-c
 // list, the e-mail configuration, the key, issuer and ACR configurations, ...). So an update restates every field that
 // DescribeUserPool returns and UpdateUserPool accepts, and changes only the pre-token-generation trigger. The unit test
 // checks the list against the SDK's own types, so a field a later SDK adds fails the typecheck until it is restated here.
-const RESTATED = [
+export const RESTATED = [
 	'Policies',
 	'DeletionProtection',
 	'AutoVerifiedAttributes',
