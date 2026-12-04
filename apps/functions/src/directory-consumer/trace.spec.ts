@@ -6,7 +6,7 @@ import type { SQSEvent } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parentContextOf } from '../telemetry.js';
 import { createDirectoryConsumer, SERVICE_NAME } from './handler.js';
-import { exampleEvent, withValue } from './fixtures.js';
+import { exampleEvent, withoutValue, withValue } from './fixtures.js';
 import type { Queryable } from './store.js';
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -98,17 +98,22 @@ describe('the directory consumer continues the trace of provider.upserted', () =
 		expect(span!.spanContext().traceId).not.toBe(TRACE_ID);
 	});
 
-	// Hostile or malformed values the propagator refuses. The published schema already rejects most of them at the
-	// boundary; the extraction must still never throw, whatever reaches it.
-	// W3C: a parser accepts a version above 00 and ignores the fields it does not know.
-	it.each([
+	// W3C: a parser accepts a version above 00 and ignores the fields it does not know. This arm of `parentContextOf` is
+	// defensive only: the published schema allows exactly four fields, so the consumer never sees these (next table).
+	const higherVersions: [string, string][] = [
 		['version 01 with an extra field', `01-${TRACE_ID}-${PARENT_ID}-01-0a0b`],
 		['version 01 with an empty extra field', `01-${TRACE_ID}-${PARENT_ID}-01-`],
-	])('parentContextOf continues the trace for %s', (_name, value) => {
+	];
+
+	it.each(higherVersions)('parentContextOf continues the trace for %s', (_name, value) => {
 		expect(trace.getSpanContext(parentContextOf(value))?.traceId).toBe(TRACE_ID);
 	});
 
-	const malformed: [string, unknown][] = [
+	// Hostile or malformed values. The published schema rejects every one of them (the pattern is exactly four lower-case
+	// hex fields), so the consumer reports the record in batchItemFailures for redelivery and the dead-letter queue, and
+	// no span exists. `parentContextOf` never throws and starts a new root for each, higher-version rows aside.
+	const hostile: [string, unknown][] = [
+		...higherVersions,
 		['empty string', ''],
 		['whitespace only', '   '],
 		['version 00 with an extra field', `00-${TRACE_ID}-${PARENT_ID}-01-extra`],
@@ -131,21 +136,27 @@ describe('the directory consumer continues the trace of provider.upserted', () =
 		['an array', [TRACEPARENT]],
 	];
 
-	it.each(malformed)('parentContextOf starts a new root for %s', (_name, value) => {
-		const parent = parentContextOf(value as string);
-		expect(trace.getSpanContext(parent)).toBeUndefined();
+	// Those the contract rejects as a higher version continue the trace in `parentContextOf` alone (table above).
+	const rootRows = hostile.filter(([name]) => !higherVersions.some(([higher]) => higher === name));
+
+	it.each(rootRows)('parentContextOf starts a new root for %s', (_name, value) => {
+		expect(trace.getSpanContext(parentContextOf(value as string))).toBeUndefined();
 	});
 
-	it.each(malformed)('the consumer span starts a new root for %s, and the record is not lost', async (_name, value) => {
+	it.each(hostile)('the consumer reports %s and records no span', async (_name, value) => {
 		const result = await createDirectoryConsumer(database, quiet)(sqs(withTraceparent(value)));
 
-		// A value the schema rejects is reported for redelivery like any invalid event; one it accepts is processed
-		// in a new root. Either way the consumer returns and records nothing under the hostile trace.
-		expect(result).toBeDefined();
-		for (const span of exporter.getFinishedSpans()) {
-			expect(span.parentSpanContext).toBeUndefined();
-			expect(span.spanContext().traceId).not.toBe(TRACE_ID);
-		}
+		expect(result.batchItemFailures).toEqual([{ itemIdentifier: 'm-1' }]);
+		expect(exporter.getFinishedSpans()).toHaveLength(0);
+	});
+
+	it('starts a trace of its own for an event without the traceparent field', async () => {
+		const result = await createDirectoryConsumer(database, quiet)(sqs(withoutValue('traceparent')));
+
+		expect(result.batchItemFailures).toEqual([]);
+		const [span] = exporter.getFinishedSpans();
+		expect(exporter.getFinishedSpans()).toHaveLength(1);
+		expect(span!.parentSpanContext).toBeUndefined();
 	});
 
 	it('keeps the example event valid for a fresh copy', () => {

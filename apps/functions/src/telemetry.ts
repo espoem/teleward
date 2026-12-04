@@ -56,7 +56,9 @@ export function initTelemetry(
 /**
  * The W3C shape, anchored (`$` without the `m` flag matches only at the end, so a trailing newline fails: the
  * propagator's own pattern accepts one). Version 00 has exactly four fields. A higher version may append fields, which
- * the propagator ignores, so they are allowed; `ff` is invalid by the spec.
+ * the propagator ignores, so they are allowed; `ff` is invalid by the spec. That higher-version arm is defensive only:
+ * both published schemas (proxyloom's `provider.upserted` and the monitoring protocol) allow exactly four fields, so
+ * an event with an extra field is rejected before it reaches here. Widening them is the contract owner's decision.
  */
 const Traceparent = z
 	.string()
