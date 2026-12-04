@@ -15,6 +15,15 @@
 		"@fontsource/barlow-condensed": "5.3.0",
 		"@fontsource/ibm-plex-mono": "5.3.0",
 		"@hookform/resolvers": "7.0.10",
+		"@opentelemetry/api": "1.10.0",
+		"@opentelemetry/core": "3.1.1",
+		"@opentelemetry/exporter-metrics-otlp-http": "0.301.2",
+		"@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+		"@opentelemetry/instrumentation": "0.301.2",
+		"@opentelemetry/instrumentation-fetch": "0.301.2",
+		"@opentelemetry/resources": "3.1.1",
+		"@opentelemetry/sdk-metrics": "3.1.1",
+		"@opentelemetry/sdk-trace": "3.1.1",
 		"@react-router/serve": "8.5.3",
 		"@reduxjs/toolkit": "2.15.0",
 		"@tanstack/ai": "1.8.0",
@@ -35,6 +44,7 @@
 		"redux-saga": "1.6.0",
 		"schema-dts": "2.1.0",
 		"sitemap": "10.0.0",
+		"web-vitals": "6.2.3",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
@@ -61,6 +71,16 @@
 				},
 				"outputs": [
 					"{projectRoot}/build"
+				],
+				"inputs": [
+					"production",
+					"^production",
+					{
+						"env": "VITE_RUM_SAMPLE_RATE"
+					},
+					{
+						"env": "VITE_RUM_PATH"
+					}
 				]
 			},
 			"typecheck": {

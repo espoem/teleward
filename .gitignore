@@ -25,3 +25,4 @@ test-output/
 # Web build output
 build/
 .react-router/
+.lighthouseci/

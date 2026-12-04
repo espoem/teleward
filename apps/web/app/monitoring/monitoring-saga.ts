@@ -2,6 +2,7 @@ import { decodeWardEvent, parseEventId, RESET_EVENT, wardEventsPath } from '@tel
 import type { EventChannel } from 'redux-saga';
 import { call, put, race, take, takeEvery } from 'redux-saga/effects';
 import { getSession } from '~/auth';
+import { withActionSpan } from '~/telemetry/trace';
 import {
 	keepSubscribed,
 	openStream,
@@ -111,12 +112,11 @@ function* acknowledge(deps: MonitoringDeps, action: ReturnType<typeof acknowledg
 	const token = deps.accessToken();
 	try {
 		if (!token) throw new Error('not signed in');
+		// The click is the root of one trace: the api continues it through the outbox to the notification.
 		const result: Awaited<ReturnType<typeof acknowledgeAlert>> = yield call(
-			acknowledgeAlert,
-			deps.apiBase(),
-			token,
-			id,
-			deps.requestTimeoutMs,
+			withActionSpan,
+			'click acknowledge-alert',
+			() => acknowledgeAlert(deps.apiBase(), token, id, deps.requestTimeoutMs),
 		);
 		yield put(acknowledgeSucceeded(result));
 	} catch {
