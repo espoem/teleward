@@ -1,11 +1,12 @@
 name: teardown
 
-# Removes disposable AWS deployments: every stack whose `expires-at` tag has passed (nightly, and on request), or one
+# Removes disposable AWS deployments: every stack whose `expires-at` tag has passed (hourly, and on request), or one
 # named stack. Takes an RDS snapshot first and removes the ECS Express Mode leftovers after. Idempotent: safe to rerun.
 # Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
 on:
   schedule:
-    - cron: "17 2 * * *"
+    # Hourly: a deployment lives at most ttl_hours plus one hour. A run with nothing expired only lists stacks.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       stack:
@@ -34,9 +35,12 @@ env:
 jobs:
   teardown:
     name: teardown
-    # Forks neither have the role nor should run a nightly job; until the owner creates the role and sets the variable
-    # (docs/runbooks/production.md, step 4) the nightly run has nothing to assume and is skipped, not failed.
-    if: ${{ github.repository == 'espoem/teleward' && vars.AWS_TEARDOWN_ROLE_ARN != '' }}
+    # Forks neither have the role nor should run a schedule; until the owner creates the role and sets the variable
+    # (docs/runbooks/production.md, step 4) the scheduled run has nothing to assume and is skipped, not failed.
+    # `production-teardown` is an environment with no reviewer (a schedule cannot wait for one) and a branch policy of
+    # `main` only; it gives the OIDC token a subject the teardown role can trust (docs/adr/0016).
+    if: ${{ github.repository == 'espoem/teleward' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' }}
+    environment: production-teardown
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -52,10 +56,10 @@ jobs:
           cache: true
       - name: Install the script dependencies
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the nightly run has no environment (an approval would block it); the token only reads @espoem packages and reaches this step alone
+          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: pnpm install --frozen-lockfile --filter @teleward/scripts...
-      - name: Assume the teardown role (GitHub OIDC, main branch only)
+      - name: Assume the teardown role (GitHub OIDC, the production-teardown environment)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}

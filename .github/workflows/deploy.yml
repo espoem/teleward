@@ -1,13 +1,14 @@
 name: deploy
 
 # Deploys a disposable copy of teleward to AWS (eu-north-1) for 1 to 4 hours, proves it with the post-deploy smoke
-# steps, and leaves it to the nightly teardown (teardown.yml) or an explicit teardown run. Needs owner approval of the
-# `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
+# steps, and leaves it to the hourly teardown (teardown.yml), which removes it within an hour after `expires-at`, or to
+# an explicit teardown run. GitHub cannot start a run at a chosen time, so the hourly schedule is the delayed trigger.
+# Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
 on:
   workflow_dispatch:
     inputs:
       ttl_hours:
-        description: "Hours the deployment may live (written as the expires-at tag; the nightly teardown removes it after)"
+        description: "Hours the deployment may live (written as the expires-at tag; the hourly teardown removes it within an hour after)"
         type: choice
         options: ["1", "2", "3", "4"]
         default: "1"
@@ -32,8 +33,9 @@ env:
 jobs:
   deploy:
     name: deploy and smoke
-    # A fork has no role and no environment; the check keeps a copy of this workflow from even starting.
-    if: ${{ github.repository == 'espoem/teleward' }}
+    # A fork has no role and no environment; the check keeps a copy of this workflow from even starting. Only `main` may
+    # deploy: a branch could carry a changed workflow, script or CDK app (the environment's branch policy says the same).
+    if: ${{ github.repository == 'espoem/teleward' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: production
@@ -89,22 +91,6 @@ jobs:
           done
       - name: Build the Lambda bundles
         run: node scripts/aws-bundles.ts infra/cdk/.build
-      - name: Resolve the ADOT layer
-        id: adot
-        env:
-          ADOT_OVERRIDE: ${{ vars.ADOT_LAYER_ARN }}
-        run: |
-          arn="${ADOT_OVERRIDE}"
-          if [[ -z "${arn}" ]]; then
-            arn="$(aws lambda list-layer-versions \
-              --layer-name arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs \
-              --max-items 1 --query 'LayerVersions[0].LayerVersionArn' --output text)"
-          fi
-          if [[ ! "${arn}" =~ ^arn:aws:lambda:eu-north-1:[0-9]{12}:layer:[A-Za-z0-9_-]+:[0-9]{1,5}$ ]]; then
-            echo "No ADOT layer found for eu-north-1; set the repository variable ADOT_LAYER_ARN" >&2
-            exit 1
-          fi
-          echo "arn=${arn}" >> "${GITHUB_OUTPUT}"
       - name: Deploy the registry stack
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
@@ -129,10 +115,9 @@ jobs:
       - name: Deploy the stack, first pass
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
-          ADOT_LAYER_ARN: ${{ steps.adot.outputs.arn }}
         run: |
           pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
-            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" -c adotLayerArn="${ADOT_LAYER_ARN}" \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" \
             -c functionsDir=.build/functions -c preTokenDir=.build/pre-token
       - name: Read the web origin
         id: origin
@@ -146,11 +131,10 @@ jobs:
       - name: Deploy the stack, second pass (Cognito callback and PUBLIC_BASE_URL point at the web origin)
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
-          ADOT_LAYER_ARN: ${{ steps.adot.outputs.arn }}
           WEB_ORIGIN: ${{ steps.origin.outputs.url }}
         run: |
           pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
-            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" -c adotLayerArn="${ADOT_LAYER_ARN}" \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" \
             -c functionsDir=.build/functions -c preTokenDir=.build/pre-token -c webOrigin="${WEB_ORIGIN}"
       - name: Smoke - health of the three services and the /rum route
         run: node scripts/aws-smoke.ts checks --stack "${STACK}"
@@ -186,7 +170,7 @@ jobs:
           {
             echo "## teleward on AWS (eu-north-1)"
             echo
-            echo "Stack \`${STACK}\`, commit \`${GITHUB_SHA}\`, expires in ${TTL_HOURS} h (the nightly teardown removes it after that)."
+            echo "Stack \`${STACK}\`, commit \`${GITHUB_SHA}\`, expires in ${TTL_HOURS} h; the hourly teardown removes it within an hour after that, so it lives at most $((TTL_HOURS + 1)) h plus the delay of a scheduled run."
             echo
             echo "| Output | Value |"
             echo "| --- | --- |"
