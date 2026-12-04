@@ -1,13 +1,18 @@
 // Post-deploy smoke steps against a live `teleward-<stage>` stack (.github/workflows/deploy.yml, docs/runbooks/production.md).
 //
 //   node scripts/aws-smoke.ts checks        --stack teleward-demo   health of the three services and the /rum route
-//   node scripts/aws-smoke.ts pipeline      --stack teleward-demo   gap G-17: EventBridge, SQS, Lambda, and poison redrive to the DLQ
+//   node scripts/aws-smoke.ts pipeline      --stack teleward-demo   gap G-17: EventBridge, SQS, the notifier applies the valid event, poison redrive to the DLQ
 //   node scripts/aws-smoke.ts pool-snapshot --stack teleward-demo --out pool-before.json
 //   node scripts/aws-smoke.ts pool-compare  --stack teleward-demo --before pool-before.json   gap G-18 item 3
 //
 // Real AWS only (eu-north-1, the credentials of the environment). Nothing here prints a token or a password.
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
-import { CognitoIdentityProviderClient, DescribeUserPoolCommand } from '@aws-sdk/client-cognito-identity-provider';
+import { CloudWatchLogsClient, FilterLogEventsCommand } from '@aws-sdk/client-cloudwatch-logs';
+import {
+	CognitoIdentityProviderClient,
+	DescribeUserPoolCommand,
+	GetUserPoolMfaConfigCommand,
+} from '@aws-sdk/client-cognito-identity-provider';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { DeleteMessageBatchCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -19,6 +24,8 @@ import {
 	EVENT_SOURCE,
 	judgeDeadLetters,
 	judgeHealth,
+	judgeMfa,
+	judgeNotifierLog,
 	judgeRumRouting,
 	pipelineEvents,
 	poolSnapshot,
@@ -100,7 +107,27 @@ async function pipeline(o: StackOutputs): Promise<string[]> {
 		}),
 	);
 	if (sent.FailedEntryCount) return ['EventBridge rejected an event of the pipeline check'];
-	console.log('pipeline: sent one valid and one poison event; waiting for the poison event to reach the DLQ');
+	console.log('pipeline: sent one valid and one poison event; waiting for the notifier to apply the valid one');
+	// The valid event: the notifier's log line, from the rule through the queue to the function (not mere absence).
+	const logs = new CloudWatchLogsClient({ region: REGION });
+	const seen: string[] = [];
+	const logStop = Date.now() + 5 * 60_000;
+	let notifierProblems = judgeNotifierLog(seen, events.valid.id);
+	while (notifierProblems.length > 0 && Date.now() < logStop) {
+		const { events: found } = await logs
+			.send(
+				new FilterLogEventsCommand({
+					logGroupName: o.AlertNotifierLogGroup,
+					filterPattern: `"${events.valid.id}"`,
+					startTime: Date.now() - 10 * 60_000,
+				}),
+			)
+			.catch(() => ({ events: [] }));
+		seen.push(...(found ?? []).map((entry) => entry.message ?? ''));
+		notifierProblems = judgeNotifierLog(seen, events.valid.id);
+		if (notifierProblems.length > 0) await sleep(10_000);
+	}
+	console.log('pipeline: waiting for the poison event to reach the DLQ');
 	const sqs = new SQSClient({ region: REGION });
 	const parked: string[] = [];
 	// Three receives of 180 s each, then the move: about ten minutes. Allow fifteen.
@@ -131,15 +158,15 @@ async function pipeline(o: StackOutputs): Promise<string[]> {
 			}),
 		);
 	}
-	return judgeDeadLetters(parked, events).problems;
+	return [...notifierProblems, ...judgeDeadLetters(parked, events).problems];
 }
 
 async function describePool(o: StackOutputs) {
-	const { UserPool } = await new CognitoIdentityProviderClient({ region: REGION }).send(
-		new DescribeUserPoolCommand({ UserPoolId: o.UserPoolId }),
-	);
+	const idp = new CognitoIdentityProviderClient({ region: REGION });
+	const { UserPool } = await idp.send(new DescribeUserPoolCommand({ UserPoolId: o.UserPoolId }));
 	if (!UserPool) throw new Error('Cognito returned no pool');
-	return poolSnapshot(UserPool);
+	const mfa = await idp.send(new GetUserPoolMfaConfigCommand({ UserPoolId: o.UserPoolId }));
+	return { snapshot: poolSnapshot(UserPool, mfa), mfa };
 }
 
 export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
@@ -165,13 +192,18 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 			break;
 		case 'pool-snapshot':
 			if (!values.out) throw new Error('Pass --out FILE');
-			writeFileSync(values.out, JSON.stringify(await describePool(outputs)));
-			return 0;
+			const pool = await describePool(outputs);
+			problems = judgeMfa(pool.mfa);
+			writeFileSync(values.out, JSON.stringify(pool.snapshot));
+			break;
 		case 'pool-compare': {
 			if (!values.before) throw new Error('Pass --before FILE');
 			const before = z.parse(z.record(z.string(), z.unknown()), JSON.parse(readFileSync(values.before, 'utf8')));
-			const changed = changedFields(before, await describePool(outputs));
-			problems = changed.map((field) => `UpdateUserPool changed ${field}`);
+			const after = await describePool(outputs);
+			problems = [
+				...changedFields(before, after.snapshot).map((field) => `UpdateUserPool changed ${field}`),
+				...judgeMfa(after.mfa),
+			];
 			break;
 		}
 		default:

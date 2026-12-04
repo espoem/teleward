@@ -5,6 +5,8 @@ import {
 	changedFields,
 	judgeDeadLetters,
 	judgeHealth,
+	judgeMfa,
+	judgeNotifierLog,
 	judgeRumRouting,
 	pipelineEvents,
 	poolSnapshot,
@@ -21,6 +23,7 @@ const OUTPUTS = {
 	EventBusName: 'teleward-demo',
 	AlertQueueUrl: 'https://sqs.eu-north-1.amazonaws.com/111111111111/teleward-demo-queue',
 	AlertDeadLetterQueueUrl: 'https://sqs.eu-north-1.amazonaws.com/111111111111/teleward-demo-dlq',
+	AlertNotifierLogGroup: '/teleward/teleward-demo/alert-notifier',
 };
 
 describe('StackOutputs', () => {
@@ -93,6 +96,8 @@ describe('judgeRumRouting and judgeHealth', () => {
 	});
 });
 
+const TOTP = { MfaConfiguration: 'ON', SoftwareTokenMfaConfiguration: { Enabled: true } };
+
 describe('poolSnapshot and changedFields (gap G-18 item 3)', () => {
 	const pool: UserPoolType = {
 		Id: 'eu-north-1_x',
@@ -106,7 +111,7 @@ describe('poolSnapshot and changedFields (gap G-18 item 3)', () => {
 
 	it('is equal for a pool the update restated, whatever Cognito does with the retired field', () => {
 		const after = { ...pool, AdminCreateUserConfig: { AllowAdminCreateUserOnly: true } };
-		expect(changedFields(poolSnapshot(pool), poolSnapshot(after))).toEqual([]);
+		expect(changedFields(poolSnapshot(pool, TOTP), poolSnapshot(after, TOTP))).toEqual([]);
 	});
 
 	it('names every setting a bad update reset', () => {
@@ -116,7 +121,7 @@ describe('poolSnapshot and changedFields (gap G-18 item 3)', () => {
 			MfaConfiguration: 'OFF',
 			LambdaConfig: {},
 		};
-		expect(changedFields(poolSnapshot(pool), poolSnapshot(reset))).toEqual([
+		expect(changedFields(poolSnapshot(pool, TOTP), poolSnapshot(reset, TOTP))).toEqual([
 			'AdminCreateUserConfig',
 			'MfaConfiguration',
 			'Policies',
@@ -127,6 +132,43 @@ describe('poolSnapshot and changedFields (gap G-18 item 3)', () => {
 
 	it('notices a changed trigger version', () => {
 		const v1: UserPoolType = { ...pool, LambdaConfig: { PreTokenGeneration: 'arn:pre' } };
-		expect(changedFields(poolSnapshot(pool), poolSnapshot(v1))).toEqual(['PreTokenTrigger']);
+		expect(changedFields(poolSnapshot(pool, TOTP), poolSnapshot(v1, TOTP))).toEqual(['PreTokenTrigger']);
 	});
+});
+
+describe('the MFA the hosted login needs (gap G-06)', () => {
+	it('accepts MFA required with TOTP on', () => expect(judgeMfa(TOTP)).toEqual([]));
+
+	it.each([
+		['optional MFA', { ...TOTP, MfaConfiguration: 'OPTIONAL' }, /OPTIONAL, expected ON/],
+		['MFA off', { MfaConfiguration: 'OFF' }, /OFF, expected ON/],
+		['TOTP off', { MfaConfiguration: 'ON', SoftwareTokenMfaConfiguration: { Enabled: false } }, /not enabled/],
+		['no TOTP block', { MfaConfiguration: 'ON' }, /not enabled/],
+	])('names %s', (_name, mfa, message) => expect(judgeMfa(mfa).join(' ')).toMatch(message));
+
+	it('is part of the pool snapshot, so an update that reset it shows as a changed field', () => {
+		const pool: UserPoolType = { Id: 'eu-north-1_x', Name: 'teleward-demo' };
+		expect(changedFields(poolSnapshot(pool, TOTP), poolSnapshot(pool, { MfaConfiguration: 'OFF' }))).toEqual([
+			'MfaConfig',
+		]);
+	});
+});
+
+describe('the notifier log line (gap G-17, positive proof)', () => {
+	const applied = `alert notification {"messageId":"m1","eventId":"${IDS.valid}","outcome":"sent"}`;
+
+	it('accepts the line of the valid event that says sent', () =>
+		expect(judgeNotifierLog([applied], IDS.valid)).toEqual([]));
+
+	it('fails when the notifier never logged the event, so a rule that matched nothing is caught', () => {
+		expect(judgeNotifierLog([], IDS.valid)).toHaveLength(1);
+		expect(judgeNotifierLog([applied.replace(IDS.valid, IDS.poison)], IDS.valid).join(' ')).toMatch(/never logged/);
+	});
+
+	it.each(['duplicate', 'stale'])('fails on the outcome %s', (outcome) =>
+		expect(judgeNotifierLog([applied.replace('sent', outcome)], IDS.valid).join(' ')).toMatch(/did not apply/),
+	);
+
+	it('ignores a line that mentions the id but is not the notifier line', () =>
+		expect(judgeNotifierLog([`something ${IDS.valid} "outcome":"sent"`], IDS.valid)).toHaveLength(1));
 });

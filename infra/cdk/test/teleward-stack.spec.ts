@@ -500,4 +500,14 @@ describe('log groups and the ADOT layer', () => {
 		const outputs = Object.keys(template.toJSON().Outputs);
 		expect(outputs).toEqual(expect.arrayContaining(['ManagedCertificateArns', 'ManagedAlarmArns']));
 	});
+
+	// The G-17 smoke reads this group for the line that proves the valid event was applied.
+	it('outputs the notifier log group the smoke reads', () => {
+		const output = template.toJSON().Outputs['AlertNotifierLogGroup'];
+		expect(output).toBeDefined();
+		const group = values(template.findResources('AWS::Logs::LogGroup')).find((candidate) =>
+			JSON.stringify(candidate.Properties['LogGroupName']).includes('alert-notifier'),
+		);
+		expect(group).toBeDefined();
+	});
 });

@@ -6,8 +6,9 @@ import {
 	CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { expect, test } from '@playwright/test';
-import { cognitoClientConfig, loadEnv } from '../support/env.ts';
-import { scopesOf, signInRequesting } from '../support/hosted-login.ts';
+import { apiUrl, cognitoClientConfig, loadEnv, remote } from '../support/env.ts';
+import { afterPassword, rawScopeClaim, scopesOf, signInRequesting } from '../support/hosted-login.ts';
+import { enrollTotpOnFirstSignIn } from '../support/totp-enrol.ts';
 
 // The pre-token-generation trigger alone decides the SMART scopes. These tests craft the authorize request
 // the web app would never send and check that the token still carries only what the role grants.
@@ -69,9 +70,67 @@ test.describe('a user in two role groups', () => {
 	});
 
 	test('gets no SMART scope and no escalation to the clinician role', async () => {
-		const scopes = scopesOf(await signInRequesting({ email, password, totpSecret: undefined }, ALL));
+		// A pool with MFA required holds a user without a device at the hosted login, so give this one a device first.
+		const totpSecret = remote
+			? await enrollTotpOnFirstSignIn(idp, {
+					poolId: UserPoolId,
+					clientId: env.COGNITO_TEST_CLIENT_ID,
+					email,
+					password,
+				})
+			: undefined;
+		const scopes = scopesOf(await signInRequesting({ email, password, totpSecret }, ALL));
 		expect(scopes).not.toContain('user/*.read');
 		expect(scopes).not.toContain('patient/*.read');
 		expect(scopes).not.toContain('launch');
+	});
+});
+
+// Gap G-06 on a deployed stack: real Cognito must hold a clinician at the hosted login until the TOTP code is given.
+test.describe('the hosted login on a deployed pool', () => {
+	test.skip(!remote, 'floci never asks for a second factor (docs/adr/0003)');
+
+	for (const account of accounts.filter((candidate) => candidate.totpSecret)) {
+		test(`${account.role}: a correct password alone hands out no authorization code, and asks for the TOTP code`, async () => {
+			const step = await afterPassword(account, 'openid teleward/user.*.read');
+			expect(step.code).toBeUndefined();
+			expect(step.asksForCode).toBe(true);
+			const wrong = await step.submit({
+				_csrf: /name="_csrf" value="([^"]+)"/.exec(step.page)?.[1] ?? '',
+				code: '000000',
+			});
+			expect(wrong.headers.get('location') ?? '').not.toContain('code=');
+		});
+	}
+});
+
+// The deployed api against real tokens: the issuer, the client id, the key set and the `teleward/` scope prefix, none
+// of which floci exercises the same way. The api reads `scope`, maps `teleward/user.*.read` back to `user/*.read`.
+test.describe('the api behind real Cognito tokens', () => {
+	test.skip(!remote, 'needs a deployed api (E2E_REMOTE=1, E2E_API_URL)');
+
+	test('a doctor token with the prefixed scope reads /fhir/Patient', async ({ request }) => {
+		const token = await signInRequesting(doctor, 'openid teleward/user.*.read');
+		expect(rawScopeClaim(token).split(' ')).toContain('teleward/user.*.read');
+		const response = await request.get(`${apiUrl}/fhir/Patient`, { headers: { authorization: `Bearer ${token}` } });
+		expect(response.status()).toBe(200);
+	});
+
+	test('a patient token that asked only for user/*.read has no SMART scope and is refused', async ({ request }) => {
+		const token = await signInRequesting(patient, 'openid teleward/user.*.read');
+		const response = await request.get(`${apiUrl}/fhir/Patient`, { headers: { authorization: `Bearer ${token}` } });
+		expect(response.status()).toBe(403);
+	});
+
+	test('a request without a token, and one with a token of another issuer, are refused', async ({ request }) => {
+		expect((await request.get(`${apiUrl}/fhir/Patient`)).status()).toBe(401);
+		const forged = [
+			Buffer.from('{"alg":"none"}').toString('base64url'),
+			Buffer.from('{"iss":"https://example.invalid","scope":"teleward/user.*.read"}').toString('base64url'),
+			'',
+		].join('.');
+		expect(
+			(await request.get(`${apiUrl}/fhir/Patient`, { headers: { authorization: `Bearer ${forged}` } })).status(),
+		).toBe(401);
 	});
 });

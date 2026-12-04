@@ -18,6 +18,8 @@ export const StackOutputs = z.object({
 	EventBusName: z.string().check(z.regex(/^teleward-[a-z0-9]+$/)),
 	AlertQueueUrl: Https,
 	AlertDeadLetterQueueUrl: Https,
+	/** `/teleward/teleward-demo/alert-notifier`: where the notifier writes one line per event it applied. */
+	AlertNotifierLogGroup: z.string().check(z.regex(/^\/teleward\/teleward-[a-z][a-z0-9]*\/alert-notifier$/)),
 });
 export type StackOutputs = z.infer<typeof StackOutputs>;
 
@@ -76,6 +78,17 @@ export function judgeDeadLetters(bodies: readonly string[], events: PipelineEven
 }
 
 /**
+ * The notifier's own log line for the valid event: `alert notification {"messageId":..,"eventId":..,"outcome":"sent"}`.
+ * Absence from the dead-letter queue proves nothing (a rule that matched nothing leaves it empty too), so the valid
+ * event must be seen applied. `duplicate` and `stale` are failures here: the id is new on every run.
+ */
+export function judgeNotifierLog(messages: readonly string[], validId: string): string[] {
+	const line = messages.find((message) => message.includes('alert notification ') && message.includes(validId));
+	if (!line) return ['the notifier never logged the valid event: the rule, the queue or the function dropped it'];
+	return /"outcome":"sent"/.test(line) ? [] : [`the notifier did not apply the valid event: ${line.slice(0, 200)}`];
+}
+
+/**
  * `/rum` on the web origin must reach the api, not the web app. A wrong content type is rejected by the api's rum
  * route with a 415 problem document; the web app would answer an HTML 404 or a redirect.
  */
@@ -96,8 +109,26 @@ export function judgeHealth(name: string, response: { status: number; body: stri
 		: [`${name} /health answered ${response.status}`];
 }
 
-/** The pool as the update restates it: every restated field plus the pre-token trigger. Gap G-18 item 3. */
-export function poolSnapshot(pool: UserPoolType): Record<string, unknown> {
+/** What GetUserPoolMfaConfig returns, the part the smoke reads. */
+export interface MfaConfig {
+	MfaConfiguration?: string | undefined;
+	SoftwareTokenMfaConfiguration?: { Enabled?: boolean | undefined } | undefined;
+}
+
+/** The hosted login must be able to ask a clinician for TOTP: MFA required pool-wide and the software token on (G-06). */
+export function judgeMfa(mfa: MfaConfig): string[] {
+	const problems: string[] = [];
+	if (mfa.MfaConfiguration !== 'ON')
+		problems.push(`the pool's MFA configuration is ${mfa.MfaConfiguration}, expected ON`);
+	if (mfa.SoftwareTokenMfaConfiguration?.Enabled !== true) problems.push('TOTP (software token MFA) is not enabled');
+	return problems;
+}
+
+/**
+ * The pool as the update restates it: every restated field, the pre-token trigger and the MFA configuration, which
+ * UpdateUserPool can reset without touching a field DescribeUserPool lists. Gap G-18 item 3.
+ */
+export function poolSnapshot(pool: UserPoolType, mfa: MfaConfig): Record<string, unknown> {
 	const fields = Object.fromEntries(RESTATED.filter((key) => pool[key] !== undefined).map((key) => [key, pool[key]]));
 	const { UnusedAccountValidityDays: _retired, ...adminCreateUser } = pool.AdminCreateUserConfig ?? {};
 	const { PreTokenGeneration: _legacy, PreTokenGenerationConfig: _config, ...triggers } = pool.LambdaConfig ?? {};
@@ -107,6 +138,10 @@ export function poolSnapshot(pool: UserPoolType): Record<string, unknown> {
 		LambdaConfig: triggers,
 		PreTokenTrigger: currentPreTokenTrigger(pool) ?? null,
 		Name: pool.Name ?? null,
+		MfaConfig: {
+			MfaConfiguration: mfa.MfaConfiguration ?? null,
+			SoftwareToken: mfa.SoftwareTokenMfaConfiguration?.Enabled ?? null,
+		},
 	};
 }
 

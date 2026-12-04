@@ -61,7 +61,8 @@ const ENV_FILE = new URL('../.env.local', import.meta.url);
 // One run at a time: two runs would each create a pool and leave `.env.local` pointing at one of them.
 const LOCK_FILE = new URL('../.env.local.lock', import.meta.url);
 
-const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: false };
+// Every seeded user is enrolled: a real pool has MFA REQUIRED (CDK, ADR 0016), which Cognito cannot set per group.
+const REQUIRES_MFA: Record<Role, boolean> = { doctor: true, nurse: true, patient: true };
 
 // floci takes any credentials. A remote endpoint gets the real ones from the default provider chain.
 const clientConfig = {
@@ -194,11 +195,12 @@ async function setPreTokenTrigger(poolId: string, trigger: PreTokenTrigger | und
 }
 
 async function configurePool(poolId: string): Promise<void> {
-	// Cognito MFA is per pool, not per group: OPTIONAL plus a TOTP device and preference on each clinician.
+	// Cognito MFA is per pool, not per group. A real pool keeps the REQUIRED ('ON') the CDK stack gave it, so a password
+	// alone never signs anyone in; floci's hosted login ignores MFA, so the local pool stays OPTIONAL.
 	await idp.send(
 		new cognito.SetUserPoolMfaConfigCommand({
 			UserPoolId: poolId,
-			MfaConfiguration: 'OPTIONAL',
+			MfaConfiguration: remote ? 'ON' : 'OPTIONAL',
 			SoftwareTokenMfaConfiguration: { Enabled: true },
 		}),
 	);
@@ -284,14 +286,21 @@ async function enrollTotp(poolId: string, clientId: string, email: string): Prom
 			AuthParameters: { USERNAME: email, PASSWORD: env.TELEWARD_LOCAL_PASSWORD },
 		}),
 	);
-	const AccessToken = required(signedIn.AuthenticationResult?.AccessToken, 'access token for TOTP enrollment');
-	const secret = required(
-		(await idp.send(new cognito.AssociateSoftwareTokenCommand({ AccessToken }))).SecretCode,
-		'TOTP secret',
-	);
+	// A pool with MFA required answers a user without a device with the MFA_SETUP challenge and no tokens; an optional
+	// pool signs the user in, and the device is added with the access token.
+	const setup = signedIn.ChallengeName === 'MFA_SETUP';
+	const proof = setup
+		? { Session: required(signedIn.Session, 'session for TOTP enrollment') }
+		: { AccessToken: required(signedIn.AuthenticationResult?.AccessToken, 'access token for TOTP enrollment') };
+	const associated = await idp.send(new cognito.AssociateSoftwareTokenCommand(proof));
+	const secret = required(associated.SecretCode, 'TOTP secret');
 	const UserCode = new otpauth.TOTP({ secret: otpauth.Secret.fromBase32(secret) }).generate();
 	await idp.send(
-		new cognito.VerifySoftwareTokenCommand({ AccessToken, UserCode, FriendlyDeviceName: 'teleward-local' }),
+		new cognito.VerifySoftwareTokenCommand({
+			...(setup ? { Session: associated.Session } : proof),
+			UserCode,
+			FriendlyDeviceName: 'teleward-local',
+		}),
 	);
 	await idp.send(
 		new cognito.AdminSetUserMFAPreferenceCommand({

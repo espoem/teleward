@@ -138,7 +138,7 @@ jobs:
             -c functionsDir=.build/functions -c preTokenDir=.build/pre-token -c webOrigin="${WEB_ORIGIN}"
       - name: Smoke - health of the three services and the /rum route
         run: node scripts/aws-smoke.ts checks --stack "${STACK}"
-      - name: Smoke - Cognito (gap G-06, G-18 item 3) and the WebSocket idle timeout
+      - name: Smoke - Cognito (gap G-06 TOTP at the hosted login and the api behind real tokens, G-18 item 3) and the WebSocket idle timeout
         env:
           ALLOW_REMOTE_COGNITO: "1"
           E2E_REMOTE: "1"
@@ -152,7 +152,8 @@ jobs:
           COGNITO_USER_POOL_ID="$(out UserPoolId)"
           COGNITO_DOMAIN="$(out CognitoDomain)"
           E2E_MEDIA_GATEWAY_URL="$(out MediaGatewayUrl)"
-          export COGNITO_USER_POOL_ID COGNITO_DOMAIN E2E_MEDIA_GATEWAY_URL
+          E2E_API_URL="$(out ApiUrl)"
+          export COGNITO_USER_POOL_ID COGNITO_DOMAIN E2E_MEDIA_GATEWAY_URL E2E_API_URL
           export E2E_WEB_ORIGIN="${WEB_ORIGIN}"
           node scripts/aws-smoke.ts pool-snapshot --stack "${STACK}" --out pool-before.json
           # The bootstrap detaches the pre-token trigger with UpdateUserPool, seeds users and TOTP, and attaches it again.
@@ -160,7 +161,7 @@ jobs:
           node scripts/aws-smoke.ts pool-compare --stack "${STACK}" --before pool-before.json
           pnpm -C apps/web-e2e exec playwright install --with-deps chromium
           pnpm -C apps/web-e2e exec playwright test
-      - name: Smoke - EventBridge to SQS to Lambda and the poison redrive (gap G-17)
+      - name: Smoke - EventBridge to SQS to Lambda (the notifier applies the valid event) and the poison redrive (gap G-17)
         run: node scripts/aws-smoke.ts pipeline --stack "${STACK}"
       - name: Job summary
         if: ${{ always() }}

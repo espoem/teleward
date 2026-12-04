@@ -35,6 +35,8 @@ export class AlertNotifications extends Construct {
 	readonly queue: sqs.Queue;
 	readonly deadLetterQueue: sqs.Queue;
 	readonly handler: lambda.Function;
+	/** The notifier's log group: the smoke reads its "alert notification" line to prove a valid event arrived. */
+	readonly logGroup: logs.LogGroup;
 	readonly rule: events.Rule;
 
 	constructor(scope: Construct, id: string, props: AlertNotificationsProps) {
@@ -49,6 +51,11 @@ export class AlertNotifications extends Construct {
 			enforceSSL: true,
 			deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: 3 },
 		});
+		this.logGroup = new logs.LogGroup(this, 'Logs', {
+			logGroupName: `/teleward/${Stack.of(this).stackName}/alert-notifier`,
+			retention: logs.RetentionDays.ONE_DAY,
+			removalPolicy: RemovalPolicy.DESTROY,
+		});
 		this.handler = new lambda.Function(this, 'Function', {
 			runtime: lambda.Runtime.NODEJS_24_X,
 			handler: 'alert-notifier/handler.handler',
@@ -59,11 +66,7 @@ export class AlertNotifications extends Construct {
 			...(props.layers ? { layers: props.layers } : {}),
 			...props.network,
 			// One day of logs, in a group of the stack: it goes with the stack and not on its own, forever.
-			logGroup: new logs.LogGroup(this, 'Logs', {
-				logGroupName: `/teleward/${Stack.of(this).stackName}/alert-notifier`,
-				retention: logs.RetentionDays.ONE_DAY,
-				removalPolicy: RemovalPolicy.DESTROY,
-			}),
+			logGroup: this.logGroup,
 		});
 		this.handler.addEventSource(
 			new SqsEventSource(this.queue, {

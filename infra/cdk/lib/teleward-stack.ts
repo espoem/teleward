@@ -260,6 +260,7 @@ export class TelewardStack extends Stack {
 			EventBusName: bus.eventBusName,
 			AlertQueueUrl: alerts.queue.queueUrl,
 			AlertDeadLetterQueueUrl: alerts.deadLetterQueue.queueUrl,
+			AlertNotifierLogGroup: alerts.logGroup.logGroupName,
 			ClusterName: cluster.clusterName,
 		})) {
 			new CfnOutput(this, name, { value });
