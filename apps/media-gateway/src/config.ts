@@ -64,6 +64,16 @@ const GatewayEnv = z.object({
 	),
 	/** Upload bitrate ceiling in kbit/s, averaged over five seconds. The browser is asked for about 1000. */
 	MEDIA_MAX_UPLOAD_KBPS: z.prefault(z.coerce.number().check(z.int(), z.minimum(64), z.maximum(20_000)), 3000),
+	/** A socket that sent fewer than twelve bytes (not enough to name a container) after this long is closed. */
+	MEDIA_UPLOAD_FIRST_BYTES_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(100), z.maximum(120_000)), 10_000),
+	/** Fragments are one second of video each, so a real-time upload makes one a second; more than this is a fast input. */
+	MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(25)), 3),
+	/** One upload connection lives at most this long; the patient's client reconnects. A backstop beside the api check. */
+	MEDIA_UPLOAD_MAX_SECONDS: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(86_400)), 4 * 3600),
+	/** On shutdown the gateway waits this long for the transcoders to be gone, then gives up and exits. */
+	MEDIA_SHUTDOWN_TRANSCODER_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(100), z.maximum(60_000)), 5000),
+	/** In container mode, make sure the pinned ffmpeg image is present before listening (a pull can take a minute). */
+	MEDIA_PREPULL_IMAGE: z.prefault(z.stringbool(), 'true'),
 	/** An upload that has produced no first fragment after this long is closed (a truncated or silent input). */
 	MEDIA_UPLOAD_FIRST_FRAGMENT_MS: z.prefault(
 		z.coerce.number().check(z.int(), z.minimum(100), z.maximum(120_000)),
@@ -91,6 +101,11 @@ export interface GatewayConfig {
 	maxUploads: number;
 	maxUploadChunkBytes: number;
 	maxUploadBytesPerSecond: number;
+	uploadFirstBytesMs: number;
+	uploadMaxFragmentsPerSecond: number;
+	uploadMaxSeconds: number;
+	transcoderShutdownMs: number;
+	prepullImage: boolean;
 	uploadFirstFragmentMs: number;
 	uploadStallMs: number;
 	ffmpegMode: 'container' | 'binary';
@@ -114,6 +129,11 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
 		maxUploads: parsed.MEDIA_MAX_UPLOADS,
 		maxUploadChunkBytes: parsed.MEDIA_MAX_UPLOAD_CHUNK_BYTES,
 		maxUploadBytesPerSecond: Math.floor((parsed.MEDIA_MAX_UPLOAD_KBPS * 1000) / 8),
+		uploadFirstBytesMs: parsed.MEDIA_UPLOAD_FIRST_BYTES_MS,
+		uploadMaxFragmentsPerSecond: parsed.MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND,
+		uploadMaxSeconds: parsed.MEDIA_UPLOAD_MAX_SECONDS,
+		transcoderShutdownMs: parsed.MEDIA_SHUTDOWN_TRANSCODER_MS,
+		prepullImage: parsed.MEDIA_PREPULL_IMAGE,
 		uploadFirstFragmentMs: parsed.MEDIA_UPLOAD_FIRST_FRAGMENT_MS,
 		uploadStallMs: parsed.MEDIA_UPLOAD_STALL_MS,
 		ffmpegMode: parsed.FFMPEG_MODE,

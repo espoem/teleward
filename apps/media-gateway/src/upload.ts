@@ -40,7 +40,7 @@ export function containerOf(head: Uint8Array): UploadContainer | undefined {
  * The picture a Bed tile plays, whatever the webcam sends: letterboxed into 640x360 at 25 fps. `-f` pins the demuxer, so
  * ffmpeg does not guess a format from hostile bytes, and `-protocol_whitelist pipe` leaves it nothing but stdin to open.
  */
-export function transcodeArgs(container: UploadContainer): string[] {
+export function transcodeArgs(container: UploadContainer, maxSeconds: number): string[] {
 	const { width, height, fps } = RENDITION_PROFILES['360p'];
 	const input = [
 		'-hide_banner',
@@ -48,6 +48,9 @@ export function transcodeArgs(container: UploadContainer): string[] {
 		'error',
 		'-protocol_whitelist',
 		'pipe',
+		// Pace to the input's own clock: a file sent in a burst, or timestamps that run fast, come out at real time and not
+		// at CPU speed. A live recording is already real time, so this costs a live upload nothing.
+		'-re',
 		'-f',
 		container,
 		// Probe little: the first fragment of a live recording is all there is to look at.
@@ -58,13 +61,23 @@ export function transcodeArgs(container: UploadContainer): string[] {
 		'-i',
 		'pipe:0',
 	];
-	const filter = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,fps=${fps}`;
-	return [...input, '-vf', filter, '-threads', '2', ...encodeArgs('360p')];
+	// `fps` comes first: whatever the camera sends above 25 frames a second is dropped before the (expensive) scaling,
+	// and a gap in the timestamps is not filled with copies any faster than `-re` lets time pass. A frame larger than
+	// the 1280x720 a webcam sends is scaled down right after decoding; the container's memory limit bounds the decode.
+	const filter = `fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`;
+	// `-t` is a backstop beside the gateway's own timer: whatever the input claims, ffmpeg stops after this many seconds.
+	return [...input, '-vf', filter, '-threads', '2', '-t', String(maxSeconds), ...encodeArgs('360p')];
 }
 
 export interface UploadLimits {
 	/** Average bytes per second over a five second window. More closes the upload with 1008. */
 	maxBytesPerSecond: number;
+	/** No first bytes (twelve are needed to tell the container) after this long closes the upload. */
+	firstBytesMs: number;
+	/** More fragments than this per second, averaged over five seconds, closes the upload with 1008: faster than real time. */
+	maxFragmentsPerSecond: number;
+	/** An upload older than this is closed with 1008; the patient's client reconnects. */
+	maxSeconds: number;
 	/** No first fragment after this long closes the upload: ffmpeg blocks on truncated input and never exits. */
 	firstFragmentMs: number;
 	/** No fragment for this long after the first closes the upload. */
@@ -101,9 +114,12 @@ export function serveUpload({
 	let head = Buffer.alloc(0);
 	let transcoder: Transcoder | undefined;
 	let published = false;
-	let lastOutputAt = performance.now();
-	let windowStart = performance.now();
+	const attachedAt = performance.now();
+	let lastOutputAt = attachedAt;
+	let windowStart = attachedAt;
 	let windowBytes = 0;
+	let fragmentWindowStart = attachedAt;
+	let windowFragments = 0;
 	let ended = false;
 
 	const close = (code: number, reason: string) => {
@@ -112,7 +128,14 @@ export function serveUpload({
 
 	// Without a first fragment ffmpeg may wait for more input forever, so silence is measured here, not trusted to it.
 	const watchdog = setInterval(() => {
-		if (!transcoder) return;
+		if (!transcoder) {
+			// A socket that connects and sends nothing, or a byte now and then, holds an upload slot and displaces the real one.
+			if (performance.now() - attachedAt > limits.firstBytesMs) {
+				logger.warn({ bytes: head.length }, 'upload sent no media');
+				close(CLOSE_POLICY_VIOLATION, 'no data');
+			}
+			return;
+		}
 		const silentFor = performance.now() - lastOutputAt;
 		if (silentFor > (published ? limits.stallMs : limits.firstFragmentMs)) {
 			logger.warn({ published, silentForMs: Math.round(silentFor) }, 'upload produced no media');
@@ -120,6 +143,22 @@ export function serveUpload({
 		}
 	}, WATCHDOG_MS);
 	watchdog.unref();
+	const lifetime = setTimeout(() => {
+		logger.info({ maxSeconds: limits.maxSeconds }, 'upload reached its time limit');
+		close(CLOSE_POLICY_VIOLATION, 'duration limit');
+	}, limits.maxSeconds * 1000);
+	lifetime.unref();
+
+	/** Output faster than real time: one fragment is one second of video, so more than a few a second is a fast input. */
+	const overFragmentRate = (): boolean => {
+		const now = performance.now();
+		if (now - fragmentWindowStart >= BITRATE_WINDOW_MS) {
+			fragmentWindowStart = now;
+			windowFragments = 0;
+		}
+		windowFragments += 1;
+		return windowFragments > limits.maxFragmentsPerSecond * (BITRATE_WINDOW_MS / 1000);
+	};
 
 	const start = (container: UploadContainer) => {
 		const child = spawnTranscoder(container);
@@ -134,6 +173,11 @@ export function serveUpload({
 					if (segment.kind === 'init') stream.publishInit(segment);
 					else {
 						published = true;
+						if (overFragmentRate()) {
+							logger.warn({ windowFragments }, 'upload produced fragments faster than real time');
+							close(CLOSE_POLICY_VIOLATION, 'too fast');
+							return;
+						}
 						stream.publishFragment(segment.bytes);
 					}
 				}
@@ -185,6 +229,7 @@ export function serveUpload({
 	socket.on('close', () => {
 		ended = true;
 		clearInterval(watchdog);
+		clearTimeout(lifetime);
 		transcoder?.stop();
 	});
 }

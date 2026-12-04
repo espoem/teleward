@@ -10,6 +10,7 @@ import {
 	VIEWER_SUBPROTOCOL,
 	type EncounterId,
 } from '@teleward/media-protocol';
+import { Fmp4Splitter } from './fmp4.js';
 import type { ConsultationAuthorizer, ConsultationVerdict } from './consultation-access.js';
 import type { Transcoder, UploadContainer } from './upload.js';
 import {
@@ -63,12 +64,14 @@ class FakeTranscoder implements Transcoder {
 		this.stopped = true;
 		this.stdin.destroy();
 		this.stdout.destroy();
-		this.#finish();
+		// A hung container engine: the process is told to stop and never reports that it did.
+		if (!hang) this.#finish();
 	}
 }
 
 let started: FakeTranscoder[];
 let silent: boolean;
+let hang: boolean;
 let harness: Harness;
 const open: { terminate(): void }[] = [];
 const track = <T extends Recorder>(recorder: T): T => {
@@ -98,6 +101,7 @@ beforeEach(() => {
 	asked = [];
 	started = [];
 	silent = false;
+	hang = false;
 });
 afterEach(async () => {
 	for (const socket of open.splice(0)) socket.terminate();
@@ -288,6 +292,45 @@ describe('an upload is bounded', () => {
 		expect(started[0]!.stopped).toBe(true);
 	});
 
+	it('closes a socket that never sends enough bytes to name a container', async () => {
+		await start({ uploadFirstBytesMs: 300 });
+		const idle = await openPatient();
+		await closed(idle);
+		expect(idle.closed).toEqual({ code: 1008, reason: 'no data' });
+		// One byte every so often does not count as media either.
+		const trickle = await openPatient();
+		const timer = setInterval(() => trickle.socket.send(Buffer.from([0x1a])), 50);
+		await closed(trickle);
+		clearInterval(timer);
+		expect(trickle.closed?.reason).toBe('no data');
+		expect(started).toEqual([]);
+	});
+
+	it('closes an upload whose transcoder writes faster than real time', async () => {
+		await start({ uploadMaxFragmentsPerSecond: 1 });
+		const upload = await openPatient();
+		// Three seconds of fragments in a burst come out at once, as a fast-forwarded input would. The splitter sees the
+		// init segment once and the fragments after it, repeated until the one-second-a-fragment budget is exceeded.
+		const split = new Fmp4Splitter().push(fixture);
+		const init = Buffer.concat([split[0]!.bytes]);
+		upload.socket.send(init);
+		for (let sent = 0; sent < 4; sent += 1) {
+			for (const segment of split.slice(1)) upload.socket.send(segment.bytes);
+		}
+		await closed(upload);
+		expect(upload.closed).toEqual({ code: 1008, reason: 'too fast' });
+		expect(started[0]!.stopped).toBe(true);
+	});
+
+	it('closes an upload that outlives its time limit', async () => {
+		await start({ uploadMaxSeconds: 1 });
+		const upload = await openPatient();
+		upload.socket.send(fixture.subarray(0, 100));
+		await closed(upload);
+		expect(upload.closed).toEqual({ code: 1008, reason: 'duration limit' });
+		expect(started[0]!.stopped).toBe(true);
+	});
+
 	it('closes an upload that produces no first fragment (ffmpeg waits for input that never completes)', async () => {
 		silent = true;
 		await start({ uploadFirstFragmentMs: 300 });
@@ -334,7 +377,7 @@ describe('one upload per consultation, and the end of the consultation', () => {
 		await first.waitFor(() => started.length === 1, 'the first transcoder');
 		const second = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
 		await closed(first);
-		expect(first.closed).toEqual({ code: 1001, reason: 'replaced by a newer upload' });
+		expect(first.closed).toEqual({ code: 4003, reason: 'replaced by a newer upload' });
 		second.socket.send(fixture.subarray(0, 100));
 		await second.waitFor(() => started.length === 2, 'the second transcoder');
 		expect(started.map((t) => t.stopped)).toEqual([true, false]);
@@ -397,6 +440,18 @@ describe('one upload per consultation, and the end of the consultation', () => {
 		await uploads[1]!.waitFor(() => started.length === 2, 'two transcoders');
 		await harness.close();
 		expect(started.map((t) => t.stopped)).toEqual([true, true]);
+	});
+
+	it('stops waiting for a transcoder that never ends, logs it, and still closes', async () => {
+		hang = true;
+		await start({ transcoderShutdownMs: 300 });
+		const upload = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
+		upload.socket.send(fixture.subarray(0, 100));
+		await upload.waitFor(() => started.length === 1, 'the transcoder');
+		const began = performance.now();
+		await harness.close();
+		expect(performance.now() - began).toBeLessThan(3000);
+		expect(started[0]!.stopped).toBe(true);
 	});
 
 	it('stops the transcoder when the patient disconnects, with nothing left behind', async () => {

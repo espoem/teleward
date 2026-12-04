@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { runFfmpeg } from '@teleward/ffmpeg';
+import { containerRunArgs, runFfmpeg, UPLOAD_CEILING } from '@teleward/ffmpeg';
 import type { EncounterId } from '@teleward/media-protocol';
 import { decodeJwt } from 'jose';
 import type { Transcoder } from '../src/upload.js';
@@ -70,8 +70,9 @@ async function start(config: Parameters<typeof startGateway>[0] = {}) {
 				mode: 'container',
 				engine,
 				label: LABEL,
-				args: transcodeArgs(container),
+				args: transcodeArgs(container, 3600),
 				stdin: 'pipe',
+				ceiling: UPLOAD_CEILING,
 			});
 			started.push(transcoder);
 			return transcoder;
@@ -108,6 +109,57 @@ describe.each([
 		expect(started).toHaveLength(1);
 		expect(watch.closed).toBeUndefined();
 		expect(upload.closed).toBeUndefined();
+	}, 120_000);
+});
+
+describe('the sandbox and the pace', () => {
+	it('runs ffmpeg as a user that is not root, with the flags unit-tested in containerRunArgs', () => {
+		// ffmpeg itself reads its own /proc status: the Uid line is what the process really runs as.
+		const status = spawnSync(
+			engine,
+			containerRunArgs(
+				'teleward-media-gateway-upload-uid-check',
+				[
+					'-hide_banner',
+					'-loglevel',
+					'error',
+					'-protocol_whitelist',
+					'file',
+					'-f',
+					'rawvideo',
+					'-video_size',
+					'16x16',
+					'-pixel_format',
+					'gray',
+					'-i',
+					'/proc/self/status',
+					'-c',
+					'copy',
+					'-f',
+					'rawvideo',
+					'-',
+				],
+				UPLOAD_CEILING,
+			),
+			{ encoding: 'latin1' },
+		).stdout;
+		const uid = /^Uid:\s+(\d+)/m.exec(status)?.[1];
+		expect(uid).toBe('65534');
+		expect(/^NoNewPrivs:\s+1/m.test(status)).toBe(true);
+	}, 60_000);
+
+	it('does not write faster than real time when the recording is sent in one burst', async () => {
+		await start();
+		const watch = track(await openWatch(harness, ENCOUNTER, await harness.token({ sub: 'doctor' })));
+		const upload = track(await openUpload(harness, ENCOUNTER, await harness.token({ sub: 'patient' })));
+		// Three seconds of video, handed over at once. Without `-re` ffmpeg encodes it at 200x and both GOPs arrive together.
+		const bytes = fixture('webcam-avc1.mp4');
+		for (let at = 0; at < bytes.length; at += 8192) upload.socket.send(bytes.subarray(at, at + 8192));
+		await watch.waitFor(() => fragmentsOf(watch) >= 1, 'the first GOP', 60_000);
+		const first = performance.now();
+		await watch.waitFor(() => fragmentsOf(watch) >= 2, 'the second GOP', 30_000);
+		// One GOP is one second of video: the second may not follow the first by much less than that.
+		expect(performance.now() - first).toBeGreaterThan(600);
 	}, 120_000);
 });
 

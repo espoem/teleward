@@ -33,6 +33,7 @@ const STOPPED_NOTES = {
 	user: 'webcamNoteStoppedUser',
 	ended: 'webcamNoteStoppedEnded',
 	expired: 'webcamNoteStoppedExpired',
+	replaced: 'webcamNoteStoppedReplaced',
 	failed: 'webcamNoteStoppedFailed',
 } as const satisfies Record<StopReason, string>;
 

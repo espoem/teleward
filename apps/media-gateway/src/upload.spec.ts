@@ -28,11 +28,11 @@ describe('containerOf', () => {
 });
 
 describe('transcodeArgs', () => {
-	const args = transcodeArgs('webm');
+	const args = transcodeArgs('webm', 3600);
 	const after = (flag: string) => args[args.indexOf(flag) + 1];
 
 	it.each(['mp4', 'webm'] as const)('pins the %s demuxer and opens nothing but stdin', (container) => {
-		const own = transcodeArgs(container);
+		const own = transcodeArgs(container, 3600);
 		expect(own[own.indexOf('-f') + 1]).toBe(container);
 		expect(own[own.indexOf('-protocol_whitelist') + 1]).toBe('pipe');
 		expect(own[own.indexOf('-i') + 1]).toBe('pipe:0');
@@ -51,8 +51,15 @@ describe('transcodeArgs', () => {
 		expect(after('-vf')).toContain('fps=25');
 	});
 
-	it('does not run in real time (-re) and drops audio', () => {
-		expect(args).not.toContain('-re');
+	it('paces the input to real time, bounds the frame rate before scaling, caps the duration and drops audio', () => {
+		const input = args.indexOf('-i');
+		expect(args.indexOf('-re')).toBeGreaterThan(-1);
+		// `-re` is an input option: before the `-i` it applies to.
+		expect(args.indexOf('-re')).toBeLessThan(input);
+		// `fps` runs first, so frames above 25 a second are dropped before the expensive scale.
+		expect(after('-vf')!.indexOf('fps=25')).toBe(0);
+		expect(after('-t')).toBe('3600');
+		expect(args.indexOf('-t')).toBeGreaterThan(input);
 		expect(args).toContain('-an');
 	});
 });

@@ -147,5 +147,8 @@ export function viewerPathOf(streamId: StreamId, rendition: Rendition = DEFAULT_
 export const CLOSE_CONSULTATION_ENDED = 4001;
 /** The access token expired while the consultation went on. Sign in again; do not reconnect with the same token. */
 export const CLOSE_SESSION_EXPIRED = 4002;
-/** A newer upload of the same Encounter took over (a reconnect), so this one is stale. */
-export const CLOSE_UPLOAD_REPLACED = 1001;
+/**
+ * A newer upload of the same Encounter took over (the patient shares from another tab or device), so this one is stale.
+ * Its own code, never 1001 (going away): the client must not reconnect on it, or two tabs would replace each other forever.
+ */
+export const CLOSE_UPLOAD_REPLACED = 4003;

@@ -54,6 +54,10 @@ export interface GatewayOptions {
 		| 'maxUploads'
 		| 'maxUploadChunkBytes'
 		| 'maxUploadBytesPerSecond'
+		| 'uploadFirstBytesMs'
+		| 'uploadMaxFragmentsPerSecond'
+		| 'uploadMaxSeconds'
+		| 'transcoderShutdownMs'
 		| 'uploadFirstFragmentMs'
 		| 'uploadStallMs'
 	>;
@@ -306,6 +310,9 @@ export function createGateway({
 			spawnTranscoder,
 			limits: {
 				maxBytesPerSecond: config.maxUploadBytesPerSecond,
+				firstBytesMs: config.uploadFirstBytesMs,
+				maxFragmentsPerSecond: config.uploadMaxFragmentsPerSecond,
+				maxSeconds: config.uploadMaxSeconds,
 				firstFragmentMs: config.uploadFirstFragmentMs,
 				stallMs: config.uploadStallMs,
 			},
@@ -447,8 +454,15 @@ export function createGateway({
 				server.closeIdleConnections();
 			});
 			clearTimeout(cutOff);
-			// Every socket is closed, so every transcoder was stopped: wait until none is left.
-			await Promise.all(transcoders);
+			// Every socket is closed, so every transcoder was stopped: wait until none is left, but not for ever. A container
+			// engine that hangs must not keep the gateway from exiting; what is left after the deadline is logged.
+			let deadline: NodeJS.Timeout | undefined;
+			const gaveUp = new Promise<'late'>((resolve) => {
+				deadline = setTimeout(() => resolve('late'), config.transcoderShutdownMs);
+			});
+			const outcome = await Promise.race([Promise.all(transcoders).then(() => 'done' as const), gaveUp]);
+			clearTimeout(deadline);
+			if (outcome === 'late') logger.error({ transcoders: transcoders.size }, 'transcoders still running at shutdown');
 			viewerSockets.close();
 			producerSockets.close();
 			uploadSockets.close();

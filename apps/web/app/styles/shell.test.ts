@@ -173,3 +173,29 @@ describe('literals()', () => {
 		expect(literals(source)).toEqual([]);
 	});
 });
+
+const shapes = () => {
+	const found = new Map<string, string>();
+	parseCss(readFileSync(join(dir, 'shell.css'), 'utf8')).walkRules((rule) => {
+		const body = normalise(rule.nodes.map((node) => node.toString()).join(';'));
+		for (const selector of rule.selectors) {
+			const match = /^\.(mark-[\w-]+)::before$/.exec(selector);
+			if (match) found.set(match[1]!, `${found.get(match[1]!) ?? ''}${body}`);
+		}
+	});
+	return found;
+};
+
+describe('state marks', () => {
+	// Shape plus label carries a state, never colour alone, so two states that can sit side by side need different shapes.
+	it.each([
+		['waiting for the patient', 'mark-waiting', 'mark-reconnecting'],
+		['waiting for the patient', 'mark-waiting', 'mark-buffering'],
+		['no camera', 'mark-webcam-no-camera', 'mark-webcam-unsupported'],
+		['asking for the camera', 'mark-webcam-requesting', 'mark-webcam-interrupted'],
+	])('%s differs in shape from its neighbour', (_name, one, other) => {
+		const all = shapes();
+		expect(all.get(one)).toBeDefined();
+		expect(all.get(one)).not.toBe(all.get(other));
+	});
+});

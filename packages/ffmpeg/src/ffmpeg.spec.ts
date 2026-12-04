@@ -1,4 +1,4 @@
-import { containerRunArgs, encodeArgs, FFMPEG_IMAGE, RENDITION_PROFILES } from './ffmpeg.js';
+import { containerRunArgs, encodeArgs, FFMPEG_IMAGE, RENDITION_PROFILES, UPLOAD_CEILING } from './ffmpeg.js';
 
 describe('containerRunArgs', () => {
 	const args = containerRunArgs('teleward-test', ['-version']);
@@ -8,11 +8,27 @@ describe('containerRunArgs', () => {
 		expect(args.slice(args.indexOf(FFMPEG_IMAGE))).toEqual([FFMPEG_IMAGE, '-version']);
 	});
 
-	it('gives hostile input no network, no capabilities, a read-only root and a resource ceiling', () => {
-		expect(args).toEqual(
-			expect.arrayContaining(['--network', 'none', '--cap-drop', 'all', '--read-only', '--memory', '512m']),
-		);
-		expect(args).toEqual(expect.arrayContaining(['--pids-limit', '64', '--cpus', '1']));
+	it('gives hostile input no network, no capabilities, no root and a read-only root', () => {
+		const pair = (flag: string) => args[args.indexOf(flag) + 1];
+		expect(pair('--user')).toBe('65534:65534');
+		expect(pair('--network')).toBe('none');
+		expect(pair('--cap-drop')).toBe('ALL');
+		expect(pair('--security-opt')).toBe('no-new-privileges');
+		expect(args).toContain('--read-only');
+	});
+
+	it('sets no resource limit unless asked', () => {
+		expect(args).not.toContain('--memory');
+		expect(args).not.toContain('--cpus');
+	});
+
+	it('limits memory (swap equal to it), processes and CPU when given a ceiling', () => {
+		const limited = containerRunArgs('teleward-test', ['-version'], UPLOAD_CEILING);
+		const pair = (flag: string) => limited[limited.indexOf(flag) + 1];
+		expect(pair('--memory')).toBe('512m');
+		expect(pair('--memory-swap')).toBe('512m');
+		expect(pair('--pids-limit')).toBe('64');
+		expect(pair('--cpus')).toBe('1');
 	});
 });
 

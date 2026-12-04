@@ -463,11 +463,16 @@ pnpm --filter @teleward/web dev
 
 Open <http://localhost:5173> in two browsers. Run `pnpm scheduling:seed` once so the patient account is linked to the demo Patient. As `patient@teleward.local`, book a slot, open the appointment and press "I have arrived". As `doctor@teleward.local`, open Schedule and press "Call next patient". The doctor's Stations page then shows a "Waiting for patient camera" tile. On the patient's appointment page press "Open the consultation", then "Share my camera" and allow the camera. The tile turns Live. Stop sharing, unplug the camera or close the consultation and the tile and the patient page say so.
 
-Settings of the gateway, all optional except `MEDIA_API_URL` for consultations:
+Settings of the gateway, all optional:
 
-- `MEDIA_API_URL`: the api the gateway asks (`https:` anywhere, `http:` only to loopback). Without it no consultation is served.
+- `MEDIA_API_URL`: the api the gateway asks who may upload and watch (`https:` anywhere, `http:` only to loopback). Default `http://127.0.0.1:3000`, the local api; set it for any other address.
 - `MEDIA_CONSULTATION_CHECK_MS`: how often the api is asked again, default `10000`; a finished consultation closes within it.
 - `MEDIA_MAX_UPLOADS` (default `8`), `MEDIA_MAX_UPLOAD_CHUNK_BYTES` (default `262144`), `MEDIA_MAX_UPLOAD_KBPS` (default `3000`), `MEDIA_UPLOAD_FIRST_FRAGMENT_MS` (default `20000`), `MEDIA_UPLOAD_STALL_MS` (default `10000`): the bounds of an upload.
+- `MEDIA_UPLOAD_FIRST_BYTES_MS` (default `10000`): a socket that has not sent twelve bytes by then is closed with 1008. `MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND` (default `3`, averaged over 5 s; real time is 1): more closes the upload with 1008 `too fast`. `MEDIA_UPLOAD_MAX_SECONDS` (default `14400`): an upload connection older than this is closed with 1008 and the patient's page reconnects; ffmpeg also gets it as `-t`.
+- `MEDIA_SHUTDOWN_TRANSCODER_MS` (default `5000`): on SIGTERM the gateway waits this long for the transcoders, then logs what is left and exits. Each container is removed with a 5 s `rm --force`; a failure or timeout is logged.
+- `MEDIA_PREPULL_IMAGE` (default `true`): in container mode the gateway checks for the pinned ffmpeg image and pulls it before it listens, so the first patient on a fresh host does not lose the first-fragment deadline to a pull. Startup waits for the pull (up to 5 minutes); a failed pull is logged and the gateway starts anyway. Set `false` where the image is baked in.
+- The ffmpeg container runs as `65534:65534` with no network, no capabilities, a read-only root, 512 MiB of memory (swap equal), 64 processes and one CPU; stream-sim's containers keep no memory or CPU limit. `stop()` sends SIGKILL, not SIGTERM: the process reads untrusted bytes and has nothing to flush.
+- The web app: `VITE_WEBCAM_RECONNECT_ATTEMPTS` (default `6`) and `VITE_WEBCAM_RECONNECT_MAX_DELAY_MS` (default `8000`) set how long a dropped upload is retried (backoff from 500 ms; about 30 s by default) before the patient sees "failed". A page opened in a second tab or device takes the upload over (close code 4003) and the first page stops with "sharing from another tab or device".
 - `FFMPEG_MODE` (`container`, or `binary` for the deployed image) and `CONTAINER_ENGINE` (`podman` or `docker`).
 
 ### Webcam tests

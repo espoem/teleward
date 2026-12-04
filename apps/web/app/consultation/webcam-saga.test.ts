@@ -2,7 +2,12 @@
 import { once } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { CLOSE_CONSULTATION_ENDED, CLOSE_SESSION_EXPIRED, UPLOAD_SUBPROTOCOL } from '@teleward/media-protocol';
+import {
+	CLOSE_CONSULTATION_ENDED,
+	CLOSE_SESSION_EXPIRED,
+	CLOSE_UPLOAD_REPLACED,
+	UPLOAD_SUBPROTOCOL,
+} from '@teleward/media-protocol';
 import { WebSocketServer, type WebSocket as ServerSocket } from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAppStore } from '~/store';
@@ -238,6 +243,7 @@ describe('the webcam saga', () => {
 	it.each([
 		[CLOSE_CONSULTATION_ENDED, 'ended'],
 		[CLOSE_SESSION_EXPIRED, 'expired'],
+		[CLOSE_UPLOAD_REPLACED, 'replaced'],
 	])('stops for good on close code %i (%s) with no reconnect and every track stopped', async (code, reason) => {
 		start();
 		await until(() => phase().phase === 'sharing', 'sharing');

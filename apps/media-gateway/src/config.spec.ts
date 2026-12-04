@@ -19,6 +19,11 @@ describe('loadGatewayConfig', () => {
 			maxUploads: 8,
 			maxUploadChunkBytes: 256 * 1024,
 			maxUploadBytesPerSecond: 375_000,
+			uploadFirstBytesMs: 10_000,
+			uploadMaxFragmentsPerSecond: 3,
+			uploadMaxSeconds: 14_400,
+			transcoderShutdownMs: 5000,
+			prepullImage: true,
 			uploadFirstFragmentMs: 20_000,
 			uploadStallMs: 10_000,
 			ffmpegMode: 'container',
@@ -43,6 +48,43 @@ describe('loadGatewayConfig', () => {
 			ffmpegMode: 'binary',
 			containerEngine: 'podman',
 		});
+	});
+
+	it('has bounded defaults and reads the pacing, deadline and shutdown settings', () => {
+		expect(loadGatewayConfig({ MEDIA_INGEST_TOKEN: token })).toMatchObject({
+			uploadFirstBytesMs: 10_000,
+			uploadMaxFragmentsPerSecond: 3,
+			uploadMaxSeconds: 14_400,
+			transcoderShutdownMs: 5000,
+			prepullImage: true,
+		});
+		expect(
+			loadGatewayConfig({
+				MEDIA_INGEST_TOKEN: token,
+				MEDIA_UPLOAD_FIRST_BYTES_MS: '2000',
+				MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND: '2',
+				MEDIA_UPLOAD_MAX_SECONDS: '600',
+				MEDIA_SHUTDOWN_TRANSCODER_MS: '1000',
+				MEDIA_PREPULL_IMAGE: 'false',
+			}),
+		).toMatchObject({
+			uploadFirstBytesMs: 2000,
+			uploadMaxFragmentsPerSecond: 2,
+			uploadMaxSeconds: 600,
+			transcoderShutdownMs: 1000,
+			prepullImage: false,
+		});
+	});
+
+	it.each([
+		['MEDIA_UPLOAD_FIRST_BYTES_MS', '0'],
+		['MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND', '0'],
+		['MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND', '26'],
+		['MEDIA_UPLOAD_MAX_SECONDS', '86401'],
+		['MEDIA_SHUTDOWN_TRANSCODER_MS', '60001'],
+		['MEDIA_PREPULL_IMAGE', 'maybe'],
+	])('refuses %s=%s', (variable, value) => {
+		expect(() => loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, [variable]: value })).toThrow(variable);
 	});
 
 	it.each([

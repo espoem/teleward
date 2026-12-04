@@ -23,7 +23,7 @@ export type WebcamPhase =
 	| 'stopped';
 
 /** Why sharing stopped: the patient pressed Stop or left the page, the consultation ended, the sign-in ran out, or the upload gave up. */
-export type StopReason = 'user' | 'ended' | 'expired' | 'failed';
+export type StopReason = 'user' | 'ended' | 'expired' | 'replaced' | 'failed';
 
 export interface WebcamState {
 	phase: WebcamPhase;

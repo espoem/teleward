@@ -15,15 +15,51 @@ export const FFMPEG_IMAGE =
 /** Where ffmpeg lives inside the stream-sim image (`deploy/stream-sim.Dockerfile`). */
 export const BUNDLED_FFMPEG = '/usr/local/bin/ffmpeg';
 
+/** Nobody: a numeric uid:gid that exists in no image and owns nothing, so ffmpeg never runs as root. */
+export const SANDBOX_USER = '65534:65534';
+
+/** A memory, process and CPU ceiling for one container. Without one the container may use what the host has. */
+export interface ResourceCeiling {
+	memory: string;
+	pids: number;
+	cpus: number;
+}
+
+/** What the gateway gives an upload: one hostile patient recording must not starve the host. */
+export const UPLOAD_CEILING: ResourceCeiling = { memory: '512m', pids: 64, cpus: 1 };
+
 /**
- * The container run flags. No network, no capabilities, a read-only root; a memory, process and CPU ceiling so one
- * hostile input cannot starve the host. ffmpeg reads stdin (when asked) and writes stdout, and nothing else.
+ * The container run flags. Not root (`--user`), no network, no capabilities, a read-only root and no new privileges.
+ * ffmpeg reads stdin (when asked) and writes stdout, and nothing else. With a `ceiling` the container also has a
+ * memory limit (swap equal to it, so the limit is real), a process limit and a CPU limit. stream-sim runs trusted
+ * synthetic input and sets none, so its 720p encoders are never throttled.
  */
-export function containerRunArgs(name: string, ffmpegArgs: readonly string[]): string[] {
+export function containerRunArgs(name: string, ffmpegArgs: readonly string[], ceiling?: ResourceCeiling): string[] {
 	const run = ['run', '--rm', '-i', '--name', name];
-	const sandbox = ['--network', 'none', '--cap-drop', 'all', '--security-opt', 'no-new-privileges', '--read-only'];
-	const ceiling = ['--memory', '512m', '--pids-limit', '64', '--cpus', '1'];
-	return [...run, ...sandbox, ...ceiling, FFMPEG_IMAGE, ...ffmpegArgs];
+	const sandbox = [
+		'--user',
+		SANDBOX_USER,
+		'--network',
+		'none',
+		'--cap-drop',
+		'ALL',
+		'--security-opt',
+		'no-new-privileges',
+		'--read-only',
+	];
+	const limits = ceiling
+		? [
+				'--memory',
+				ceiling.memory,
+				'--memory-swap',
+				ceiling.memory,
+				'--pids-limit',
+				String(ceiling.pids),
+				'--cpus',
+				String(ceiling.cpus),
+			]
+		: [];
+	return [...run, ...sandbox, ...limits, FFMPEG_IMAGE, ...ffmpegArgs];
 }
 
 export interface FfmpegProcess {
@@ -35,7 +71,7 @@ export interface FfmpegProcess {
 	stdout: Readable;
 	/** Ends ffmpeg and removes its container. Idempotent. */
 	stop(): void;
-	/** Resolves when the process ended and its container is gone, whatever the reason. */
+	/** Resolves when the process ended and its container was removed or the removal was given up on (and logged). */
 	exited: Promise<void>;
 }
 
@@ -43,49 +79,96 @@ export interface RunFfmpegOptions {
 	/** `container` runs the pinned image through `engine`; `binary` runs ffmpeg from the stream-sim image itself. */
 	mode: 'container' | 'binary';
 	engine: 'docker' | 'podman';
+	/** The engine's executable when it is not `engine` on the PATH. Tests put a stub here. */
+	engineCommand?: string;
 	/** A name that says who runs this, for example `stream-sim-bed-1-360p`; a random suffix makes it unique. */
 	label: string;
 	args: readonly string[];
 	stdin: 'ignore' | 'pipe';
-	/** Called with ffmpeg's stderr (a bounded excerpt) and with a spawn failure. Never the media. */
+	/** Container limits; none by default. */
+	ceiling?: ResourceCeiling;
+	/** How long `rm --force` may take before it is killed and logged. */
+	removeTimeoutMs?: number;
+	/** Called with ffmpeg's stderr (a bounded excerpt), a spawn failure and a failed removal. Never the media. */
 	onDiagnostic?: (message: string) => void;
 }
 
 const MAX_DIAGNOSTIC_CHARS = 500;
+/** ffmpeg stderr can carry text from a hostile file's metadata, and a hostile file can keep it talking. */
+const MAX_DIAGNOSTICS = 20;
+export const DEFAULT_REMOVE_TIMEOUT_MS = 5000;
 
-/** Starts ffmpeg as one child process. The caller owns stopping it, and `exited` says when nothing is left. */
-export function runFfmpeg({ mode, engine, label, args, stdin, onDiagnostic }: RunFfmpegOptions): FfmpegProcess {
+/**
+ * Starts ffmpeg as one child process. The caller owns stopping it, and `exited` says when nothing is left.
+ *
+ * `stop()` sends SIGKILL on purpose: the process reads untrusted bytes, so it gets no chance to finish a write, and
+ * `rm --force` removes the container whatever the engine client does. stream-sim used SIGTERM before this package; its
+ * synthetic Stream has nothing to flush, so the change is harmless there.
+ */
+export function runFfmpeg({
+	mode,
+	engine,
+	engineCommand,
+	label,
+	args,
+	stdin,
+	ceiling,
+	removeTimeoutMs = DEFAULT_REMOVE_TIMEOUT_MS,
+	onDiagnostic,
+}: RunFfmpegOptions): FfmpegProcess {
 	const name = `teleward-${label}-${randomUUID().slice(0, 8)}`;
+	const executable = engineCommand ?? engine;
 	const [command, commandArgs] =
-		mode === 'container' ? [engine, containerRunArgs(name, args)] : [BUNDLED_FFMPEG, [...args]];
+		mode === 'container' ? [executable, containerRunArgs(name, args, ceiling)] : [BUNDLED_FFMPEG, [...args]];
 	// stdout and stderr are always pipes; only stdin varies, and `child.stdin` is null when it is ignored.
 	const child = spawn(command, commandArgs, {
 		stdio: [stdin, 'pipe', 'pipe'],
 	}) as ChildProcessByStdio<Writable | null, Readable, Readable>;
-	child.stderr.on('data', (chunk: Buffer) => onDiagnostic?.(chunk.toString().slice(0, MAX_DIAGNOSTIC_CHARS)));
+	let diagnostics = 0;
+	const report = (message: string) => {
+		diagnostics += 1;
+		if (diagnostics <= MAX_DIAGNOSTICS) onDiagnostic?.(message.slice(0, MAX_DIAGNOSTIC_CHARS));
+		else if (diagnostics === MAX_DIAGNOSTICS + 1) onDiagnostic?.('further ffmpeg output suppressed');
+	};
+	child.stderr.on('data', (chunk: Buffer) => report(chunk.toString()));
 	// Writing to a process that already ended must not crash the caller; the `exited` promise reports the end.
 	child.stdin?.on('error', () => undefined);
 
-	const removeContainer = (): Promise<void> =>
-		mode === 'container'
-			? new Promise<void>((resolve) => {
-					// Killing the engine client can leave the container running; remove it by name as well. Removing
-					// one that is already gone is harmless, so this may run twice.
-					const rm = spawn(engine, ['rm', '--force', name], { stdio: 'ignore' });
-					rm.once('error', () => resolve());
-					rm.once('close', () => resolve());
-				})
-			: Promise.resolve();
+	// Killing the engine client can leave the container running, so it is removed by name as well. Removing one that is
+	// already gone is harmless, so this may run twice. The engine may hang: the removal is killed after a deadline, and
+	// a failed or timed-out removal is logged, never swallowed.
+	let removal: Promise<void> | undefined;
+	const removeContainer = (): Promise<void> => {
+		if (mode !== 'container') return Promise.resolve();
+		return new Promise<void>((resolve) => {
+			const rm = spawn(executable, ['rm', '--force', name], { stdio: 'ignore' });
+			const deadline = setTimeout(() => {
+				rm.kill('SIGKILL');
+				report(`removing container ${name} timed out after ${removeTimeoutMs} ms`);
+			}, removeTimeoutMs);
+			rm.once('error', (error) => {
+				clearTimeout(deadline);
+				report(`removing container ${name} failed: ${error.message}`);
+				resolve();
+			});
+			rm.once('close', (code, signal) => {
+				clearTimeout(deadline);
+				// A container that is already gone makes `rm --force` succeed, so any other exit is a real failure.
+				if (code !== 0 && signal === null) report(`removing container ${name} exited with ${code}`);
+				resolve();
+			});
+		});
+	};
 
 	const ended = new Promise<void>((resolve) => {
 		child.once('close', () => resolve());
 		child.once('error', (error) => {
-			onDiagnostic?.(`ffmpeg could not start: ${error.message}`);
+			report(`ffmpeg could not start: ${error.message}`);
 			resolve();
 		});
 	});
 	// The container is removed after the client ended too, so one that outlived a crashed client is not left behind.
-	const exited = ended.then(removeContainer);
+	const exited = ended.then(() => (removal ??= removeContainer()));
 
 	return {
 		pid: child.pid,
@@ -94,9 +177,48 @@ export function runFfmpeg({ mode, engine, label, args, stdin, onDiagnostic }: Ru
 		exited,
 		stop() {
 			child.kill('SIGKILL');
-			void removeContainer();
+			removal ??= removeContainer();
 		},
 	};
+}
+
+/** Runs one engine command and reports its exit code (undefined when it could not start or was killed at the deadline). */
+function runEngine(
+	command: string,
+	args: string[],
+	timeoutMs: number,
+	signal?: AbortSignal,
+): Promise<number | undefined> {
+	return new Promise((resolve) => {
+		// `signal` kills the child when it aborts (the gateway is shutting down), so a pull never outlives its caller.
+		const child = spawn(command, args, { stdio: 'ignore', signal });
+		const deadline = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+		child.once('error', () => {
+			clearTimeout(deadline);
+			resolve(undefined);
+		});
+		child.once('close', (code) => {
+			clearTimeout(deadline);
+			resolve(code ?? undefined);
+		});
+	});
+}
+
+/**
+ * Makes sure the pinned image is on this machine, so the first upload does not pay for the pull inside its first-fragment
+ * deadline. `present` when the engine already has it, `pulled` after a pull, `failed` when neither worked (offline, no
+ * engine, or the pull ran past `timeoutMs`); the caller logs `failed` and carries on, because an upload then fails visibly.
+ */
+export async function ensureImage(
+	engine: 'docker' | 'podman',
+	timeoutMs: number,
+	engineCommand: string = engine,
+	signal?: AbortSignal,
+): Promise<'present' | 'pulled' | 'failed'> {
+	if ((await runEngine(engineCommand, ['image', 'inspect', FFMPEG_IMAGE], timeoutMs, signal)) === 0) return 'present';
+	return (await runEngine(engineCommand, ['pull', '--quiet', FFMPEG_IMAGE], timeoutMs, signal)) === 0
+		? 'pulled'
+		: 'failed';
 }
 
 /**

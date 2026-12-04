@@ -2,6 +2,7 @@ import {
 	BEARER_SUBPROTOCOL_PREFIX,
 	CLOSE_CONSULTATION_ENDED,
 	CLOSE_SESSION_EXPIRED,
+	CLOSE_UPLOAD_REPLACED,
 	consultationPath,
 	EncounterId,
 	UPLOAD_SUBPROTOCOL,
@@ -10,7 +11,7 @@ import { ExponentialBackoff } from 'cockatiel';
 import { eventChannel, type EventChannel } from 'redux-saga';
 import { call, delay, put, race, take, takeLatest } from 'redux-saga/effects';
 import { getSession } from '~/auth';
-import { mediaGatewayUrl } from '~/stream/media-config';
+import { mediaGatewayUrl, webcamReconnect } from '~/stream/media-config';
 import { setPreviewStream } from './webcam-preview';
 import { phaseChanged, startRequested, stopRequested, type StopReason } from './webcam-slice';
 
@@ -75,8 +76,8 @@ export const defaultWebcamDeps: WebcamDeps = {
 			videoKeyFrameIntervalDuration: TIMESLICE_MS,
 		} as MediaRecorderOptions),
 	createSocket: (url, protocols) => new WebSocket(url, protocols),
-	backoff: { initialDelay: 500, maxDelay: 8000 },
-	maxAttempts: 6,
+	backoff: { initialDelay: 500, maxDelay: webcamReconnect().maxDelayMs },
+	maxAttempts: webcamReconnect().attempts,
 	healthyAfterMs: 5000,
 	trackCheckMs: 1000,
 };
@@ -230,6 +231,7 @@ function* uploadSession(
 					// The browser cannot read an upgrade status, so the gateway says why it ended a call in the close code.
 					if (event.code === CLOSE_CONSULTATION_ENDED) return { kind: 'ended', reason: 'ended' } satisfies Outcome;
 					if (event.code === CLOSE_SESSION_EXPIRED) return { kind: 'ended', reason: 'expired' } satisfies Outcome;
+					if (event.code === CLOSE_UPLOAD_REPLACED) return { kind: 'ended', reason: 'replaced' } satisfies Outcome;
 					return {
 						kind: 'dropped',
 						carriedVideoMs: openedAt === undefined ? 0 : Date.now() - openedAt,

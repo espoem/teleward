@@ -334,9 +334,15 @@ a.nav-item[aria-current='page'] {
 }
 
 .mark-buffering::before,
-.mark-reconnecting::before,
-.mark-waiting::before {
+.mark-reconnecting::before {
 	border: var(--border-width-strong) dashed var(--color-state-reconnecting);
+	border-radius: var(--radius-round);
+	background: transparent;
+}
+
+/* Not started yet is not a fault: a plain hollow ring, not the dashed ring of a connection that is coming back. */
+.mark-waiting::before {
+	border: var(--border-width) solid var(--color-state-reconnecting);
 	border-radius: var(--radius-round);
 	background: transparent;
 }
@@ -353,9 +359,14 @@ a.nav-item[aria-current='page'] {
 	background: var(--color-state-live);
 }
 
-.mark-webcam-requesting::before,
 .mark-webcam-interrupted::before {
 	border: var(--border-width-strong) dashed var(--color-state-reconnecting);
+	border-radius: var(--radius-round);
+	background: transparent;
+}
+
+.mark-webcam-requesting::before {
+	border: var(--border-width) solid var(--color-state-reconnecting);
 	border-radius: var(--radius-round);
 	background: transparent;
 }
@@ -364,9 +375,14 @@ a.nav-item[aria-current='page'] {
 	clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 
-.mark-webcam-no-camera::before,
 .mark-webcam-unsupported::before {
 	clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+/* A square: the camera is missing, which is neither a refusal (triangle) nor an unsupported browser (diamond). */
+.mark-webcam-no-camera::before {
+	border: var(--border-width-strong) solid var(--color-state-offline);
+	background: transparent;
 }
 
 .mark-webcam-camera-lost::before {
