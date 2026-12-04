@@ -89,6 +89,17 @@ describe('the rendered NetworkPolicies', () => {
 		expect(checkPolicies(without, 'local')).toContain('missing: in:api<-web:TCP/3000');
 	});
 
+	it('flags the media-gateway to api path a consultation needs, on either end', () => {
+		const noIngress = mutate('local', 'allow-gateway-api', (policy) => {
+			policy.spec.ingress![0]!.from = policy.spec.ingress![0]!.from!.slice(0, 2);
+		});
+		expect(checkPolicies(noIngress, 'local')).toContain('missing: in:api<-media-gateway:TCP/3000');
+		const noEgress = mutate('local', 'allow-media-gateway-egress', (policy) => {
+			policy.spec.egress = policy.spec.egress!.slice(1);
+		});
+		expect(checkPolicies(noEgress, 'local')).toContain('missing: out:media-gateway->api:TCP/3000');
+	});
+
 	it('flags media-gateway missing from floci, the local issuer (N2)', () => {
 		const without = mutate('local', 'allow-floci', (policy) => {
 			policy.spec.ingress![0]!.from = policy.spec.ingress![0]!.from!.slice(0, 1);

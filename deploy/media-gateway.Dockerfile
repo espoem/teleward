@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1
 # The media-gateway image follows deploy/api.Dockerfile: a pinned multi-arch Node base, a builder on the
 # build platform, a non-root runner with no npm, and only the production deploy output.
+# The pinned static ffmpeg of stream-sim (FFMPEG_IMAGE in packages/ffmpeg; ffmpeg.spec.ts fails when they drift apart).
+# Patient webcam uploads are transcoded by this binary (FFMPEG_MODE=binary): the pod has no container engine.
+FROM docker.io/mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
+
 FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -30,6 +34,7 @@ RUN apt-get update && \
 # The runtime needs neither npm nor npx, so drop them (smaller image, fewer scanner findings).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
     groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=builder --chown=1001:1001 /app/deployed/node_modules ./node_modules
 COPY --from=builder --chown=1001:1001 /app/deployed/dist ./dist
 COPY --from=builder --chown=1001:1001 /app/deployed/package.json ./

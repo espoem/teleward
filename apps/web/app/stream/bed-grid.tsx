@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale } from '~/i18n';
 import { BedTile } from './bed-tile';
+import { PatientTile } from './patient-tile';
 
 export interface GridBed {
 	streamId: string;
 	number: number;
 }
+
+/** A patient webcam tile: one per in-progress consultation, for as long as it lasts. */
+export interface GridPatient {
+	streamId: string;
+	kind: 'patient';
+}
+
+export type GridTile = GridBed | GridPatient;
+const isPatient = (tile: GridTile): tile is GridPatient => 'kind' in tile;
 
 /** A 720p feed that was opened for hover or keyboard focus closes this long after the pointer or focus left. */
 export const PRELOAD_GRACE_MS = 2000;
@@ -31,7 +41,7 @@ interface FocusRequest {
  * Keyboard: the Focus buttons form one roving tab stop. Arrow keys, Home and End move between Beds; Enter or Space
  * puts the Bed in Focus or leaves it; Escape leaves Focus from anywhere.
  */
-export function BedGrid({ beds }: { beds: readonly GridBed[] }) {
+export function BedGrid({ beds }: { beds: readonly GridTile[] }) {
 	const { t } = useLocale();
 	const hintId = useId();
 	const grid = useRef<HTMLDivElement>(null);
@@ -42,6 +52,15 @@ export function BedGrid({ beds }: { beds: readonly GridBed[] }) {
 	const releaseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
 	useEffect(() => () => clearTimeout(releaseTimer.current), []);
+
+	// A tile that left the grid (its consultation ended) must not keep Focus, a 720p preload or the roving tab stop.
+	const present = beds.map((bed) => bed.streamId).join('|');
+	useEffect(() => {
+		const ids = new Set(present.split('|'));
+		setFocus((current) => (current && !ids.has(current.streamId) ? undefined : current));
+		setPreloadId((current) => (current && !ids.has(current) ? undefined : current));
+		setRovingId((current) => (current && ids.has(current) ? current : present.split('|')[0] || undefined));
+	}, [present]);
 
 	const wantHd = useCallback((streamId: string) => {
 		clearTimeout(releaseTimer.current);
@@ -72,11 +91,11 @@ export function BedGrid({ beds }: { beds: readonly GridBed[] }) {
 		return () => document.removeEventListener('keydown', onKeyDown);
 	}, [focus, leaveFocus]);
 
-	const toggleFocus = (bed: GridBed, at: number) => {
+	const toggleFocus = (bed: GridTile, at: number) => {
 		if (focus?.streamId === bed.streamId) return leaveFocus();
 		setFocus({ streamId: bed.streamId, at });
 		setRovingId(bed.streamId);
-		setAnnouncement(t.gridFocusOn(t.bedName(bed.number)));
+		setAnnouncement(isPatient(bed) ? t.gridFocusOnPatient : t.gridFocusOn(t.bedName(bed.number)));
 	};
 
 	// Arrow keys move between the Focus buttons. Only the roving stop is in the tab order.
@@ -105,41 +124,48 @@ export function BedGrid({ beds }: { beds: readonly GridBed[] }) {
 				{t.gridHint}
 			</p>
 			{beds.map((bed) => {
-				const bedName = t.bedName(bed.number);
+				const patient = isPatient(bed);
+				const bedName = patient ? t.patientTileName : t.bedName(bed.number);
 				const focused = focus?.streamId === bed.streamId;
+				const focusControl = (
+					<button
+						type="button"
+						className="tile-focus"
+						data-focus-control={bed.streamId}
+						tabIndex={rovingId === bed.streamId ? 0 : -1}
+						aria-label={focused ? t.tileLeaveFocusLabel(bedName) : t.tileFocusLabel(bedName)}
+						onClick={(event) => toggleFocus(bed, event.timeStamp)}
+					>
+						{focused ? t.tileLeaveFocus : t.tileFocus}
+					</button>
+				);
 				return (
 					<div
 						key={bed.streamId}
 						className="bed-cell"
 						data-focused={focused ? '' : undefined}
-						onPointerEnter={() => wantHd(bed.streamId)}
-						onPointerLeave={() => releaseHd(bed.streamId)}
+						onPointerEnter={() => (patient ? undefined : wantHd(bed.streamId))}
+						onPointerLeave={() => (patient ? undefined : releaseHd(bed.streamId))}
 						onFocus={(event) => {
 							if (!(event.target instanceof HTMLButtonElement)) return;
 							setRovingId(bed.streamId);
-							wantHd(bed.streamId);
+							// A patient webcam has no 720p Rendition to preload.
+							if (!patient) wantHd(bed.streamId);
 						}}
 						onBlur={() => releaseHd(bed.streamId)}
 					>
-						<BedTile
-							streamId={bed.streamId}
-							number={bed.number}
-							focused={focused}
-							focusedAt={focused ? focus.at : undefined}
-							preload={preloadId === bed.streamId}
-							focusControl={
-								<button
-									type="button"
-									className="tile-focus"
-									data-focus-control={bed.streamId}
-									tabIndex={rovingId === bed.streamId ? 0 : -1}
-									aria-label={focused ? t.tileLeaveFocusLabel(bedName) : t.tileFocusLabel(bedName)}
-									onClick={(event) => toggleFocus(bed, event.timeStamp)}
-								>
-									{focused ? t.tileLeaveFocus : t.tileFocus}
-								</button>
-							}
-						/>
+						{patient ? (
+							<PatientTile streamId={bed.streamId} focused={focused} focusControl={focusControl} />
+						) : (
+							<BedTile
+								streamId={bed.streamId}
+								number={bed.number}
+								focused={focused}
+								focusedAt={focused ? focus.at : undefined}
+								preload={preloadId === bed.streamId}
+								focusControl={focusControl}
+							/>
+						)}
 					</div>
 				);
 			})}

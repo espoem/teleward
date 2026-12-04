@@ -9,6 +9,7 @@ export default [
 		route('alerts', 'routes/alerts.tsx'),
 		route('schedule', 'routes/schedule.tsx'),
 		route('appointments/:id', 'routes/appointment.tsx'),
+		route('consultations/:encounterId', 'routes/consultation.tsx'),
 	]),
 	route(':lang/directory', 'routes/directory/index.tsx'),
 	route(':lang/directory/:id', 'routes/directory/detail.tsx'),

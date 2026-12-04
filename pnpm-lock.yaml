@@ -425,12 +425,18 @@ importers:
       '@opentelemetry/sdk-node':
         specifier: 0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
+      '@teleward/ffmpeg':
+        specifier: workspace:*
+        version: link:../../packages/ffmpeg
       '@teleward/identity':
         specifier: workspace:*
         version: link:../../packages/identity
       '@teleward/media-protocol':
         specifier: workspace:*
         version: link:../../packages/media-protocol
+      '@teleward/scheduling-protocol':
+        specifier: workspace:*
+        version: link:../../packages/scheduling-protocol
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -459,6 +465,9 @@ importers:
 
   apps/stream-sim:
     dependencies:
+      '@teleward/ffmpeg':
+        specifier: workspace:*
+        version: link:../../packages/ffmpeg
       '@teleward/media-protocol':
         specifier: workspace:*
         version: link:../../packages/media-protocol
@@ -669,6 +678,15 @@ importers:
 
   packages/domain:
     dependencies:
+      tslib:
+        specifier: 2.9.1
+        version: 2.9.1
+
+  packages/ffmpeg:
+    dependencies:
+      '@teleward/media-protocol':
+        specifier: workspace:*
+        version: link:../media-protocol
       tslib:
         specifier: 2.9.1
         version: 2.9.1

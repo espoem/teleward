@@ -92,6 +92,17 @@ node scripts/k8s-policy-check.ts local "${work}/values-local.yaml.yaml"
 node scripts/k8s-policy-check.ts smoke "${work}/values-smoke.yaml"
 node scripts/k8s-policy-check.ts eks "${work}/values-eks.yaml.yaml"
 
+# Consultations (ADR 0015): the media-gateway has no container engine in a pod, so it runs the ffmpeg of its own
+# image, asks the api by Service name, and is ready only when `/ready` says so.
+for rendered in values-local.yaml values-eks.yaml; do
+	for needle in 'name: FFMPEG_MODE' 'value: binary' 'name: MEDIA_API_URL' 'value: "http://api:3000"' 'path: /ready'; do
+		if ! grep -qF -- "$needle" "${work}/${rendered}.yaml"; then
+			echo "FAIL: the ${rendered} render is missing '${needle}' for the media-gateway" >&2
+			exit 1
+		fi
+	done
+done
+
 # Browser telemetry (ADR 0013): /rum is routed to the api in every profile, and with a collector configured the api
 # gets OTEL_EXPORTER_OTLP_ENDPOINT and egress to it on 4318, and nothing else changes.
 for rendered in values-local.yaml values-eks.yaml; do

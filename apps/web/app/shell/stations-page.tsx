@@ -1,6 +1,10 @@
+import { useEffect } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { consultationsWatchRequested, consultationsWatchStopped } from '~/consultation/consultations-slice';
 import { useLocale } from '~/i18n';
+import type { RootState } from '~/store';
 import { BedGrid } from '~/stream/bed-grid';
-import { DEMO_BEDS } from '~/stream/beds';
+import { DEMO_BEDS, DEMO_STATION_ID, patientTileOf } from '~/stream/beds';
 import { SeverityMark, TileStateMark, VitalMark, severities, tileStates, vitals } from './status-mark';
 import { VitalsPanel } from './vitals-panel';
 
@@ -10,6 +14,15 @@ import { VitalsPanel } from './vitals-panel';
  */
 export function StationsPage() {
 	const { t } = useLocale();
+	const dispatch = useDispatch();
+	const consultations = useSelector((state: RootState) => state.consultations.items);
+	// The patient tiles follow the Station's in-progress consultations while this page is open.
+	useEffect(() => {
+		dispatch(consultationsWatchRequested({ stationId: DEMO_STATION_ID }));
+		return () => {
+			dispatch(consultationsWatchStopped());
+		};
+	}, [dispatch]);
 	return (
 		<>
 			<header className="page-head">
@@ -17,7 +30,7 @@ export function StationsPage() {
 			</header>
 			<section className="rack" aria-labelledby="rack-title">
 				<h2 id="rack-title">{t.rackTitle}</h2>
-				<BedGrid beds={DEMO_BEDS} />
+				<BedGrid beds={[...DEMO_BEDS, ...consultations.map((c) => patientTileOf(c.encounterId))]} />
 			</section>
 			<VitalsPanel />
 			<section className="panel legend" aria-labelledby="legend-title">
