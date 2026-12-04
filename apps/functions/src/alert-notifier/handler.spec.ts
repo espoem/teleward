@@ -3,8 +3,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
 import type { SQSEvent } from 'aws-lambda';
-import { createAlertNotifier, createLambdaHandler, type Queryable } from './handler.js';
-import { initTelemetry, type FunctionTelemetry } from '../telemetry.js';
+import { createAlertNotifier, type Queryable } from './handler.js';
+import { createLambdaHandler, initTelemetry, type FunctionTelemetry } from '../telemetry.js';
 
 interface ExportedSpan {
 	traceId: string;
@@ -72,8 +72,8 @@ describe('the notifier Lambda with its telemetry (F3)', () => {
 
 	it('exports the alert.notify consumer span as a child of the CloudEvent traceparent before it returns', async () => {
 		collector = await receiver();
-		telemetry = initTelemetry({ OTEL_EXPORTER_OTLP_ENDPOINT: collector.endpoint });
-		const handler = createLambdaHandler(createAlertNotifier(database, quiet), telemetry);
+		telemetry = initTelemetry('teleward-alert-notifier', { OTEL_EXPORTER_OTLP_ENDPOINT: collector.endpoint });
+		const handler = createLambdaHandler(createAlertNotifier(database, quiet), telemetry, 'alert notifier');
 
 		await expect(handler(sqs(event))).resolves.toEqual({ batchItemFailures: [] });
 
@@ -91,8 +91,8 @@ describe('the notifier Lambda with its telemetry (F3)', () => {
 	});
 
 	it('exports nothing and still works when no endpoint is configured', async () => {
-		telemetry = initTelemetry({});
-		const handler = createLambdaHandler(createAlertNotifier(database, quiet), telemetry);
+		telemetry = initTelemetry('teleward-alert-notifier', {});
+		const handler = createLambdaHandler(createAlertNotifier(database, quiet), telemetry, 'alert notifier');
 		await expect(handler(sqs(event))).resolves.toEqual({ batchItemFailures: [] });
 	});
 
@@ -103,6 +103,7 @@ describe('the notifier Lambda with its telemetry (F3)', () => {
 				throw new RangeError('boom');
 			},
 			{ flush: async () => void flushed++ },
+			'alert notifier',
 		);
 		await expect(handler(sqs(event))).rejects.toThrow('boom');
 		expect(flushed).toBe(1);
@@ -110,8 +111,10 @@ describe('the notifier Lambda with its telemetry (F3)', () => {
 
 	it('accepts the endpoint with or without the /v1/traces suffix', async () => {
 		collector = await receiver();
-		telemetry = initTelemetry({ OTEL_EXPORTER_OTLP_ENDPOINT: `${collector.endpoint}/v1/traces` });
-		const handler = createLambdaHandler(createAlertNotifier(database, quiet), telemetry);
+		telemetry = initTelemetry('teleward-alert-notifier', {
+			OTEL_EXPORTER_OTLP_ENDPOINT: `${collector.endpoint}/v1/traces`,
+		});
+		const handler = createLambdaHandler(createAlertNotifier(database, quiet), telemetry, 'alert notifier');
 		await handler(sqs(event));
 		expect(collector.spans).toHaveLength(1);
 	});

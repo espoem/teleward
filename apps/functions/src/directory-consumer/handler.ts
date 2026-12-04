@@ -1,10 +1,50 @@
-import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { createPool } from '../database.js';
+import { createLambdaHandler, initTelemetry, parentContextOf } from '../telemetry.js';
+import type { ProviderUpsertedEvent } from './contract.js';
 import { upsertProvider, type Queryable } from './store.js';
 import { createValidator } from './validate.js';
 
+export const SERVICE_NAME = 'teleward-directory-consumer';
+
 export interface ConsumerLogger {
 	error(message: string, fields: Record<string, unknown>): void;
+}
+
+/**
+ * `upsertProvider` inside a consumer span that continues the trace of the message: the CloudEvent's `traceparent`
+ * (written by the proxyloom Actor) names the parent, so the trace that starts at the crawl ends in the read model. The
+ * context is read with the propagator, never parsed by hand; an event without a usable `traceparent` starts a trace of
+ * its own. Without an SDK in the runtime the span is not recorded.
+ */
+function upsertInTrace(db: Queryable, event: ProviderUpsertedEvent, record: SQSRecord) {
+	return trace.getTracer(SERVICE_NAME).startActiveSpan(
+		'provider.upsert',
+		{
+			kind: SpanKind.CONSUMER,
+			attributes: {
+				'messaging.system': 'aws_sqs',
+				'messaging.operation.type': 'process',
+				'messaging.message.id': record.messageId,
+				'messaging.destination.name': record.eventSourceARN?.split(':').at(-1) ?? 'unknown',
+				'teleward.event.type': event.type,
+			},
+		},
+		parentContextOf(event.traceparent),
+		async (span) => {
+			try {
+				const outcome = await upsertProvider(db, event);
+				span.setAttribute('teleward.provider.outcome', outcome);
+				return outcome;
+			} catch (error) {
+				span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.name : 'unknown' });
+				throw error;
+			} finally {
+				span.end();
+			}
+		},
+	);
 }
 
 /**
@@ -24,7 +64,7 @@ export function createDirectoryConsumer(
 			try {
 				const result = validate(JSON.parse(record.body));
 				if (!result.ok) throw new RangeError(result.reason);
-				await upsertProvider(db, result.event);
+				await upsertInTrace(db, result.event, record);
 			} catch (error) {
 				log.error('directory consumer record failed', {
 					messageId: record.messageId,
@@ -37,14 +77,15 @@ export function createDirectoryConsumer(
 	};
 }
 
-let consumer: ReturnType<typeof createDirectoryConsumer> | undefined;
+let entry: ReturnType<typeof createLambdaHandler> | undefined;
 
-/** Lambda entry point. The pool and the validator are built once per execution environment. */
+/** Lambda entry point. The pool, the validator and the telemetry are built once per execution environment. */
 export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
-	if (!consumer) {
+	if (!entry) {
+		const telemetry = initTelemetry(SERVICE_NAME);
 		const pool = await createPool();
 		pool.on('error', (error) => console.error('directory consumer pool error:', error.name));
-		consumer = createDirectoryConsumer(pool);
+		entry = createLambdaHandler(createDirectoryConsumer(pool), telemetry, 'directory consumer');
 	}
-	return consumer(event);
+	return entry(event);
 }

@@ -369,6 +369,8 @@ describe('the alert pipeline and the directory consumer', () => {
 		expect(functions.filter((fn) => fn.Properties['Layers']?.includes(ADOT))).toHaveLength(2);
 		for (const fn of functions) {
 			expect(fn.Properties['Environment']['Variables']['AWS_LAMBDA_EXEC_WRAPPER']).toBe('/opt/otel-instrument');
+			// The distro exports to X-Ray itself; an endpoint here would send its spans to a port nothing listens on.
+			expect(fn.Properties['Environment']['Variables']).not.toHaveProperty('OTEL_EXPORTER_OTLP_ENDPOINT');
 			expect(fn.Properties['Environment']['Variables']['DB_PASSWORD_PARAMETER']).toBe('/teleward/database-password');
 			expect(fn.Properties['Environment']['Variables']).not.toHaveProperty('PGPASSWORD');
 		}
