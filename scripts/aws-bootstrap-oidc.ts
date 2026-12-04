@@ -3,11 +3,16 @@
 //   AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts            prints the plan, changes nothing
 //   AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --apply    creates it (the owner runs this)
 //
-// Creates the GitHub OIDC identity provider and the deploy role (trusts only this repository's `production`
-// environment). `--with-teardown-role` adds a second role for the nightly teardown, which cannot use an environment.
+// Creates the GitHub OIDC identity provider, the deploy role (trusts only this repository's `production` environment),
+// and the two customer managed policies that `cdk bootstrap --cloudformation-execution-policies` takes in place of
+// AdministratorAccess. `--with-teardown-role` adds the scheduled teardown role (trusts the `production-teardown`
+// environment, which has no reviewer). Run it BEFORE `cdk bootstrap`: the bootstrap command names these policies.
 import {
 	CreateOpenIDConnectProviderCommand,
+	CreatePolicyCommand,
+	CreatePolicyVersionCommand,
 	CreateRoleCommand,
+	GetPolicyCommand,
 	GetOpenIDConnectProviderCommand,
 	GetRoleCommand,
 	IAMClient,
@@ -34,6 +39,27 @@ async function apply(plan: Plan, iam: IAMClient): Promise<void> {
 			}),
 		);
 		console.log(`created provider: ${plan.provider.arn}`);
+	}
+	for (const policy of plan.executionPolicies) {
+		const document = JSON.stringify(policy.document);
+		try {
+			await iam.send(new GetPolicyCommand({ PolicyArn: policy.arn }));
+			// A managed policy keeps at most five versions; the new one becomes the default.
+			await iam.send(
+				new CreatePolicyVersionCommand({ PolicyArn: policy.arn, PolicyDocument: document, SetAsDefault: true }),
+			);
+			console.log(`execution policy exists, new version set: ${policy.name}`);
+		} catch (error) {
+			if (!missing(error)) throw error;
+			await iam.send(
+				new CreatePolicyCommand({
+					PolicyName: policy.name,
+					PolicyDocument: document,
+					Tags: [{ Key: 'project', Value: 'teleward' }],
+				}),
+			);
+			console.log(`created execution policy: ${policy.name}`);
+		}
 	}
 	for (const role of plan.roles) {
 		const trust = JSON.stringify(role.trust);
@@ -84,6 +110,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 	await apply(plan, new IAMClient({ region: REGION }));
 	console.log(
 		`\nSet the repository variable AWS_DEPLOY_ROLE_ARN to arn:aws:iam::${Account}:role/${plan.roles[0]?.name}`,
+		`\nThen bootstrap CDK with --cloudformation-execution-policies ${plan.executionPolicies.map((policy) => policy.arn).join(',')}`,
 	);
 	return 0;
 }
