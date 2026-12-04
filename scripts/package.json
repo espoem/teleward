@@ -8,14 +8,12 @@
 		"@aws-sdk/client-cloudwatch-logs": "3.1170.0",
 		"@aws-sdk/client-cognito-identity-provider": "3.1179.0",
 		"@aws-sdk/client-ec2": "3.1170.0",
-		"@aws-sdk/client-ecs": "3.1170.0",
 		"@aws-sdk/client-elastic-load-balancing-v2": "3.1170.0",
 		"@aws-sdk/client-eventbridge": "3.1170.0",
 		"@aws-sdk/client-iam": "3.1170.0",
 		"@aws-sdk/client-lambda": "3.1179.0",
 		"@aws-sdk/client-rds": "3.1170.0",
 		"@aws-sdk/client-sqs": "3.1170.0",
-		"@aws-sdk/client-ssm": "3.1170.0",
 		"@aws-sdk/client-sts": "3.1170.0",
 		"@types/pg": "8.23.1",
 		"@types/ws": "8.18.2",
@@ -42,6 +40,13 @@
 				"executor": "nx:run-commands",
 				"options": {
 					"command": "oxlint --deny-warnings .",
+					"cwd": "scripts"
+				}
+			},
+			"test": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "vitest run --config vitest.config.mts",
 					"cwd": "scripts"
 				}
 			}

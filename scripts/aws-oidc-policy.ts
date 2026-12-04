@@ -121,7 +121,7 @@ export function deployPolicy(account: string): PolicyDocument {
 			{
 				Sid: 'ReadStackOutputs',
 				Effect: 'Allow',
-				Action: ['cloudformation:DescribeStacks'],
+				Action: ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents'],
 				Resource: [arn('cloudformation', account, 'stack/teleward-*/*')],
 			},
 			{

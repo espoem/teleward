@@ -10,7 +10,13 @@ run() { node "$(dirname "$0")/aws-teardown.ts" "$@"; }
 status() { aws cloudformation describe-stacks --stack-name "$1" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo GONE; }
 
 template="$(mktemp)"
-trap 'rm -f "$template"' EXIT
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+	rm -f "$template"
+	aws rds delete-db-snapshot --db-snapshot-identifier teleward-expired-20200101T000000Z >/dev/null 2>&1 || true
+	aws rds delete-db-instance --db-instance-identifier teleward-expired-database --skip-final-snapshot >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 cat >"$template" <<'JSON'
 {"Resources":{"Queue":{"Type":"AWS::SQS::Queue"}},"Outputs":{"DatabaseInstanceIdentifier":{"Value":"teleward-expired-database"}}}
 JSON
@@ -21,6 +27,11 @@ create() { # name expires-at
 		--tags Key=project,Value=teleward "Key=expires-at,Value=$2" >/dev/null
 }
 
+# A real database, so the snapshot path runs: the stack's output names it and the teardown must snapshot it first.
+aws rds delete-db-instance --db-instance-identifier teleward-expired-database --skip-final-snapshot >/dev/null 2>&1 || true
+aws rds delete-db-snapshot --db-snapshot-identifier teleward-expired-20200101T000000Z >/dev/null 2>&1 || true
+aws rds create-db-instance --db-instance-identifier teleward-expired-database --engine postgres --engine-version 18.7 \
+	--db-instance-class db.t4g.micro --master-username probe --master-user-password probe-password --allocated-storage 20 >/dev/null
 create teleward-expired 2020-01-01T00:00:00Z
 create teleward-fresh 2099-01-01T00:00:00Z
 
@@ -46,6 +57,16 @@ wait "$first"
 wait "$second"
 [[ "$(status teleward-expired)" == GONE || "$(status teleward-expired)" == DELETE_COMPLETE ]] || {
 	echo "expired stack remains"
+	exit 1
+}
+
+snapshot_status="$(aws rds describe-db-snapshots --db-snapshot-identifier teleward-expired-20200101T000000Z --query 'DBSnapshots[0].Status' --output text)"
+[[ "$snapshot_status" == available ]] || {
+	echo "no snapshot was taken before the delete (status: $snapshot_status)"
+	exit 1
+}
+[[ "$(aws rds describe-db-snapshots --db-instance-identifier teleward-expired-database --query 'length(DBSnapshots)' --output text)" == 1 ]] || {
+	echo "two runs took more than one snapshot"
 	exit 1
 }
 

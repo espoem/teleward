@@ -34,8 +34,9 @@ env:
 jobs:
   teardown:
     name: teardown
-    # Forks neither have the role nor should run a nightly job.
-    if: ${{ github.repository == 'espoem/teleward' }}
+    # Forks neither have the role nor should run a nightly job; until the owner creates the role and sets the variable
+    # (docs/runbooks/production.md, step 4) the nightly run has nothing to assume and is skipped, not failed.
+    if: ${{ github.repository == 'espoem/teleward' && vars.AWS_TEARDOWN_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
