@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
-import { apiUrl, loadEnv } from './support/env.ts';
+import { apiUrl, loadEnv, remote } from './support/env.ts';
 
 // Loads `.env.local` into process.env, which the web servers below inherit.
 loadEnv();
@@ -104,12 +104,15 @@ export default defineConfig({
 		video: 'retain-on-failure',
 		screenshot: 'only-on-failure',
 	},
-	projects: media
-		? [
-				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
-				{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
-				{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
-			]
-		: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid/ }],
-	webServer: media ? mediaServers : apiServers,
+	projects: remote
+		? [{ name: 'cognito-remote', use: { ...devices['Desktop Chrome'] }, testMatch: /scopes|mfa/ }]
+		: media
+			? [
+					{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
+					{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
+					{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
+				]
+			: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid/ }],
+	// A remote run drives the deployed stack: nothing starts locally.
+	webServer: remote ? [] : media ? mediaServers : apiServers,
 });

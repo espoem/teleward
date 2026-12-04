@@ -1,20 +1,26 @@
 import * as oauth from 'oauth4webapi';
 import * as z from 'zod/mini';
+import { DEFAULT_RESOURCE_SERVER, scopesOfClaim } from '../../../packages/domain/src/identity/scopes.ts';
 import type { Account } from './env.ts';
 import { loadEnv } from './env.ts';
 import { totpCode } from './totp.ts';
 
 const { env } = loadEnv();
-const origin = 'http://localhost:5173';
+// The redirect URI must be one the app client lists; a deployed stack lists its own web origin.
+const origin = process.env['E2E_WEB_ORIGIN'] ?? 'http://localhost:5173';
 const redirectUri = `${origin}/auth/callback`;
 const LOGIN_ENDPOINT = env.VITE_COGNITO_AUTHORIZATION_ENDPOINT.replace('/oauth2/authorize', '/login');
 
 const AccessTokenPayload = z.object({ scope: z.string() });
 
-/** The scopes in an access token. The payload is read without verifying the signature, which is enough for a test. */
+/**
+ * The scopes in an access token, in the SMART form the api checks. Real Cognito prefixes a custom scope with its
+ * resource server and spells `user/*.read` as `teleward/user.*.read`; floci passes the plain name. The payload is read
+ * without verifying the signature, which is enough for a test.
+ */
 export function scopesOf(accessToken: string): string[] {
 	const payload = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'));
-	return z.parse(AccessTokenPayload, payload).scope.split(' ');
+	return [...scopesOfClaim(z.parse(AccessTokenPayload, payload).scope, DEFAULT_RESOURCE_SERVER)];
 }
 
 /**

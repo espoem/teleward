@@ -4,17 +4,13 @@ import {
 	CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { expect, test } from '@playwright/test';
-import { loadEnv, type Account } from '../support/env.ts';
+import { cognitoClientConfig, loadEnv, type Account } from '../support/env.ts';
 import { totpCode } from '../support/totp.ts';
 
 // Cognito MFA applies to the Cognito API sign-in (InitiateAuth). floci's hosted login skips it (docs/adr/0003),
 // so this test proves the enforcement where floci implements it.
 const { env, accounts } = loadEnv();
-const idp = new CognitoIdentityProviderClient({
-	region: env.AWS_DEFAULT_REGION,
-	endpoint: env.AWS_ENDPOINT_URL,
-	credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-});
+const idp = new CognitoIdentityProviderClient(cognitoClientConfig(env));
 
 const signIn = (account: Account) =>
 	idp.send(

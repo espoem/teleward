@@ -1,5 +1,13 @@
 import type { UpdateUserPoolCommandInput, UserPoolType } from '@aws-sdk/client-cognito-identity-provider';
-import { hasPreTokenTrigger, poolUpdateInput } from './user-pool-update.ts';
+import {
+	currentPreTokenTrigger,
+	hasPreTokenTrigger,
+	poolUpdateInput,
+	type PreTokenTrigger,
+} from './user-pool-update.ts';
+
+const v1 = (arn: string): PreTokenTrigger => ({ arn, version: 'V1_0' });
+const v2 = (arn: string): PreTokenTrigger => ({ arn, version: 'V2_0' });
 
 const current: UserPoolType = {
 	Id: 'eu-north-1_x',
@@ -21,7 +29,7 @@ const current: UserPoolType = {
 
 describe('poolUpdateInput', () => {
 	it('restates the settings real Cognito would reset', () => {
-		expect(poolUpdateInput('eu-north-1_x', current, 'arn:new')).toMatchObject({
+		expect(poolUpdateInput('eu-north-1_x', current, v1('arn:new'))).toMatchObject({
 			UserPoolId: 'eu-north-1_x',
 			PoolName: 'teleward-local',
 			MfaConfiguration: 'OPTIONAL',
@@ -34,7 +42,7 @@ describe('poolUpdateInput', () => {
 	});
 
 	it('sets only the pre-token trigger and keeps the other triggers', () => {
-		expect(poolUpdateInput('p', current, 'arn:new').LambdaConfig).toEqual({
+		expect(poolUpdateInput('p', current, v1('arn:new')).LambdaConfig).toEqual({
 			PostConfirmation: 'arn:post',
 			PreTokenGeneration: 'arn:new',
 		});
@@ -45,7 +53,9 @@ describe('poolUpdateInput', () => {
 	});
 
 	it('does not send the retired UnusedAccountValidityDays back, and keeps the rest of AdminCreateUserConfig', () => {
-		expect(poolUpdateInput('p', current, 'arn:new').AdminCreateUserConfig).toEqual({ AllowAdminCreateUserOnly: true });
+		expect(poolUpdateInput('p', current, v1('arn:new')).AdminCreateUserConfig).toEqual({
+			AllowAdminCreateUserOnly: true,
+		});
 	});
 
 	it('sends no setting the pool does not have', () => {
@@ -86,7 +96,7 @@ const everySharedField: Required<Pick<UserPoolType, Shared>> = {
 
 describe('poolUpdateInput and the SDK', () => {
 	it('passes through every UpdateUserPool field that DescribeUserPool returns, changing only the trigger', () => {
-		const input = poolUpdateInput('p', { Id: 'p', Name: 'n', ...everySharedField }, 'arn:new');
+		const input = poolUpdateInput('p', { Id: 'p', Name: 'n', ...everySharedField }, v1('arn:new'));
 		const { LambdaConfig: _trigger, ...expected } = everySharedField;
 		expect(input).toMatchObject(expected);
 		expect(Object.keys(input).toSorted()).toEqual(
@@ -105,13 +115,47 @@ describe('poolUpdateInput and the SDK', () => {
 	);
 });
 
+describe('a V2_0 trigger, the one the CDK pool runs', () => {
+	const pool: UserPoolType = {
+		Id: 'p',
+		Name: 'teleward-demo',
+		LambdaConfig: {
+			PostConfirmation: 'arn:post',
+			PreTokenGenerationConfig: { LambdaArn: 'arn:pre', LambdaVersion: 'V2_0' },
+		},
+	};
+
+	it('is read from PreTokenGenerationConfig', () => {
+		expect(currentPreTokenTrigger(pool)).toEqual(v2('arn:pre'));
+		expect(currentPreTokenTrigger({ Id: 'p' })).toBeUndefined();
+		expect(currentPreTokenTrigger({ Id: 'p', LambdaConfig: { PreTokenGeneration: 'arn:old' } })).toEqual(v1('arn:old'));
+	});
+
+	it('detaching removes the config and keeps the other triggers; reattaching restores exactly the V2_0 config', () => {
+		const detached = poolUpdateInput('p', pool, undefined);
+		expect(detached.LambdaConfig).toEqual({ PostConfirmation: 'arn:post' });
+		const reattached = poolUpdateInput('p', { ...pool, LambdaConfig: detached.LambdaConfig }, v2('arn:pre'));
+		expect(reattached.LambdaConfig).toEqual(pool.LambdaConfig);
+	});
+
+	it('does not set the legacy ARN, which Cognito rejects next to a V2_0 config', () => {
+		expect(poolUpdateInput('p', pool, v2('arn:pre')).LambdaConfig).not.toHaveProperty('PreTokenGeneration');
+	});
+
+	it('does not count a V1_0 attachment as the V2_0 trigger', () => {
+		expect(hasPreTokenTrigger({ Id: 'p', LambdaConfig: { PreTokenGeneration: 'arn:pre' } }, v2('arn:pre'))).toBe(false);
+		expect(hasPreTokenTrigger(pool, v2('arn:pre'))).toBe(true);
+		expect(hasPreTokenTrigger(pool, v2('arn:other'))).toBe(false);
+	});
+});
+
 describe('hasPreTokenTrigger', () => {
 	it('is true only while the pool runs this trigger, so a run killed while it was detached is found', () => {
-		const attached = poolUpdateInput('p', current, 'arn:new');
-		expect(hasPreTokenTrigger({ Id: 'p', LambdaConfig: attached.LambdaConfig }, 'arn:new')).toBe(true);
+		const attached = poolUpdateInput('p', current, v1('arn:new'));
+		expect(hasPreTokenTrigger({ Id: 'p', LambdaConfig: attached.LambdaConfig }, v1('arn:new'))).toBe(true);
 		const detached = poolUpdateInput('p', current, undefined);
-		expect(hasPreTokenTrigger({ Id: 'p', LambdaConfig: detached.LambdaConfig }, 'arn:new')).toBe(false);
-		expect(hasPreTokenTrigger({ Id: 'p' }, 'arn:new')).toBe(false);
-		expect(hasPreTokenTrigger(current, 'arn:new')).toBe(false);
+		expect(hasPreTokenTrigger({ Id: 'p', LambdaConfig: detached.LambdaConfig }, v1('arn:new'))).toBe(false);
+		expect(hasPreTokenTrigger({ Id: 'p' }, v1('arn:new'))).toBe(false);
+		expect(hasPreTokenTrigger(current, v1('arn:new'))).toBe(false);
 	});
 });

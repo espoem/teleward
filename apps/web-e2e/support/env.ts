@@ -4,7 +4,8 @@ const nonEmpty = z.string().check(z.minLength(1));
 
 /** Settings written by `pnpm identity:bootstrap` into the git-ignored `.env.local`. */
 const Env = z.object({
-	AWS_ENDPOINT_URL: z.url(),
+	// Unset against a real account (E2E_REMOTE=1): the SDK then uses the regional endpoint.
+	AWS_ENDPOINT_URL: z.optional(z.url()),
 	AWS_DEFAULT_REGION: nonEmpty,
 	COGNITO_USER_POOL_ID: nonEmpty,
 	COGNITO_CLIENT_ID: nonEmpty,
@@ -34,6 +35,18 @@ export interface Account {
 	password: string;
 	/** Base32 TOTP secret; only clinicians are enrolled. */
 	totpSecret: string | undefined;
+}
+
+/** `E2E_REMOTE=1` runs the Cognito subset against a deployed stack (docs/runbooks/production.md): no local servers. */
+export const remote = process.env['E2E_REMOTE'] === '1';
+
+/** The Cognito client: floci takes any credentials; a real pool needs the default provider chain. */
+export function cognitoClientConfig(env: { AWS_DEFAULT_REGION: string; AWS_ENDPOINT_URL?: string | undefined }) {
+	return {
+		region: env.AWS_DEFAULT_REGION,
+		...(env.AWS_ENDPOINT_URL ? { endpoint: env.AWS_ENDPOINT_URL } : {}),
+		...(remote ? {} : { credentials: { accessKeyId: 'test', secretAccessKey: 'test' } }),
+	};
 }
 
 export function loadEnv() {

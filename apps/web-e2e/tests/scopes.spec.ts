@@ -6,7 +6,7 @@ import {
 	CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { expect, test } from '@playwright/test';
-import { loadEnv } from '../support/env.ts';
+import { cognitoClientConfig, loadEnv } from '../support/env.ts';
 import { scopesOf, signInRequesting } from '../support/hosted-login.ts';
 
 // The pre-token-generation trigger alone decides the SMART scopes. These tests craft the authorize request
@@ -38,11 +38,7 @@ test('a doctor who asks for patient/*.read gets no patient/*.read', async () => 
 });
 
 test.describe('a user in two role groups', () => {
-	const idp = new CognitoIdentityProviderClient({
-		region: env.AWS_DEFAULT_REGION,
-		endpoint: env.AWS_ENDPOINT_URL,
-		credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-	});
+	const idp = new CognitoIdentityProviderClient(cognitoClientConfig(env));
 	const email = 'doctor-and-patient@teleward.local';
 	const password = patient.password;
 	const UserPoolId = env.COGNITO_USER_POOL_ID;
