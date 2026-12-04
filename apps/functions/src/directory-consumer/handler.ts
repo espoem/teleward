@@ -1,6 +1,5 @@
-import { Pool } from 'pg';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
-import { getConfig } from './config.js';
+import { createPool } from '../database.js';
 import { upsertProvider, type Queryable } from './store.js';
 import { createValidator } from './validate.js';
 
@@ -43,7 +42,7 @@ let consumer: ReturnType<typeof createDirectoryConsumer> | undefined;
 /** Lambda entry point. The pool and the validator are built once per execution environment. */
 export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
 	if (!consumer) {
-		const pool = new Pool({ connectionString: getConfig().DATABASE_URL, max: 2 });
+		const pool = await createPool();
 		pool.on('error', (error) => console.error('directory consumer pool error:', error.name));
 		consumer = createDirectoryConsumer(pool);
 	}

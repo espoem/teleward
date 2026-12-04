@@ -26,3 +26,8 @@ test-output/
 build/
 .react-router/
 .lighthouseci/
+
+# CDK output and the Lambda code directories scripts/aws-bundles.ts builds (ticket 17).
+infra/cdk/cdk.out/
+infra/cdk/.build/
+infra/cdk/cdk.context.json
