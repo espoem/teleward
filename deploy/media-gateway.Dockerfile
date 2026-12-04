@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1
 # The media-gateway image follows deploy/api.Dockerfile: a pinned multi-arch Node base, a builder on the
 # build platform, a non-root runner with no npm, and only the production deploy output.
+# The pinned static ffmpeg of stream-sim (FFMPEG_IMAGE in packages/ffmpeg; ffmpeg.spec.ts fails when they drift apart).
+# Patient webcam uploads are transcoded by this binary (FFMPEG_MODE=binary): the pod has no container engine.
+FROM docker.io/mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
+
 FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -21,9 +25,16 @@ RUN --mount=type=secret,id=npm_token \
 FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+# OpenSSL 3.5.10 fixes CVE-2026-107494 and CVE-2026-124709; the pinned node:26-slim and the newest one (2026-12-01) still ship 3.5.9.
+# Drop this upgrade once Renovate moves the base digest to an image with 3.5.10 or newer (gap G-23).
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends --only-upgrade \
+        libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 && \
+    rm -rf /var/lib/apt/lists/*
 # The runtime needs neither npm nor npx, so drop them (smaller image, fewer scanner findings).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
     groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=builder --chown=1001:1001 /app/deployed/node_modules ./node_modules
 COPY --from=builder --chown=1001:1001 /app/deployed/dist ./dist
 COPY --from=builder --chown=1001:1001 /app/deployed/package.json ./

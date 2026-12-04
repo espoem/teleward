@@ -29,6 +29,7 @@ export const ROUTE_IDS = [
 	'routes/alerts',
 	'routes/schedule',
 	'routes/appointment',
+	'routes/consultation',
 	'routes/directory/index',
 	'routes/directory/detail',
 	'routes/sitemap',

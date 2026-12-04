@@ -5,8 +5,11 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey 
 import { createAccessTokenVerifier } from '@teleward/identity';
 import {
 	BEARER_SUBPROTOCOL_PREFIX,
+	consultationPath,
 	streamPath,
+	UPLOAD_SUBPROTOCOL,
 	VIEWER_SUBPROTOCOL,
+	type EncounterId,
 	type Rendition,
 	type StreamId,
 } from '@teleward/media-protocol';
@@ -34,6 +37,8 @@ export async function startGateway(
 	/** Wraps the real verifier, e.g. to count or to hold a verification. */
 	wrapVerifier: (verify: GatewayOptions['verifyAccessToken']) => GatewayOptions['verifyAccessToken'] = (verify) =>
 		verify,
+	/** The consultation collaborators; the default refuses every consultation and has no transcoder. */
+	collaborators: Partial<Pick<GatewayOptions, 'authorizeConsultation' | 'spawnTranscoder'>> = {},
 ): Promise<Harness> {
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
@@ -46,11 +51,28 @@ export async function startGateway(
 			maxViewerBufferedBytes: 8 << 20,
 			upgradesPerMinute: 10_000,
 			trustProxyHops: 0,
+			consultationCheckMs: 60_000,
+			maxUploads: 8,
+			maxUploadChunkBytes: 256 * 1024,
+			maxUploadBytesPerSecond: 375_000,
+			uploadFirstBytesMs: 10_000,
+			uploadCloseGraceMs: 2000,
+			uploadMaxFragmentsPerSecond: 25,
+			uploadMaxSeconds: 3600,
+			transcoderShutdownMs: 5000,
+			uploadFirstFragmentMs: 20_000,
+			uploadStallMs: 10_000,
 			...config,
 		},
 		verifyAccessToken: wrapVerifier(
 			createAccessTokenVerifier({ issuer: ISSUER, clientId: CLIENT_ID, getKey: createLocalJWKSet({ keys: [jwk] }) }),
 		),
+		authorizeConsultation: collaborators.authorizeConsultation ?? (() => Promise.resolve({ outcome: 'denied' })),
+		spawnTranscoder:
+			collaborators.spawnTranscoder ??
+			(() => {
+				throw new Error('this test starts no transcoder');
+			}),
 		logger: pino({ level: 'silent' }),
 	});
 	gateway.server.listen(0, '127.0.0.1');
@@ -153,4 +175,40 @@ export async function rejectedUpgrade(
 			response.on('end', () => resolve({ status: response.statusCode ?? 0, body, headers: response.headers }));
 		});
 	});
+}
+
+/** A patient's upload socket for an Encounter. `token` is the bearer; the default is a fresh valid token. */
+export async function openUpload(
+	harness: Pick<Harness, 'url' | 'token'>,
+	encounterId: EncounterId,
+	token?: string,
+	options: ClientOptions = {},
+) {
+	const bearer = token ?? (await harness.token());
+	const socket = new WebSocket(
+		`${harness.url}${consultationPath('upload', encounterId)}`,
+		[UPLOAD_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${bearer}`],
+		options,
+	);
+	const recorder = new Recorder(socket);
+	await once(socket, 'open');
+	return recorder;
+}
+
+/** A clinician's watch socket for an Encounter's webcam Stream. */
+export async function openWatch(
+	harness: Pick<Harness, 'url' | 'token'>,
+	encounterId: EncounterId,
+	token?: string,
+	options: ClientOptions = {},
+) {
+	const bearer = token ?? (await harness.token());
+	const socket = new WebSocket(
+		`${harness.url}${consultationPath('watch', encounterId)}`,
+		[VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${bearer}`],
+		options,
+	);
+	const recorder = new Recorder(socket);
+	await once(socket, 'open');
+	return recorder;
 }

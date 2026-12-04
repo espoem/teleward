@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { containerRunArgs, FFMPEG_IMAGE, ffmpegArgs, RENDITION_PROFILES } from './ffmpeg.js';
+import { FFMPEG_IMAGE, ffmpegArgs, RENDITION_PROFILES } from './ffmpeg.js';
 
 const dockerfile = readFileSync(new URL('../../../deploy/stream-sim.Dockerfile', import.meta.url), 'utf8');
 
@@ -46,19 +46,5 @@ describe('ffmpegArgs', () => {
 
 	it('runs in real time, so late joiners see a live Stream rather than a burst', () => {
 		expect(args).toContain('-re');
-	});
-});
-
-describe('containerRunArgs', () => {
-	it('passes the Rendition to ffmpeg', () => {
-		expect(containerRunArgs('n', '720p')).toContain('testsrc2=size=1280x720:rate=25');
-		expect(containerRunArgs('n')).toContain('testsrc2=size=640x360:rate=25');
-	});
-
-	it('runs the pinned image with no network, no capabilities and a read-only root', () => {
-		const args = containerRunArgs('teleward-stream-sim-bed-1-abc');
-		expect(args.slice(0, 5)).toEqual(['run', '--rm', '-i', '--name', 'teleward-stream-sim-bed-1-abc']);
-		expect(args).toEqual(expect.arrayContaining(['--network', 'none', '--cap-drop', 'all', '--read-only']));
-		expect(args[args.indexOf(FFMPEG_IMAGE) + 1]).toBe('-hide_banner');
 	});
 });

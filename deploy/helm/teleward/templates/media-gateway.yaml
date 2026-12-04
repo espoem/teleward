@@ -42,6 +42,16 @@ spec:
               value: {{ .Values.config.mediaTrustProxyHops | quote }}
             - name: MEDIA_PING_INTERVAL_MS
               value: {{ .Values.config.mediaPingIntervalMs | quote }}
+            # Consultations: ask the api in the same namespace who may upload and watch (plain http over the
+            # NetworkPolicy-protected Service, hence the opt-in), and transcode with the ffmpeg in the image.
+            - name: MEDIA_API_URL
+              value: {{ printf "http://api:%v" .Values.services.api.port | quote }}
+            - name: MEDIA_API_ALLOW_SERVICE_HTTP
+              value: "true"
+            - name: FFMPEG_MODE
+              value: binary
+            - name: MEDIA_MAX_UPLOADS
+              value: {{ .Values.config.mediaMaxUploads | quote }}
             - name: COGNITO_ISSUER
               value: {{ .Values.config.cognitoIssuer | quote }}
             - name: COGNITO_CLIENT_ID
@@ -55,9 +65,10 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 3
+          # Liveness is /health. Readiness is /ready: the same answer once the process has prepared itself.
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: http
             initialDelaySeconds: 5
             periodSeconds: 5

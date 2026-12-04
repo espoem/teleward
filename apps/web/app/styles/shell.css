@@ -340,9 +340,59 @@ a.nav-item[aria-current='page'] {
 	background: transparent;
 }
 
-.mark-offline::before {
+/* Not started yet is not a fault: a plain hollow ring, not the dashed ring of a connection that is coming back. */
+.mark-waiting::before {
+	border: var(--border-width) solid var(--color-state-reconnecting);
+	border-radius: var(--radius-round);
+	background: transparent;
+}
+
+.mark-offline::before,
+.mark-lost::before {
 	border: var(--border-width) solid var(--color-state-offline);
 	background: repeating-linear-gradient(45deg, var(--color-state-offline) 0 25%, var(--color-hatch) 25% 50%);
+}
+
+/* The patient's own sharing states: one shape each, beside the label. */
+.mark-webcam-sharing::before {
+	border-radius: var(--radius-round);
+	background: var(--color-state-live);
+}
+
+.mark-webcam-interrupted::before {
+	border: var(--border-width-strong) dashed var(--color-state-reconnecting);
+	border-radius: var(--radius-round);
+	background: transparent;
+}
+
+.mark-webcam-requesting::before {
+	border: var(--border-width) solid var(--color-state-reconnecting);
+	border-radius: var(--radius-round);
+	background: transparent;
+}
+
+.mark-webcam-denied::before {
+	clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mark-webcam-unsupported::before {
+	clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+/* A square: the camera is missing, which is neither a refusal (triangle) nor an unsupported browser (diamond). */
+.mark-webcam-no-camera::before {
+	border: var(--border-width-strong) solid var(--color-state-offline);
+	background: transparent;
+}
+
+.mark-webcam-camera-lost::before {
+	border: var(--border-width) solid var(--color-state-offline);
+	background: repeating-linear-gradient(45deg, var(--color-state-offline) 0 25%, var(--color-hatch) 25% 50%);
+}
+
+/* The patient webcam badge: a hexagon, a shape no Bed tile state uses. */
+.mark-patient::before {
+	clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
 .mark-vital::before {
