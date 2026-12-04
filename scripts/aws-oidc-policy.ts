@@ -7,6 +7,8 @@ export const DEPLOY_ROLE_NAME = 'teleward-github-deploy';
 export const TEARDOWN_ROLE_NAME = 'teleward-github-teardown';
 /** The qualifier `cdk bootstrap` uses unless told otherwise; its roles are the only ones the deploy role may assume. */
 export const CDK_QUALIFIER = 'hnb659fds';
+/** The account that publishes AWS's ADOT Application Signals Lambda layers (unverified for eu-north-1 until the first deploy). */
+export const ADOT_LAYER_PUBLISHER = '615299751070';
 
 export interface Statement {
 	Sid: string;
@@ -101,6 +103,20 @@ export function deployPolicy(account: string): PolicyDocument {
 					'ecr:UploadLayerPart',
 				],
 				Resource: [arn('ecr', account, 'repository/teleward/*')],
+			},
+			{
+				// Resolves the newest AWS-published Application Signals layer at deploy time; the account is the layer's publisher.
+				Sid: 'FindTheAdotLayer',
+				Effect: 'Allow',
+				Action: ['lambda:ListLayerVersions'],
+				Resource: [arn('lambda', ADOT_LAYER_PUBLISHER, 'layer:AWSOpenTelemetryDistroJs')],
+			},
+			{
+				// Names only, never values: the deploy checks the secret parameters exist before it starts.
+				Sid: 'CheckSecretParametersExist',
+				Effect: 'Allow',
+				Action: ['ssm:DescribeParameters'],
+				Resource: '*',
 			},
 			{
 				Sid: 'ReadStackOutputs',

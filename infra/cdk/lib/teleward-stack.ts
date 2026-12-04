@@ -248,7 +248,7 @@ export class TelewardStack extends Stack {
 			UserPoolId: identity.userPool.userPoolId,
 			SpaClientId: identity.spaClient.userPoolClientId,
 			TestClientId: identity.testClient.userPoolClientId,
-			CognitoDomain: identity.domain.baseUrl(),
+			CognitoDomain: identity.domain.domainName,
 			EventBusName: bus.eventBusName,
 			AlertQueueUrl: alerts.queue.queueUrl,
 			AlertDeadLetterQueueUrl: alerts.deadLetterQueue.queueUrl,

@@ -48,12 +48,14 @@ describe.each([
 		}
 	});
 
-	it('allows nothing outside the one account and region, except calls that take no resource', () => {
+	it('allows nothing outside the one account and region, except the AWS-published layer and calls that take no resource', () => {
 		for (const statement of allowed(statements)) {
 			for (const resource of [statement.Resource].flat()) {
 				if (resource === '*') continue;
 				expect(resource).toMatch(
-					new RegExp(`^arn:aws:[a-z0-9-]+:(eu-north-1)?:?${ACCOUNT}:|^arn:aws:iam::${ACCOUNT}:role/cdk-`),
+					new RegExp(
+						`^arn:aws:[a-z0-9-]+:(eu-north-1)?:?${ACCOUNT}:|^arn:aws:iam::${ACCOUNT}:role/cdk-|^arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs$`,
+					),
 				);
 			}
 		}
@@ -70,7 +72,7 @@ describe.each([
 	it('grants no IAM write and no secret read', () => {
 		for (const action of actionsOf(statements)) {
 			expect(action).not.toMatch(/^iam:(Create|Put|Attach|Update|Delete)/);
-			expect(action).not.toMatch(/^(secretsmanager|ssm|kms):/);
+			expect(action).not.toMatch(/^(secretsmanager|kms|ssm:(Get|Put|Delete))/);
 		}
 	});
 
