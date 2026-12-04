@@ -6,11 +6,19 @@ import * as z from 'zod/mini';
 export const STACK_NAME = /^teleward-[a-z][a-z0-9]{0,11}(?:-registry)?$/;
 const EXPIRES_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
+/**
+ * The backstop on a deployment's age: a stack older than this is torn down whatever its `expires-at` says. The longest
+ * ttl is four hours counted from the end of a deploy that takes up to two, so eight hours is never a live deployment.
+ */
+export const HARD_MAX_AGE_HOURS = 8;
+
 export interface StackSummary {
 	name: string;
 	status: string;
 	tags: Readonly<Record<string, string>>;
 	outputs: Readonly<Record<string, string>>;
+	/** When the stack was first created; the backstop counts from it. Unset in a test that does not need it. */
+	createdAt?: Date;
 }
 
 const Instant = z.pipe(
@@ -25,18 +33,30 @@ export function expiresAtOf(stack: Pick<StackSummary, 'tags'>): Date | undefined
 }
 
 const ALREADY_GONE = /^DELETE_(COMPLETE|IN_PROGRESS)$/;
+/** A deploy (or its rollback) is still working on the stack: its owner is the deploy workflow, not the teardown. */
+const BEING_DEPLOYED = /^(CREATE|UPDATE|ROLLBACK|IMPORT|REVIEW).*_IN_PROGRESS$|^UPDATE_COMPLETE_CLEANUP_IN_PROGRESS$/;
 
 /**
- * The stacks whose time is up: tagged `project=teleward`, with a valid `expires-at` not after `now`. A stack with no or
- * a malformed tag is never expired (it is somebody's, or a mistake to look at, not to delete). A stack already being
- * deleted is left to finish, which makes a second run harmless.
+ * The stacks whose time is up: tagged `project=teleward`, with a valid `expires-at` not after `now`, or older than
+ * HARD_MAX_AGE_HOURS. A stack with no or a malformed tag is never expired by the tag (it is somebody's, or a mistake to
+ * look at, not to delete), and a stack tagged for another project is never selected at all. Three rules keep the run
+ * from hurting a deployment:
+ *
+ * - a stack being created or updated is skipped (the deploy owns it; the next run looks again);
+ * - a stack already being deleted is left to finish, which makes a second run harmless;
+ * - a stack stuck in DELETE_FAILED is retried on every run, expired or not: its earlier attempt only started because it
+ *   had expired.
  */
 export function expiredStacks(stacks: readonly StackSummary[], now: Date): StackSummary[] {
 	return stacks.filter((stack) => {
 		if (!STACK_NAME.test(stack.name) || stack.tags['project'] !== 'teleward' || ALREADY_GONE.test(stack.status))
 			return false;
+		if (stack.status === 'DELETE_FAILED') return true;
+		const tooOld =
+			stack.createdAt !== undefined && stack.createdAt.getTime() + HARD_MAX_AGE_HOURS * 3_600_000 <= now.getTime();
+		if (BEING_DEPLOYED.test(stack.status) && !tooOld) return false;
 		const expiresAt = expiresAtOf(stack);
-		return expiresAt !== undefined && expiresAt.getTime() <= now.getTime();
+		return tooOld || (expiresAt !== undefined && expiresAt.getTime() <= now.getTime());
 	});
 }
 
@@ -167,4 +187,83 @@ export function classifyAwsError(errorName: string): 'done' | 'retry' | 'fail' {
 	)
 		return 'retry';
 	return 'fail';
+}
+
+/** A resource the Resource Groups Tagging API returned: the ARN and its tags. */
+export interface TaggedResource {
+	arn: string;
+	tags: Readonly<Record<string, string>>;
+}
+
+/** `teleward-demo` gives `demo`; the registry stack and any other name give undefined. */
+export const stageOf = (stackName: string): string | undefined =>
+	/^teleward-([a-z][a-z0-9]{0,11})$/.exec(stackName)?.[1];
+
+const KINDS: readonly [RegExp, keyof ManagedArns][] = [
+	[/^arn:aws:elasticloadbalancing:eu-north-1:\d{12}:loadbalancer\/app\/[A-Za-z0-9-]+\/[0-9a-f]+$/, 'loadBalancers'],
+	[
+		/^arn:aws:elasticloadbalancing:eu-north-1:\d{12}:listener-rule\/app\/[A-Za-z0-9-]+\/[0-9a-f]+\/[0-9a-f]+\/[0-9a-f]+$/,
+		'listenerRules',
+	],
+	[/^arn:aws:elasticloadbalancing:eu-north-1:\d{12}:targetgroup\/[A-Za-z0-9-]+\/[0-9a-f]+$/, 'targetGroups'],
+	[/^arn:aws:ec2:eu-north-1:\d{12}:security-group\/sg-[0-9a-f]+$/, 'securityGroups'],
+	[/^arn:aws:acm:eu-north-1:\d{12}:certificate\/[0-9a-f-]+$/, 'certificates'],
+	[/^arn:aws:cloudwatch:eu-north-1:\d{12}:alarm:[A-Za-z0-9_.-]+$/, 'alarms'],
+];
+
+const emptyManaged = (): ManagedArns => ({
+	loadBalancers: [],
+	listenerRules: [],
+	targetGroups: [],
+	securityGroups: [],
+	logGroups: [],
+	certificates: [],
+	alarms: [],
+});
+
+/** The union of two sets of ARNs, without duplicates. */
+export function mergeManaged(a: ManagedArns, b: ManagedArns): ManagedArns {
+	const merged = emptyManaged();
+	for (const key of Object.keys(merged) as (keyof ManagedArns)[]) merged[key] = [...new Set([...a[key], ...b[key]])];
+	return merged;
+}
+
+/**
+ * What Express created for one stage, found by its tags instead of the stack's outputs (which are gone once the stack
+ * is, and are never written if a deploy failed before the stack finished). A resource counts only with
+ * `project=teleward` and `stage=<stage>`, so a live deployment of another stage and any other project's resource are
+ * never named. `ownIds` are the physical ids of the stack's own resources (CloudFormation deletes those; a security
+ * group of the VPC is not an Express leftover): they are left out.
+ */
+export function managedFromTagged(
+	resources: readonly TaggedResource[],
+	stage: string,
+	ownIds: ReadonlySet<string>,
+): ManagedArns {
+	const found = emptyManaged();
+	for (const resource of resources) {
+		if (resource.tags['project'] !== 'teleward' || resource.tags['stage'] !== stage) continue;
+		if (ownIds.has(resource.arn) || ownIds.has(resource.arn.split('/').pop() ?? '')) continue;
+		const kind = KINDS.find(([pattern]) => pattern.test(resource.arn))?.[1];
+		if (kind) found[kind].push(resource.arn);
+	}
+	return mergeManaged(emptyManaged(), found);
+}
+
+/**
+ * The stages that still have tagged Express resources although no stack of that stage exists any more: the leftovers
+ * of a teardown that was interrupted, or of a deploy that failed before it wrote its outputs. Each is a stack name to
+ * sweep. A stage with a stack in any state is left to that stack's own teardown.
+ */
+export function orphanStages(resources: readonly TaggedResource[], stackNames: readonly string[]): string[] {
+	const stages = new Set<string>();
+	for (const resource of resources) {
+		const stage = resource.tags['stage'];
+		if (resource.tags['project'] === 'teleward' && stage !== undefined && KINDS.some(([p]) => p.test(resource.arn)))
+			stages.add(stage);
+	}
+	return [...stages]
+		.map((stage) => `teleward-${stage}`)
+		.filter((name) => STACK_NAME.test(name) && !stackNames.includes(name))
+		.toSorted();
 }

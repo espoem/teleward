@@ -3,10 +3,12 @@
 //   AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts            prints the plan, changes nothing
 //   AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --apply    creates it (the owner runs this)
 //
-// Creates the GitHub OIDC identity provider, the deploy role (trusts only this repository's `production` environment),
-// and the two customer managed policies that `cdk bootstrap --cloudformation-execution-policies` takes in place of
-// AdministratorAccess. `--with-teardown-role` adds the scheduled teardown role (trusts the `production-teardown`
-// environment, which has no reviewer). Run it BEFORE `cdk bootstrap`: the bootstrap command names these policies.
+// Creates the GitHub OIDC identity provider, the permissions boundary every role of the stacks must carry, the two
+// customer managed policies that `cdk bootstrap --cloudformation-execution-policies` takes in place of
+// AdministratorAccess, the deploy role (trusts only deploy.yml on main in the `production` environment) and the
+// scheduled teardown role (teardown.yml on main, `production-teardown` environment, no reviewer). The deploy workflow
+// refuses to start without the teardown role, so it is created unless `--deploy-role-only` is given. Run it BEFORE
+// `cdk bootstrap`: the bootstrap command names these policies.
 import {
 	CreateOpenIDConnectProviderCommand,
 	CreatePolicyCommand,
@@ -23,9 +25,31 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildPlan, REGION, type Plan } from './aws-oidc-policy.ts';
+import { buildPlan, CDK_QUALIFIER, REGION, TOOLKIT_STACK_NAME, type Plan } from './aws-oidc-policy.ts';
 
 const missing = (error: unknown) => error instanceof Error && /NoSuchEntity/.test(error.name);
+
+/** Creates the customer managed policy, or adds a version (a managed policy keeps five) and makes it the default. */
+async function upsertPolicy(iam: IAMClient, policy: { name: string; arn: string; document: unknown }): Promise<void> {
+	const document = JSON.stringify(policy.document);
+	try {
+		await iam.send(new GetPolicyCommand({ PolicyArn: policy.arn }));
+		await iam.send(
+			new CreatePolicyVersionCommand({ PolicyArn: policy.arn, PolicyDocument: document, SetAsDefault: true }),
+		);
+		console.log(`policy exists, new version set: ${policy.name}`);
+	} catch (error) {
+		if (!missing(error)) throw error;
+		await iam.send(
+			new CreatePolicyCommand({
+				PolicyName: policy.name,
+				PolicyDocument: document,
+				Tags: [{ Key: 'project', Value: 'teleward' }],
+			}),
+		);
+		console.log(`created policy: ${policy.name}`);
+	}
+}
 
 async function apply(plan: Plan, iam: IAMClient): Promise<void> {
 	try {
@@ -42,27 +66,7 @@ async function apply(plan: Plan, iam: IAMClient): Promise<void> {
 		);
 		console.log(`created provider: ${plan.provider.arn}`);
 	}
-	for (const policy of plan.executionPolicies) {
-		const document = JSON.stringify(policy.document);
-		try {
-			await iam.send(new GetPolicyCommand({ PolicyArn: policy.arn }));
-			// A managed policy keeps at most five versions; the new one becomes the default.
-			await iam.send(
-				new CreatePolicyVersionCommand({ PolicyArn: policy.arn, PolicyDocument: document, SetAsDefault: true }),
-			);
-			console.log(`execution policy exists, new version set: ${policy.name}`);
-		} catch (error) {
-			if (!missing(error)) throw error;
-			await iam.send(
-				new CreatePolicyCommand({
-					PolicyName: policy.name,
-					PolicyDocument: document,
-					Tags: [{ Key: 'project', Value: 'teleward' }],
-				}),
-			);
-			console.log(`created execution policy: ${policy.name}`);
-		}
-	}
+	for (const policy of [plan.boundary, ...plan.executionPolicies]) await upsertPolicy(iam, policy);
 	for (const role of plan.roles) {
 		const trust = JSON.stringify(role.trust);
 		try {
@@ -98,7 +102,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 		args: argv,
 		options: {
 			apply: { type: 'boolean', default: false },
-			'with-teardown-role': { type: 'boolean', default: false },
+			'deploy-role-only': { type: 'boolean', default: false },
 			'write-documents': { type: 'string' },
 		},
 		strict: true,
@@ -107,7 +111,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 	if (env['AWS_ENDPOINT_URL']) throw new Error('This script targets the real account; unset AWS_ENDPOINT_URL');
 	const { Account } = await new STSClient({ region: REGION }).send(new GetCallerIdentityCommand({}));
 	if (!Account) throw new Error('STS returned no account');
-	const plan = buildPlan(Account, { teardownRole: values['with-teardown-role'] });
+	const plan = buildPlan(Account, { teardownRole: !values['deploy-role-only'] });
 	console.log(JSON.stringify(plan, null, 2));
 	if (values['write-documents']) {
 		// One file per document, for `aws accessanalyzer validate-policy` (docs/runbooks/production.md, step 2).
@@ -117,7 +121,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 			writeFileSync(join(directory, `trust-${role.name}.json`), JSON.stringify(role.trust));
 			writeFileSync(join(directory, `identity-${role.name}.json`), JSON.stringify(role.policy));
 		}
-		for (const policy of plan.executionPolicies)
+		for (const policy of [plan.boundary, ...plan.executionPolicies])
 			writeFileSync(join(directory, `identity-${policy.name}.json`), JSON.stringify(policy.document));
 		console.log(`\nWrote the documents to ${directory}`);
 	}
@@ -128,7 +132,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 	await apply(plan, new IAMClient({ region: REGION }));
 	console.log(
 		`\nSet the repository variable AWS_DEPLOY_ROLE_ARN to arn:aws:iam::${Account}:role/${plan.roles[0]?.name}`,
-		`\nThen bootstrap CDK with --cloudformation-execution-policies ${plan.executionPolicies.map((policy) => policy.arn).join(',')}`,
+		`\nThen bootstrap CDK: --qualifier ${CDK_QUALIFIER} --toolkit-stack-name ${TOOLKIT_STACK_NAME} --cloudformation-execution-policies ${plan.executionPolicies.map((policy) => policy.arn).join(',')}`,
 	);
 	return 0;
 }

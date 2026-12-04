@@ -14,6 +14,15 @@ describe('expiresAt', () => {
 		expect(expiresAtOf({ tags: { [EXPIRES_AT_TAG]: expected } })?.toISOString()).toBe(new Date(expected).toISOString());
 	});
 
+	it('adds the grace of a deploy that is still running, and none for the last pass', () => {
+		expect(expiresAt(now, '1', '3')).toBe('2026-12-04T14:15:30Z');
+		expect(expiresAt(now, '1', '0')).toBe(expiresAt(now, '1'));
+	});
+
+	it.each(['4', '-1', '01', '', '1.5'])('refuses the grace %j', (grace) =>
+		expect(() => expiresAt(now, '1', grace)).toThrow(/./),
+	);
+
 	it('rolls over midnight', () => {
 		expect(expiresAt(new Date('2026-12-31T22:00:00Z'), '4')).toBe('2027-01-01T02:00:00Z');
 	});

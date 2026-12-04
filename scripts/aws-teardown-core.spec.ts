@@ -5,6 +5,9 @@ import {
 	expiredStacks,
 	expiresAtOf,
 	managedArnsFromOutputs,
+	managedFromTagged,
+	orphanStages,
+	HARD_MAX_AGE_HOURS,
 	planLeftovers,
 	snapshotIdentifier,
 	type ManagedArns,
@@ -17,6 +20,10 @@ const stack = (name: string, tags: Record<string, string>, status = 'CREATE_COMP
 	status,
 	tags,
 	outputs: {},
+});
+const created = (name: string, tags: Record<string, string>, status: string, createdAt: string): StackSummary => ({
+	...stack(name, tags, status),
+	createdAt: new Date(createdAt),
 });
 const mine = (expires: string) => ({ project: 'teleward', 'expires-at': expires });
 
@@ -185,4 +192,125 @@ describe('classifyAwsError', () => {
 		['AccessDenied', 'fail'],
 		['ValidationError', 'fail'],
 	])('%s is %s', (name, verdict) => expect(classifyAwsError(name)).toBe(verdict));
+});
+
+// Review F7: the teardown must never delete a stack a deploy is still working on, and must always end a stuck one.
+describe('expiredStacks and the deploy', () => {
+	const expired = mine('2026-12-04T12:00:00Z');
+
+	it.each(['CREATE_IN_PROGRESS', 'UPDATE_IN_PROGRESS', 'UPDATE_COMPLETE_CLEANUP_IN_PROGRESS', 'ROLLBACK_IN_PROGRESS'])(
+		'leaves an expired stack in %s to the deploy',
+		(status) => expect(expiredStacks([stack('teleward-demo', expired, status)], NOW)).toEqual([]),
+	);
+
+	it('takes a stack in a settled state, including a failed create or update', () => {
+		const names = [
+			'CREATE_COMPLETE',
+			'UPDATE_COMPLETE',
+			'CREATE_FAILED',
+			'ROLLBACK_COMPLETE',
+			'UPDATE_ROLLBACK_COMPLETE',
+		];
+		for (const status of names) expect(expiredStacks([stack('teleward-demo', expired, status)], NOW)).toHaveLength(1);
+	});
+
+	it('retries DELETE_FAILED on every run, even before the expiry', () => {
+		const result = expiredStacks([stack('teleward-demo', mine('2099-01-01T00:00:00Z'), 'DELETE_FAILED')], NOW);
+		expect(result).toHaveLength(1);
+	});
+
+	it('ignores DELETE_FAILED of a stack that is not tagged project=teleward', () => {
+		expect(expiredStacks([stack('proxyloom-demo', { project: 'proxyloom' }, 'DELETE_FAILED')], NOW)).toEqual([]);
+		expect(expiredStacks([stack('teleward-demo', {}, 'DELETE_FAILED')], NOW)).toEqual([]);
+	});
+
+	it(`takes a stack older than ${HARD_MAX_AGE_HOURS} hours whatever its tag says, but not a younger one`, () => {
+		const old = created('teleward-demo', mine('2099-01-01T00:00:00Z'), 'UPDATE_COMPLETE', '2026-12-04T04:59:59Z');
+		const young = created('teleward-demo', mine('2099-01-01T00:00:00Z'), 'UPDATE_COMPLETE', '2026-12-04T05:00:01Z');
+		expect(expiredStacks([old], NOW)).toHaveLength(1);
+		expect(expiredStacks([young], NOW)).toEqual([]);
+		expect(expiredStacks([created('teleward-demo', {}, 'UPDATE_COMPLETE', '2026-12-04T00:00:00Z')], NOW)).toEqual([]);
+	});
+
+	it('takes an in-progress stack only once it is past the age backstop (stuck)', () => {
+		const stuck = created('teleward-demo', expired, 'CREATE_IN_PROGRESS', '2026-12-03T12:00:00Z');
+		expect(expiredStacks([stuck], NOW)).toHaveLength(1);
+	});
+});
+
+describe('Express resources found by tag', () => {
+	const lb =
+		'arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/app/ecs-express-gateway-alb-1a2b3c4d/50dc6c495c0c9188';
+	const sg = 'arn:aws:ec2:eu-north-1:111111111111:security-group/sg-0aaa1111';
+	const ours = { project: 'teleward', stage: 'demo' };
+
+	it('sorts the ARNs of one stage into the kinds the sweep deletes, in no particular order of discovery', () => {
+		const found = managedFromTagged(
+			[
+				{ arn: sg, tags: ours },
+				{ arn: lb, tags: ours },
+				{ arn: 'arn:aws:acm:eu-north-1:111111111111:certificate/9f1c0d2e-0000-4000-8000-000000000001', tags: ours },
+				{ arn: 'arn:aws:cloudwatch:eu-north-1:111111111111:alarm:TargetTracking-high', tags: ours },
+			],
+			'demo',
+			new Set(),
+		);
+		expect(found.loadBalancers).toEqual([lb]);
+		expect(found.securityGroups).toEqual([sg]);
+		expect(found.certificates).toHaveLength(1);
+		expect(found.alarms).toHaveLength(1);
+	});
+
+	it.each([
+		['another stage', { project: 'teleward', stage: 'other' }],
+		['another project', { project: 'proxyloom', stage: 'demo' }],
+		['no stage tag', { project: 'teleward' }],
+		['no tags', {}],
+	])('names nothing tagged for %s', (_name, tags) =>
+		expect(
+			Object.values(
+				managedFromTagged(
+					[
+						{ arn: lb, tags },
+						{ arn: sg, tags },
+					],
+					'demo',
+					new Set(),
+				),
+			).flat(),
+		).toEqual([]),
+	);
+
+	it('leaves out what the stack owns, by id or by ARN', () => {
+		const found = managedFromTagged(
+			[
+				{ arn: sg, tags: ours },
+				{ arn: lb, tags: ours },
+			],
+			'demo',
+			new Set(['sg-0aaa1111', lb]),
+		);
+		expect(Object.values(found).flat()).toEqual([]);
+	});
+
+	it.each([
+		'arn:aws:ec2:us-east-1:111111111111:security-group/sg-0aaa1111',
+		'arn:aws:ec2:eu-north-1:111111111111:security-group/sg-0aaa1111/../x',
+		'arn:aws:iam::111111111111:role/teleward-github-deploy',
+		'arn:aws:ec2:eu-north-1:111111111111:instance/i-0abc',
+	])('ignores the ARN %s', (candidate) =>
+		expect(Object.values(managedFromTagged([{ arn: candidate, tags: ours }], 'demo', new Set())).flat()).toEqual([]),
+	);
+
+	it('finds the stages that still have tagged resources and no stack', () => {
+		const resources = [
+			{ arn: lb, tags: ours },
+			{ arn: sg, tags: { project: 'teleward', stage: 'gone' } },
+			{ arn: sg, tags: { project: 'teleward', stage: 'Bad_Stage' } },
+			{ arn: sg, tags: { project: 'proxyloom', stage: 'theirs' } },
+			{ arn: 'arn:aws:iam::111111111111:role/x', tags: { project: 'teleward', stage: 'role' } },
+		];
+		expect(orphanStages(resources, ['teleward-demo'])).toEqual(['teleward-gone']);
+		expect(orphanStages(resources, [])).toEqual(['teleward-demo', 'teleward-gone']);
+	});
 });

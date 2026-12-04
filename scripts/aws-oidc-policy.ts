@@ -4,10 +4,17 @@
 export const REGION = 'eu-north-1';
 export const REPOSITORY = 'espoem/teleward';
 const OIDC_HOST = 'token.actions.githubusercontent.com';
-const DEPLOY_ROLE_NAME = 'teleward-github-deploy';
-const TEARDOWN_ROLE_NAME = 'teleward-github-teardown';
-/** The qualifier `cdk bootstrap` uses unless told otherwise; its roles are the only ones the deploy role may assume. */
-const CDK_QUALIFIER = 'hnb659fds';
+export const DEPLOY_ROLE_NAME = 'teleward-github-deploy';
+export const TEARDOWN_ROLE_NAME = 'teleward-github-teardown';
+/**
+ * The CDK bootstrap qualifier and toolkit stack of this project (infra/cdk/cdk.json uses the same two values). They
+ * are not the defaults, so a second CDK project in the account (proxyloom) has its own bootstrap roles and bucket and
+ * the deploy role of this repository cannot reach them. The qualifier cannot be changed cheaply after the bootstrap.
+ */
+export const CDK_QUALIFIER = 'tlward';
+export const TOOLKIT_STACK_NAME = 'teleward-toolkit';
+/** The managed policy every IAM role of the stacks must carry as its permissions boundary (created by the bootstrap). */
+export const BOUNDARY_POLICY_NAME = 'teleward-boundary';
 /**
  * The account that publishes AWS's ADOT Application Signals Lambda layers. The layer version is pinned in the CDK app
  * (infra/cdk/lib/teleward-app.ts); the stack only reads it (`lambda:GetLayerVersion`), nothing lists it.
@@ -15,6 +22,9 @@ const CDK_QUALIFIER = 'hnb659fds';
 export const ADOT_LAYER_PUBLISHER = '615299751070';
 /** The environment of the deploy role: a required reviewer, and deployments from `main` only (runbook step 4). */
 export const DEPLOY_SUBJECT = 'environment:production';
+/** The workflow files that may assume each role, from `main` only (the `job_workflow_ref` claim). */
+export const DEPLOY_WORKFLOW = 'deploy.yml';
+export const TEARDOWN_WORKFLOW = 'teardown.yml';
 /** The environment of the teardown role: no reviewer (the schedule cannot wait for one), `main` only. */
 export const TEARDOWN_SUBJECT = 'environment:production-teardown';
 
@@ -54,13 +64,15 @@ const assertAccount = (account: string) => {
 const providerArn = (account: string) => `arn:aws:iam::${account}:oidc-provider/${OIDC_HOST}`;
 
 /**
- * Who may assume a role: a GitHub Actions run of this repository, in exactly the one deployment environment, through
- * the account's GitHub OIDC provider. The audience is pinned too. Both subjects are environments, and each
- * environment is limited to `main` by its deployment branch policy (docs/runbooks/production.md, step 4).
+ * Who may assume a role: a GitHub Actions run of this repository, in exactly the one deployment environment, of
+ * exactly one workflow file on `main`, through the account's GitHub OIDC provider. The audience is pinned too. The
+ * environment's branch policy (runbook step 5) is a second lock; this one is in the role itself, so a branch that
+ * declares the environment, or a different workflow file on `main`, is refused by AWS without any GitHub setting.
  */
-export function trustPolicy(account: string, subject: string): TrustDocument {
+export function trustPolicy(account: string, subject: string, workflow: string): TrustDocument {
 	assertAccount(account);
 	if (!/^environment:[a-z][a-z0-9-]*$/.test(subject)) throw new Error('Unsupported subject');
+	if (!/^[a-z][a-z0-9-]*\.yml$/.test(workflow)) throw new Error('Unsupported workflow file');
 	return {
 		Version: '2012-10-17',
 		Statement: [
@@ -73,6 +85,8 @@ export function trustPolicy(account: string, subject: string): TrustDocument {
 					StringEquals: {
 						[`${OIDC_HOST}:aud`]: 'sts.amazonaws.com',
 						[`${OIDC_HOST}:sub`]: `repo:${REPOSITORY}:${subject}`,
+						[`${OIDC_HOST}:ref`]: 'refs/heads/main',
+						[`${OIDC_HOST}:job_workflow_ref`]: `${REPOSITORY}/.github/workflows/${workflow}@refs/heads/main`,
 					},
 				},
 			},
@@ -95,6 +109,8 @@ const arn = (service: string, account: string, resource: string) =>
 const cdkRole = (account: string, kind: string) =>
 	`arn:aws:iam::${account}:role/cdk-${CDK_QUALIFIER}-${kind}-role-${account}-${REGION}`;
 
+export const boundaryArn = (account: string) => `arn:aws:iam::${account}:policy/${BOUNDARY_POLICY_NAME}`;
+
 const project = { StringEquals: { 'aws:ResourceTag/project': 'teleward' } };
 
 /**
@@ -115,7 +131,7 @@ export function deployPolicy(account: string): PolicyDocument {
 				Sid: 'AssumeTheCdkBootstrapRoles',
 				Effect: 'Allow',
 				Action: ['sts:AssumeRole'],
-				Resource: ['deploy', 'file-publishing', 'image-publishing', 'lookup'].map((kind) => cdkRole(account, kind)),
+				Resource: ['deploy', 'file-publishing', 'image-publishing'].map((kind) => cdkRole(account, kind)),
 			},
 			{ Sid: 'EcrLogin', Effect: 'Allow', Action: ['ecr:GetAuthorizationToken'], Resource: '*' },
 			{
@@ -171,6 +187,13 @@ export function deployPolicy(account: string): PolicyDocument {
 				Resource: [arn('cognito-idp', account, 'userpool/*')],
 			},
 			{
+				// The deploy refuses to start unless the role that tears the stack down again exists (deploy.yml, `armed`).
+				Sid: 'ConfirmTheTeardownRoleExists',
+				Effect: 'Allow',
+				Action: ['iam:GetRole'],
+				Resource: [`arn:aws:iam::${account}:role/${TEARDOWN_ROLE_NAME}`],
+			},
+			{
 				Sid: 'SmokePipeline',
 				Effect: 'Allow',
 				Action: ['events:PutEvents'],
@@ -210,7 +233,7 @@ export function teardownPolicy(account: string): PolicyDocument {
 			{
 				Sid: 'StacksOfTheProject',
 				Effect: 'Allow',
-				Action: ['cloudformation:DeleteStack', 'cloudformation:DescribeStacks'],
+				Action: ['cloudformation:DeleteStack', 'cloudformation:DescribeStacks', 'cloudformation:ListStackResources'],
 				Resource: [arn('cloudformation', account, 'stack/teleward-*/*')],
 			},
 			{ Sid: 'ListStacks', Effect: 'Allow', Action: ['cloudformation:DescribeStacks'], Resource: '*' },
@@ -239,6 +262,8 @@ export function teardownPolicy(account: string): PolicyDocument {
 					'elasticloadbalancing:DescribeRules',
 					'elasticloadbalancing:DescribeTargetGroups',
 					'logs:DescribeLogGroups',
+					// The sweep finds Express resources by tag, because a deleted or half-created stack has no outputs.
+					'tag:GetResources',
 					'rds:DescribeDBInstances',
 					'rds:DescribeDBSnapshots',
 				],
@@ -296,6 +321,7 @@ export function teardownPolicy(account: string): PolicyDocument {
 export function executionPolicies(account: string): { name: string; document: PolicyDocument }[] {
 	assertAccount(account);
 	const roles = `arn:aws:iam::${account}:role/teleward-*`;
+	const boundary = boundaryArn(account);
 	const attachable = [
 		'service-role/AmazonECSTaskExecutionRolePolicy',
 		'service-role/AmazonECSInfrastructureRoleforExpressGatewayServices',
@@ -319,25 +345,20 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'ec2:CreateRouteTable',
 				'ec2:CreateSecurityGroup',
 				'ec2:CreateSubnet',
-				'ec2:CreateTags',
 				'ec2:CreateVpc',
 				'ec2:CreateVpcEndpoint',
-				'ec2:DeleteInternetGateway',
 				'ec2:DeleteRoute',
-				'ec2:DeleteRouteTable',
-				'ec2:DeleteSecurityGroup',
-				'ec2:DeleteSubnet',
-				'ec2:DeleteTags',
-				'ec2:DeleteVpc',
-				'ec2:DeleteVpcEndpoints',
+				'ec2:DescribeAccountAttributes',
 				'ec2:DescribeAvailabilityZones',
 				'ec2:DescribeInternetGateways',
 				'ec2:DescribeNetworkInterfaces',
+				'ec2:DescribePrefixLists',
 				'ec2:DescribeRouteTables',
 				'ec2:DescribeSecurityGroupRules',
 				'ec2:DescribeSecurityGroups',
 				'ec2:DescribeSubnets',
 				'ec2:DescribeVpcAttribute',
+				'ec2:DescribeVpcEndpointServices',
 				'ec2:DescribeVpcEndpoints',
 				'ec2:DescribeVpcs',
 				'ec2:DetachInternetGateway',
@@ -345,10 +366,46 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'ec2:ModifySubnetAttribute',
 				'ec2:ModifyVpcAttribute',
 				'ec2:ModifyVpcEndpoint',
+			],
+			Resource: '*',
+		},
+		{
+			// The deletes that IAM can limit by tag are limited to what carries `project=teleward` (CloudFormation tags what
+			// it creates with the stack's tags), so a stack cannot delete another project's VPC or security group.
+			Sid: 'NetworkDeletesOfTheProject',
+			Effect: 'Allow',
+			Action: [
+				'ec2:DeleteInternetGateway',
+				'ec2:DeleteRouteTable',
+				'ec2:DeleteSecurityGroup',
+				'ec2:DeleteSubnet',
+				'ec2:DeleteVpc',
+				'ec2:DeleteVpcEndpoints',
 				'ec2:RevokeSecurityGroupEgress',
 				'ec2:RevokeSecurityGroupIngress',
 			],
 			Resource: '*',
+			Condition: project,
+		},
+		{
+			// Tags are written only while a resource is created: the tag cannot be put on another project's resource to make
+			// the teardown role's tag condition match it.
+			Sid: 'TagWhileCreating',
+			Effect: 'Allow',
+			Action: ['ec2:CreateTags'],
+			Resource: '*',
+			Condition: {
+				StringEquals: {
+					'ec2:CreateAction': [
+						'CreateInternetGateway',
+						'CreateRouteTable',
+						'CreateSecurityGroup',
+						'CreateSubnet',
+						'CreateVpc',
+						'CreateVpcEndpoint',
+					],
+				},
+			},
 		},
 		{
 			Sid: 'Database',
@@ -439,21 +496,34 @@ export function executionPolicies(account: string): { name: string; document: Po
 	const second: Statement[] = [
 		regionLock(),
 		{
-			Sid: 'Roles',
+			// A role may be created, and its policies and trust written, only while it carries the project's permissions
+			// boundary, so nothing a stack creates can hold more than the boundary allows (an inline `Action: *` included).
+			Sid: 'RolesWithTheBoundary',
 			Effect: 'Allow',
 			Action: [
 				'iam:CreateRole',
 				'iam:DeleteRole',
 				'iam:DeleteRolePolicy',
 				'iam:DetachRolePolicy',
-				'iam:GetRole',
-				'iam:GetRolePolicy',
-				'iam:ListAttachedRolePolicies',
-				'iam:ListRolePolicies',
+				'iam:PutRolePermissionsBoundary',
 				'iam:PutRolePolicy',
 				'iam:TagRole',
 				'iam:UntagRole',
 				'iam:UpdateAssumeRolePolicy',
+				'iam:UpdateRole',
+			],
+			Resource: roles,
+			Condition: { StringEquals: { 'iam:PermissionsBoundary': boundary } },
+		},
+		{
+			Sid: 'ReadRoles',
+			Effect: 'Allow',
+			Action: [
+				'iam:GetRole',
+				'iam:GetRolePolicy',
+				'iam:ListAttachedRolePolicies',
+				'iam:ListRolePolicies',
+				'iam:ListRoleTags',
 			],
 			Resource: roles,
 		},
@@ -463,7 +533,37 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Effect: 'Allow',
 			Action: ['iam:AttachRolePolicy'],
 			Resource: roles,
-			Condition: { ArnEquals: { 'iam:PolicyARN': attachable } },
+			Condition: { ArnEquals: { 'iam:PolicyARN': attachable }, StringEquals: { 'iam:PermissionsBoundary': boundary } },
+		},
+		{
+			// The boundary cannot be removed or swapped, and the bootstrap's own roles and policies cannot be written, even
+			// though `teleward-github-*` matches the `teleward-*` pattern above. An explicit Deny wins over every Allow.
+			Sid: 'KeepTheBoundaryAndTheBootstrapRoles',
+			Effect: 'Deny',
+			Action: ['iam:DeleteRolePermissionsBoundary'],
+			Resource: '*',
+		},
+		{
+			Sid: 'NoWritesOnTheBootstrapRoles',
+			Effect: 'Deny',
+			NotAction: ['iam:GetRole', 'iam:GetRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies'],
+			Resource: [
+				`arn:aws:iam::${account}:role/${DEPLOY_ROLE_NAME}`,
+				`arn:aws:iam::${account}:role/${TEARDOWN_ROLE_NAME}`,
+				`arn:aws:iam::${account}:role/cdk-${CDK_QUALIFIER}-*`,
+			],
+		},
+		{
+			Sid: 'NoWritesOnThePolicies',
+			Effect: 'Deny',
+			Action: [
+				'iam:CreatePolicy',
+				'iam:CreatePolicyVersion',
+				'iam:DeletePolicy',
+				'iam:DeletePolicyVersion',
+				'iam:SetDefaultPolicyVersion',
+			],
+			Resource: `arn:aws:iam::${account}:policy/*`,
 		},
 		{
 			Sid: 'PassRolesToTheirServices',
@@ -504,6 +604,8 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
 				'lambda:GetFunctionConfiguration',
+				// CloudFormation invokes the function of a Lambda-backed custom resource (the default security group restrictor).
+				'lambda:InvokeFunction',
 				'lambda:ListTags',
 				'lambda:RemovePermission',
 				'lambda:TagResource',
@@ -618,12 +720,83 @@ export function executionPolicies(account: string): { name: string; document: Po
 	];
 }
 
+/**
+ * The permissions boundary of every role the stacks create. A role can never hold more than this, whatever policy
+ * a stack writes on it: no IAM write at all (so no new role, user or policy and no change to any bootstrap role) beyond
+ * passing and service-linked roles, and no service the stacks do not use. It is created by the bootstrap, never by a
+ * stack, so a stack cannot loosen it (the execution policy denies writes on every policy).
+ */
+export function boundaryPolicy(account: string): PolicyDocument {
+	assertAccount(account);
+	return {
+		Version: '2012-10-17',
+		Statement: [
+			regionLock(),
+			{
+				Sid: 'WhatTheServicesOfTheStacksDo',
+				Effect: 'Allow',
+				Action: [
+					'acm:*',
+					'application-autoscaling:*',
+					'cloudwatch:*',
+					'ec2:*',
+					'ecr:*',
+					'ecs:*',
+					'elasticloadbalancing:*',
+					'events:PutEvents',
+					'kms:Decrypt',
+					'kms:DescribeKey',
+					'kms:GenerateDataKey',
+					'lambda:InvokeFunction',
+					'logs:*',
+					'sqs:*',
+					'ssm:GetParameter',
+					'ssm:GetParameters',
+					'ssm:GetParametersByPath',
+					'tag:GetResources',
+					'xray:*',
+				],
+				Resource: '*',
+			},
+			{
+				Sid: 'PassTheRolesOfTheStacks',
+				Effect: 'Allow',
+				Action: ['iam:GetRole', 'iam:PassRole'],
+				Resource: `arn:aws:iam::${account}:role/teleward-*`,
+			},
+			{
+				Sid: 'ServiceLinkedRoles',
+				Effect: 'Allow',
+				Action: ['iam:CreateServiceLinkedRole'],
+				Resource: `arn:aws:iam::${account}:role/aws-service-role/*`,
+				Condition: {
+					StringEquals: {
+						'iam:AWSServiceName': ['ecs.application-autoscaling.amazonaws.com', 'elasticloadbalancing.amazonaws.com'],
+					},
+				},
+			},
+			{
+				Sid: 'NeverTheBootstrapRoles',
+				Effect: 'Deny',
+				Action: ['iam:PassRole', 'sts:AssumeRole'],
+				Resource: [
+					`arn:aws:iam::${account}:role/${DEPLOY_ROLE_NAME}`,
+					`arn:aws:iam::${account}:role/${TEARDOWN_ROLE_NAME}`,
+					`arn:aws:iam::${account}:role/cdk-${CDK_QUALIFIER}-*`,
+				],
+			},
+		],
+	};
+}
+
 export interface Plan {
 	account: string;
 	provider: { url: string; audience: string; arn: string };
 	roles: { name: string; trust: TrustDocument; policy: PolicyDocument; subject: string }[];
 	/** Customer managed policies for `cdk bootstrap --cloudformation-execution-policies` (their ARNs are in the runbook). */
 	executionPolicies: { name: string; arn: string; document: PolicyDocument }[];
+	/** The permissions boundary the execution policy requires on every role the stacks create. */
+	boundary: { name: string; arn: string; document: PolicyDocument };
 }
 
 /** Everything the bootstrap would create. The teardown role is optional: it exists only for the scheduled teardown. */
@@ -632,7 +805,7 @@ export function buildPlan(account: string, options: { teardownRole: boolean }): 
 		{
 			name: DEPLOY_ROLE_NAME,
 			subject: DEPLOY_SUBJECT,
-			trust: trustPolicy(account, DEPLOY_SUBJECT),
+			trust: trustPolicy(account, DEPLOY_SUBJECT, DEPLOY_WORKFLOW),
 			policy: deployPolicy(account),
 		},
 	];
@@ -640,7 +813,7 @@ export function buildPlan(account: string, options: { teardownRole: boolean }): 
 		roles.push({
 			name: TEARDOWN_ROLE_NAME,
 			subject: TEARDOWN_SUBJECT,
-			trust: trustPolicy(account, TEARDOWN_SUBJECT),
+			trust: trustPolicy(account, TEARDOWN_SUBJECT, TEARDOWN_WORKFLOW),
 			policy: teardownPolicy(account),
 		});
 	}
@@ -648,6 +821,7 @@ export function buildPlan(account: string, options: { teardownRole: boolean }): 
 		account,
 		provider: { url: `https://${OIDC_HOST}`, audience: 'sts.amazonaws.com', arn: providerArn(account) },
 		roles,
+		boundary: { name: BOUNDARY_POLICY_NAME, arn: boundaryArn(account), document: boundaryPolicy(account) },
 		executionPolicies: executionPolicies(account).map(({ name, document }) => ({
 			name,
 			arn: `arn:aws:iam::${account}:policy/${name}`,

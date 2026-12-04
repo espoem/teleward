@@ -1,9 +1,20 @@
-import { App, Tags } from 'aws-cdk-lib';
+import { App, DefaultStackSynthesizer, Tags } from 'aws-cdk-lib';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as z from 'zod/mini';
 import { RegistryStack } from './registry-stack.ts';
 import { TelewardStack } from './teleward-stack.ts';
 import { EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
+
+/**
+ * The CDK bootstrap of this project: its own qualifier and toolkit stack, so the account's default bootstrap (and any
+ * other project's) shares no role or bucket with this deployment. The same values are in `cdk.json` and in the IAM
+ * documents of `scripts/aws-oidc-policy.ts`; a test compares the three.
+ */
+export const CDK_QUALIFIER = 'tlward';
+export const TOOLKIT_STACK_NAME = 'teleward-toolkit';
+/** The managed policy the bootstrap creates and every IAM role of the stacks carries (`scripts/aws-oidc-policy.ts`). */
+export const BOUNDARY_POLICY_NAME = 'teleward-boundary';
 
 /** The one region of the account (docs/runbooks/production.md): every other region answers AccessDenied. */
 export const REGION = 'eu-north-1';
@@ -19,6 +30,8 @@ export const ADOT_LAYER_ARN = 'arn:aws:lambda:eu-north-1:615299751070:layer:AWSO
 const Context = z.object({
 	stage: z.prefault(z.string().check(z.regex(/^[a-z][a-z0-9]{0,11}$/)), 'demo'),
 	ttlHours: z.prefault(z.string(), '1'),
+	/** Hours added to the expiry while a deploy runs; the last pass passes 0 so the ttl counts from completion. */
+	graceHours: z.prefault(z.string(), '0'),
 	/** The commit the images were pushed under; without it only the registry stack exists. */
 	imageTag: z.optional(z.string().check(z.regex(/^[0-9a-f]{40}$/))),
 	functionsDir: z.prefault(z.string(), '.build/functions'),
@@ -39,7 +52,7 @@ export function buildApp(
 	options: { now?: Date; code?: { functions: lambda.Code; preToken: lambda.Code } } = {},
 ): App {
 	const context = z.parse(Context, rawContext);
-	const app = new App();
+	const app = new App({ defaultStackSynthesizer: new DefaultStackSynthesizer({ qualifier: CDK_QUALIFIER }) });
 	// The account stays open: with a concrete account CDK would look the availability zones up, which calls AWS at
 	// synth. The CLI resolves the account from the session at deploy time.
 	const env = { region: REGION };
@@ -58,7 +71,12 @@ export function buildApp(
 			...(context.webOrigin ? { webOrigin: context.webOrigin } : {}),
 		});
 	}
-	Tags.of(app).add(EXPIRES_AT_TAG, expiresAt(options.now ?? new Date(), context.ttlHours));
+	// Every role of every stack, including the ones CDK adds for its own custom resources, carries the boundary the
+	// execution policy requires (`iam:PermissionsBoundary`); a role without it cannot even be created.
+	iam.PermissionsBoundary.of(app).apply(
+		iam.ManagedPolicy.fromManagedPolicyName(registry, 'Boundary', BOUNDARY_POLICY_NAME),
+	);
+	Tags.of(app).add(EXPIRES_AT_TAG, expiresAt(options.now ?? new Date(), context.ttlHours, context.graceHours));
 	Tags.of(app).add('project', 'teleward');
 	Tags.of(app).add('stage', context.stage);
 	return app;

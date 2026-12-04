@@ -8,6 +8,7 @@
 import { ACMClient, DeleteCertificateCommand, DescribeCertificateCommand } from '@aws-sdk/client-acm';
 import {
 	CloudFormationClient,
+	ListStackResourcesCommand,
 	DeleteStackCommand,
 	DescribeStacksCommand,
 	paginateDescribeStacks,
@@ -37,11 +38,14 @@ import { assertLocalEndpoint } from './endpoint-guard.ts';
 import {
 	deletionOrder,
 	expiredStacks,
+	orphanStages,
 	STACK_NAME,
 	type LeftoverAction,
 	type ManagedArns,
 	type StackSummary,
+	type TaggedResource,
 } from './aws-teardown-core.ts';
+import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
 import { outcomeOf, tearDownStack, type Backend, type StackReport } from './aws-teardown-run.ts';
 
 const REGION = 'eu-north-1';
@@ -88,6 +92,7 @@ function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Pr
 	const logs = new CloudWatchLogsClient(base);
 	const acm = new ACMClient(base);
 	const alarms = new CloudWatchClient(base);
+	const tagging = new ResourceGroupsTaggingAPIClient(base);
 
 	return {
 		async listStacks() {
@@ -232,6 +237,40 @@ function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Pr
 					await alarms.send(new DeleteAlarmsCommand({ AlarmNames: [alarmName(action.arn)] }));
 			}
 		},
+		async taggedResources() {
+			const found: TaggedResource[] = [];
+			let PaginationToken: string | undefined;
+			do {
+				const page = await tagging.send(
+					new GetResourcesCommand({
+						TagFilters: [{ Key: 'project', Values: ['teleward'] }],
+						ResourceTypeFilters: ['elasticloadbalancing', 'ec2:security-group', 'acm:certificate', 'cloudwatch:alarm'],
+						...(PaginationToken ? { PaginationToken } : {}),
+					}),
+				);
+				for (const item of page.ResourceTagMappingList ?? [])
+					if (item.ResourceARN) found.push({ arn: item.ResourceARN, tags: record(item.Tags) });
+				PaginationToken = page.PaginationToken || undefined;
+			} while (PaginationToken);
+			return found;
+		},
+		async stackResourceIds(name) {
+			const ids = new Set<string>();
+			try {
+				let NextToken: string | undefined;
+				do {
+					const page = await cfn.send(
+						new ListStackResourcesCommand({ StackName: name, ...(NextToken ? { NextToken } : {}) }),
+					);
+					for (const item of page.StackResourceSummaries ?? [])
+						if (item.PhysicalResourceId) ids.add(item.PhysicalResourceId);
+					NextToken = page.NextToken;
+				} while (NextToken);
+			} catch (error) {
+				if (!missing(error, /does not exist/)) throw error;
+			}
+			return ids;
+		},
 		async strayLogGroups(prefix) {
 			const arns: string[] = [];
 			const { logGroups } = await logs.send(new DescribeLogGroupsCommand({ logGroupNamePrefix: prefix }));
@@ -283,6 +322,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 		: all.filter((stack) => values.stack.includes(stack.name));
 	const names = deletionOrder(wanted).map((stack) => stack.name);
 	for (const name of values.stack) if (!all.some((stack) => stack.name === name)) names.push(name);
+	if (values.expired) {
+		// Stacks that are gone but left tagged Express resources (an interrupted run, a deploy that failed early).
+		const live = all.map((stack) => stack.name);
+		for (const orphan of orphanStages(await backend.taggedResources(), live))
+			if (!names.includes(orphan)) names.push(orphan);
+	}
 	console.log(
 		`teardown${values['dry-run'] ? ' (dry run)' : ''}: ${names.length === 0 ? 'nothing to do' : names.join(', ')}`,
 	);
@@ -313,6 +358,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 			JSON.stringify({
 				...report,
 				leftoversDeleted: report.leftoversDeleted.length,
+				leftoversPlanned: report.leftoversPlanned.map((a) => `${a.kind} ${a.arn}`),
 				leftoversRemaining: report.leftoversRemaining.map((a) => `${a.kind} ${a.arn}`),
 			}),
 		);

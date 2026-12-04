@@ -33,13 +33,39 @@ env:
   AWS_DEFAULT_REGION: eu-north-1
 
 jobs:
+  idle:
+    name: no deploy is running
+    # The teardown never works under a deployment: a stack that a run of deploy.yml is still building is not expired,
+    # whatever its tag says (docs/adr/0016). The job reads the run list and nothing else.
+    if: ${{ github.repository == 'espoem/teleward' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the runs of deploy.yml
+    outputs:
+      busy: ${{ steps.runs.outputs.busy }}
+    steps:
+      - id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          busy=false
+          for status in in_progress queued waiting; do
+            count="$(gh run list --repo "${REPO}" --workflow deploy.yml --status "${status}" --json databaseId --jq length)"
+            [[ "${count}" == "0" ]] || busy=true
+          done
+          echo "busy=${busy}" >> "${GITHUB_OUTPUT}"
+          [[ "${busy}" == "false" ]] || echo "::notice::A deploy run is in progress; nothing is torn down now, the next hourly run looks again."
+
   teardown:
     name: teardown
+    needs: idle
     # Forks neither have the role nor should run a schedule; until the owner creates the role and sets the variable
     # (docs/runbooks/production.md, step 4) the scheduled run has nothing to assume and is skipped, not failed.
     # `production-teardown` is an environment with no reviewer (a schedule cannot wait for one) and a branch policy of
     # `main` only; it gives the OIDC token a subject the teardown role can trust (docs/adr/0016).
-    if: ${{ github.repository == 'espoem/teleward' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' }}
+    if: ${{ github.repository == 'espoem/teleward' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' && needs.idle.outputs.busy != 'true' }}
     environment: production-teardown
     runs-on: ubuntu-latest
     timeout-minutes: 90

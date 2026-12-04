@@ -4,11 +4,15 @@
 import {
 	classifyAwsError,
 	managedArnsFromOutputs,
+	managedFromTagged,
+	mergeManaged,
 	planLeftovers,
 	snapshotIdentifier,
+	stageOf,
 	type LeftoverAction,
 	type ManagedArns,
 	type StackSummary,
+	type TaggedResource,
 } from './aws-teardown-core.ts';
 
 export interface DatabaseState {
@@ -26,6 +30,10 @@ export interface Backend {
 	deleteLeftover(action: LeftoverAction): Promise<void>;
 	/** ARNs of the log groups whose name starts with `prefix`: what CDK's own custom-resource functions leave behind. */
 	strayLogGroups(prefix: string): Promise<string[]>;
+	/** Every Express-type resource (load balancer, rule, target group, security group, certificate, alarm) tagged `project=teleward`. */
+	taggedResources(): Promise<TaggedResource[]>;
+	/** The physical ids of the resources the stack itself owns (CloudFormation deletes those, never the sweep). */
+	stackResourceIds(name: string): Promise<Set<string>>;
 }
 
 export interface Clock {
@@ -47,6 +55,8 @@ export interface StackReport {
 	snapshot: string | undefined;
 	stackDeleted: boolean;
 	leftoversDeleted: LeftoverAction[];
+	/** What a dry run would delete; empty in a real run. */
+	leftoversPlanned: LeftoverAction[];
 	leftoversRemaining: LeftoverAction[];
 	skipped: { arn: string; reason: string }[];
 }
@@ -128,36 +138,68 @@ async function snapshotDatabase(
 	return snapshot;
 }
 
+/**
+ * Deletes what the plan says, until nothing is left or the deadline passes. A delete AWS refuses outright (the role may
+ * not touch an untagged resource, say) is logged and left in `remaining`, and the others are still tried: one refusal
+ * must not leave the rest of a billed set standing.
+ */
 async function removeLeftovers(backend: Backend, recorded: ManagedArns, stack: string, o: RunOptions) {
 	const deleted: LeftoverAction[] = [];
+	const refused = new Map<string, LeftoverAction>();
 	const stop = o.clock.now() + o.deadlineMs;
 	for (;;) {
 		const { existing, rulesByLoadBalancer } = await backend.inspectManaged(recorded);
 		const plan = planLeftovers(recorded, existing, rulesByLoadBalancer);
-		if (plan.actions.length === 0 || o.dryRun) return { deleted, remaining: plan.actions, skipped: plan.skipped };
-		for (const action of plan.actions) {
+		if (o.dryRun) return { deleted, planned: plan.actions, remaining: [], skipped: plan.skipped };
+		const todo = plan.actions.filter((action) => !refused.has(action.arn));
+		if (todo.length === 0) return { deleted, planned: [], remaining: [...refused.values()], skipped: plan.skipped };
+		for (const action of todo) {
 			try {
 				await backend.deleteLeftover(action);
 				deleted.push(action);
 				o.log(`${stack}: deleted ${action.kind} ${action.arn}`);
 			} catch (error) {
-				const verdict = classifyAwsError(errorName(error));
-				if (verdict === 'fail') throw error;
+				if (classifyAwsError(errorName(error)) !== 'fail') continue;
+				refused.set(action.arn, action);
+				o.log(`${stack}: ${errorName(error)} deleting ${action.kind} ${action.arn}; left for the runbook`);
 			}
 		}
 		// A delete is accepted before it finishes (a load balancer takes minutes), so look again after a pause.
-		if (o.clock.now() >= stop) return { deleted, remaining: plan.actions, skipped: plan.skipped };
+		if (o.clock.now() >= stop)
+			return { deleted, planned: [], remaining: [...todo, ...refused.values()], skipped: plan.skipped };
 		await o.clock.sleep(o.pollMs);
 	}
 }
 
+/** Log groups no template declares: CDK's own functions, and the groups of the services of the stack. */
+async function strayGroups(backend: Backend, name: string): Promise<string[]> {
+	const found = await Promise.all(
+		[`/aws/lambda/${name}-`, `/teleward/${name}/`].map((prefix) => backend.strayLogGroups(prefix)),
+	);
+	return found.flat();
+}
+
 /**
- * Tears one stack down. Safe to run twice and to run twice at once: every step first looks at what exists, treats
- * "already gone" as done, and the snapshot name is fixed by the deployment, so two runs make one snapshot.
+ * What to sweep for one stack: the ARNs its outputs recorded, the Express resources found by tag (they survive the
+ * outputs), and the log groups by prefix. Nothing of the stack's own resources.
  */
+async function discover(
+	backend: Backend,
+	name: string,
+	outputs: Readonly<Record<string, string>>,
+	own: ReadonlySet<string>,
+) {
+	const stage = stageOf(name);
+	const tagged = stage ? managedFromTagged(await backend.taggedResources(), stage, own) : undefined;
+	const recorded = mergeManaged(managedArnsFromOutputs(outputs), tagged ?? managedArnsFromOutputs({}));
+	recorded.logGroups = [...new Set([...recorded.logGroups, ...(await strayGroups(backend, name))])];
+	return recorded;
+}
+
 /**
  * What the process reports after every stack was handled: a leftover that remains, and a recorded resource that was
- * left on purpose (a shared load balancer still bills), both fail the run and print as warnings.
+ * left on purpose (a shared load balancer still bills), both fail the run and print as warnings. A dry run lists what it
+ * would delete in `leftoversPlanned` and never fails for it.
  */
 export function outcomeOf(reports: readonly StackReport[]): { failed: boolean; warnings: string[] } {
 	const warnings = reports.flatMap((report) =>
@@ -166,63 +208,92 @@ export function outcomeOf(reports: readonly StackReport[]): { failed: boolean; w
 	return { failed: warnings.length > 0 || reports.some((report) => report.leftoversRemaining.length > 0), warnings };
 }
 
+const MAX_DELETE_ATTEMPTS = 3;
+
+/** Waits for the delete to end. DELETE_FAILED is a result, not an error: the caller sweeps and tries again. */
+async function waitForDeletion(backend: Backend, name: string, o: RunOptions): Promise<'deleted' | 'failed'> {
+	return waitFor(
+		`${name} to be deleted`,
+		async () => {
+			const state = await backend.describeStack(name);
+			if (!state || state.status === 'DELETE_COMPLETE') return 'deleted' as const;
+			if (state.status === 'DELETE_FAILED') return 'failed' as const;
+			return undefined;
+		},
+		o,
+	);
+}
+
+/**
+ * Tears one stack down. Safe to run twice and to run twice at once: every step first looks at what exists, treats
+ * "already gone" as done, and the snapshot name is fixed by the deployment, so two runs make one snapshot.
+ *
+ * Express leaves its load balancer, rules, target groups and security groups behind, and they sit in the stack's
+ * subnets and VPC, so the stack's own delete fails (DELETE_FAILED) until they are gone. The order is therefore: delete
+ * the stack; if it fails, sweep the leftovers (found by tag as well as by the recorded outputs) and delete again, up to
+ * MAX_DELETE_ATTEMPTS times; sweep once more after it is gone. A stack that is already gone is still swept, by tag, so
+ * an interrupted run or a deploy that never wrote its outputs cannot orphan a billed load balancer.
+ */
 export async function tearDownStack(backend: Backend, name: string, o: RunOptions): Promise<StackReport> {
 	const report: StackReport = {
 		stack: name,
 		snapshot: undefined,
 		stackDeleted: false,
 		leftoversDeleted: [],
+		leftoversPlanned: [],
 		leftoversRemaining: [],
 		skipped: [],
 	};
+	const sweep = async (recorded: ManagedArns) => {
+		const leftovers = await removeLeftovers(backend, recorded, name, o);
+		report.leftoversDeleted.push(...leftovers.deleted);
+		report.leftoversPlanned = leftovers.planned;
+		report.leftoversRemaining = leftovers.remaining;
+		report.skipped = leftovers.skipped;
+	};
 	const stack = await backend.describeStack(name);
 	if (!stack) {
-		o.log(`${name}: no such stack (already deleted)`);
+		o.log(`${name}: no such stack (already deleted); sweeping what is tagged for it`);
 		report.stackDeleted = true;
+		await sweep(await discover(backend, name, {}, new Set()));
 		return report;
 	}
-	const recorded = managedArnsFromOutputs(stack.outputs);
-	// Lambda functions CDK adds on its own (the ECR repository emptier, the default security group restrictor) log into
-	// groups that no template declares and no retention covers. The stack name is a strict `teleward-` pattern.
-	const strays = await backend.strayLogGroups(`/aws/lambda/${name}-`);
-	recorded.logGroups = [...new Set([...recorded.logGroups, ...strays])];
+	const own = await backend.stackResourceIds(name);
+	let recorded = await discover(backend, name, stack.outputs, own);
 	report.snapshot = await snapshotDatabase(backend, stack, o);
 	if (o.dryRun) {
 		o.log(
-			`${name}: would delete the stack, then check ${Object.values(recorded).flat().length} Express-managed resource(s)`,
+			`${name}: would delete the stack, then sweep ${Object.values(recorded).flat().length} Express-managed resource(s)`,
 		);
-		const leftovers = await removeLeftovers(backend, recorded, name, o);
-		report.leftoversRemaining = leftovers.remaining;
-		report.skipped = leftovers.skipped;
+		await sweep(recorded);
 		return report;
 	}
-	await waitFor(
-		`${name} to leave its in-progress state`,
-		async () => {
-			const state = await backend.describeStack(name);
-			return !state || !state.status.endsWith('_IN_PROGRESS') || state.status === 'DELETE_IN_PROGRESS'
-				? true
-				: undefined;
-		},
-		o,
-	);
-	o.log(`${name}: deleting the stack`);
-	await backend.deleteStack(name);
-	await waitFor(
-		`${name} to be deleted`,
-		async () => {
-			const state = await backend.describeStack(name);
-			if (!state || state.status === 'DELETE_COMPLETE') return true;
-			if (state.status === 'DELETE_FAILED')
-				throw new Error(`${name}: the stack delete failed (DELETE_FAILED); see the runbook`);
-			return undefined;
-		},
-		o,
-	);
+	let failedAlready = stack.status === 'DELETE_FAILED';
+	for (let attempt = 1; ; attempt++) {
+		if (!failedAlready) {
+			await waitFor(
+				`${name} to leave its in-progress state`,
+				async () => {
+					const state = await backend.describeStack(name);
+					return !state || !state.status.endsWith('_IN_PROGRESS') || state.status === 'DELETE_IN_PROGRESS'
+						? true
+						: undefined;
+				},
+				o,
+			);
+			o.log(`${name}: deleting the stack${attempt > 1 ? ` (attempt ${attempt})` : ''}`);
+			await backend.deleteStack(name);
+		}
+		const result = failedAlready ? 'failed' : await waitForDeletion(backend, name, o);
+		if (result === 'deleted') break;
+		if (attempt >= MAX_DELETE_ATTEMPTS)
+			throw new Error(`${name}: the stack delete failed (DELETE_FAILED) ${attempt} times; see the runbook`);
+		o.log(`${name}: the stack delete failed; removing the Express leftovers that hold its network, then retrying`);
+		recorded = await discover(backend, name, stack.outputs, own);
+		await sweep(recorded);
+		failedAlready = false;
+	}
 	report.stackDeleted = true;
-	const leftovers = await removeLeftovers(backend, recorded, name, o);
-	report.leftoversDeleted = leftovers.deleted;
-	report.leftoversRemaining = leftovers.remaining;
-	report.skipped = leftovers.skipped;
+	await sweep(await discover(backend, name, stack.outputs, own));
 	return report;
 }

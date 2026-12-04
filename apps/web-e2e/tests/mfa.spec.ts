@@ -28,7 +28,9 @@ for (const account of accounts) {
 		test(`${account.role} password sign-in is held for a TOTP code`, async () => {
 			const challenge = await signIn(account);
 			expect(challenge.ChallengeName).toBe('SOFTWARE_TOKEN_MFA');
-			expect(challenge.AuthenticationResult).toBeUndefined();
+			// Never `expect(challenge.AuthenticationResult).toBeUndefined()`: when MFA is off the failure message prints the
+			// whole result, three live tokens, into the log of a public repository (review F10).
+			expect(challenge.AuthenticationResult === undefined, 'the password alone returned tokens').toBe(true);
 
 			const respond = (code: string) =>
 				idp.send(

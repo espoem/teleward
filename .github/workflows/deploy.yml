@@ -3,6 +3,8 @@ name: deploy
 # Deploys a disposable copy of teleward to AWS (eu-north-1) for 1 to 4 hours, proves it with the post-deploy smoke
 # steps, and leaves it to the hourly teardown (teardown.yml), which removes it within an hour after `expires-at`, or to
 # an explicit teardown run. GitHub cannot start a run at a chosen time, so the hourly schedule is the delayed trigger.
+# The `armed` job refuses to start anything unless the teardown is in place (variable, role, enabled workflow, and a
+# successful teardown run in the last three hours). The session lasts an hour, so it is renewed before every long phase.
 # Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
 on:
   workflow_dispatch:
@@ -31,7 +33,40 @@ env:
   STACK: teleward-demo
 
 jobs:
+  armed:
+    name: the teardown is armed
+    # Nothing is created before this passes: a deployment nobody tears down costs about 0.14 USD an hour until someone looks.
+    if: ${{ github.repository == 'espoem/teleward' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the state of teardown.yml and its latest runs
+    steps:
+      - name: Check the teardown variable, the workflow and its heartbeat
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TEARDOWN_ROLE_ARN: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+        run: |
+          if [[ ! "${TEARDOWN_ROLE_ARN}" =~ ^arn:aws:iam::[0-9]{12}:role/teleward-github-teardown$ ]]; then
+            echo "The repository variable AWS_TEARDOWN_ROLE_ARN is not set to the teardown role: nothing would remove this deployment (runbook step 5)." >&2
+            exit 1
+          fi
+          state="$(gh api "repos/${REPO}/actions/workflows/teardown.yml" --jq .state)"
+          if [[ "${state}" != "active" ]]; then
+            echo "teardown.yml is '${state}' on ${REPO}: enable it, or GitHub never starts the hourly run." >&2
+            exit 1
+          fi
+          last="$(gh run list --repo "${REPO}" --workflow teardown.yml --branch main --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty')"
+          if [[ -z "${last}" ]] || (( $(date +%s) - $(date -d "${last}" +%s) > 10800 )); then
+            echo "No successful teardown run in the last 3 hours (last: ${last:-never}). Run it once by hand and wait for the hourly one:" >&2
+            echo "  gh workflow run teardown.yml --ref main -f dry_run=true" >&2
+            exit 1
+          fi
+          echo "The teardown is armed (last successful run ${last})."
+
   deploy:
+    needs: armed
     name: deploy and smoke
     # A fork has no role and no environment; the check keeps a copy of this workflow from even starting. Only `main` may
     # deploy: a branch could carry a changed workflow, script or CDK app (the environment's branch policy says the same).
@@ -76,10 +111,11 @@ jobs:
           aws-region: eu-north-1
           role-duration-seconds: 3600
           role-session-name: teleward-deploy
-      - name: Show who and where
+      - name: Show who and where, and that the teardown role exists
         run: |
           aws sts get-caller-identity --query Arn --output text
           [[ "$(aws configure get region || echo "${AWS_REGION}")" == "eu-north-1" ]]
+          aws iam get-role --role-name teleward-github-teardown --query Role.Arn --output text
       - name: Check the secret parameters exist (names only, never values)
         run: |
           have="$(aws ssm describe-parameters --parameter-filters 'Key=Name,Option=BeginsWith,Values=/teleward/' --query 'Parameters[].Name' --output text)"
@@ -94,7 +130,14 @@ jobs:
       - name: Deploy the registry stack
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
-        run: pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" --require-approval never --no-version-reporting --no-notices -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}"
+        run: pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" --require-approval never --no-version-reporting --no-notices -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2
+      - name: Renew the AWS session (before the images)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
       - name: Build and push the images
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
@@ -112,12 +155,20 @@ jobs:
             docker build --platform linux/amd64 -f "deploy/${service}.Dockerfile" --secret id=npm_token,env=NODE_AUTH_TOKEN -t "${image}" .
             docker push "${image}"
           done
+      - name: Renew the AWS session (before the first pass)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
+      # `graceHours=2` keeps expires-at ahead of the deploy itself; the last pass drops it, so the ttl counts from completion.
       - name: Deploy the stack, first pass
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
         run: |
           pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
-            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2 -c imageTag="${GITHUB_SHA}" \
             -c functionsDir=.build/functions -c preTokenDir=.build/pre-token
       - name: Read the web origin
         id: origin
@@ -128,14 +179,28 @@ jobs:
             exit 1
           fi
           echo "url=${url}" >> "${GITHUB_OUTPUT}"
+      - name: Renew the AWS session (before the second pass)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
       - name: Deploy the stack, second pass (Cognito callback and PUBLIC_BASE_URL point at the web origin)
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
           WEB_ORIGIN: ${{ steps.origin.outputs.url }}
         run: |
           pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
-            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2 -c imageTag="${GITHUB_SHA}" \
             -c functionsDir=.build/functions -c preTokenDir=.build/pre-token -c webOrigin="${WEB_ORIGIN}"
+      - name: Renew the AWS session (before the smoke steps)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
       - name: Smoke - health of the three services and the /rum route
         run: node scripts/aws-smoke.ts checks --stack "${STACK}"
       - name: Smoke - Cognito (gap G-06 TOTP at the hosted login and the api behind real tokens, G-18 item 3) and the WebSocket idle timeout
@@ -161,8 +226,32 @@ jobs:
           node scripts/aws-smoke.ts pool-compare --stack "${STACK}" --before pool-before.json
           pnpm -C apps/web-e2e exec playwright install --with-deps chromium
           pnpm -C apps/web-e2e exec playwright test
+      - name: Renew the AWS session (before the pipeline smoke)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
       - name: Smoke - EventBridge to SQS to Lambda (the notifier applies the valid event) and the poison redrive (gap G-17)
         run: node scripts/aws-smoke.ts pipeline --stack "${STACK}"
+      - name: Renew the AWS session (before the last pass)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
+      # The clock starts here: a deployment that got this far lives `ttl_hours` from now, not from the first pass.
+      - name: Start the clock (last pass, no grace)
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+          WEB_ORIGIN: ${{ steps.origin.outputs.url }}
+        run: |
+          # Both stacks, so the registry and the application expire together.
+          pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" "${STACK}" --require-approval never --no-version-reporting --no-notices \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" \
+            -c functionsDir=.build/functions -c preTokenDir=.build/pre-token -c webOrigin="${WEB_ORIGIN}"
       - name: Job summary
         if: ${{ always() }}
         env:
@@ -171,7 +260,7 @@ jobs:
           {
             echo "## teleward on AWS (eu-north-1)"
             echo
-            echo "Stack \`${STACK}\`, commit \`${GITHUB_SHA}\`, expires in ${TTL_HOURS} h; the hourly teardown removes it within an hour after that, so it lives at most $((TTL_HOURS + 1)) h plus the delay of a scheduled run."
+            echo "Stack \`${STACK}\`, commit \`${GITHUB_SHA}\`, expires ${TTL_HOURS} h after this run ended; the hourly teardown removes it within an hour after that, plus the delay of a scheduled run. A run that failed keeps the longer expiry of its last pass (up to $((TTL_HOURS + 2)) h): tear it down by hand with the teardown workflow."
             echo
             echo "| Output | Value |"
             echo "| --- | --- |"

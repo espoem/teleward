@@ -2,8 +2,14 @@ import { Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../lib/teleward-app.ts';
+import { BOUNDARY_POLICY_NAME, buildApp, CDK_QUALIFIER, TOOLKIT_STACK_NAME } from '../lib/teleward-app.ts';
 import { API_PATHS_ON_WEB_ORIGIN, PENDING_WEB_ORIGIN } from '../lib/teleward-stack.ts';
+import { readFileSync } from 'node:fs';
+import {
+	BOUNDARY_POLICY_NAME as IAM_BOUNDARY,
+	CDK_QUALIFIER as IAM_QUALIFIER,
+	TOOLKIT_STACK_NAME as IAM_TOOLKIT,
+} from '../../../scripts/aws-oidc-policy.ts';
 import { MANAGED_OUTPUTS } from '../../../scripts/aws-teardown-core.ts';
 import { cognitoScopeName, SMART_SCOPES } from '../../../packages/domain/src/identity/scopes.ts';
 
@@ -511,5 +517,53 @@ describe('log groups and the ADOT layer', () => {
 			JSON.stringify(candidate.Properties['LogGroupName']).includes('alert-notifier'),
 		);
 		expect(group).toBeDefined();
+	});
+});
+
+// Review F1: a role without the permissions boundary cannot be created by the execution policy, so every role in
+// every template must name it, including the roles CDK adds for its own custom resources.
+describe('the permissions boundary and the project bootstrap', () => {
+	const { template, registryTemplate } = synth();
+
+	it.each([
+		['the application stack', template],
+		['the registry stack', registryTemplate],
+	])('puts the boundary on every IAM role of %s', (_name, t) => {
+		const roles = values(t.findResources('AWS::IAM::Role'));
+		for (const role of roles)
+			expect(JSON.stringify(role.Properties['PermissionsBoundary'])).toContain('policy/teleward-boundary');
+	});
+
+	it('has the roles the stack needs to be checked at all', () => {
+		expect(values(template.findResources('AWS::IAM::Role')).length).toBeGreaterThanOrEqual(6);
+	});
+
+	it('uses the project qualifier, not the default one, for its bootstrap roles and bucket', () => {
+		const text = JSON.stringify([template.toJSON(), registryTemplate.toJSON()]);
+		expect(text).not.toContain('hnb659fds');
+		const { app } = synth();
+		const manifest = JSON.stringify(app.synth().artifacts.map((artifact) => artifact.manifest));
+		expect(manifest).toContain('cdk-tlward-');
+		expect(manifest).toContain('/cdk-bootstrap/tlward/version');
+		expect(manifest).not.toContain('hnb659fds');
+	});
+
+	it('agrees with cdk.json and with the IAM documents the bootstrap creates, which name the same qualifier', () => {
+		const config = JSON.parse(readFileSync(new URL('../cdk.json', import.meta.url), 'utf8'));
+		expect(config.context['@aws-cdk/core:bootstrapQualifier']).toBe(CDK_QUALIFIER);
+		expect(config.toolkitStackName).toBe(TOOLKIT_STACK_NAME);
+		expect([IAM_QUALIFIER, IAM_TOOLKIT, IAM_BOUNDARY]).toEqual([
+			CDK_QUALIFIER,
+			TOOLKIT_STACK_NAME,
+			BOUNDARY_POLICY_NAME,
+		]);
+	});
+
+	it('starts the ttl clock later while a deploy runs, and at completion on the last pass', () => {
+		const grace = synth({ ttlHours: '1', graceHours: '3' }).template;
+		const done = synth({ ttlHours: '1' }).template;
+		expect(JSON.stringify(grace.toJSON())).toContain('2026-12-04T14:00:00Z');
+		expect(JSON.stringify(done.toJSON())).toContain('2026-12-04T11:00:00Z');
+		expect(() => synth({ graceHours: '4' })).toThrow(/./);
 	});
 });

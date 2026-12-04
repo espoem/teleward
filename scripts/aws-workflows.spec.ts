@@ -32,3 +32,68 @@ describe('the AWS workflows', () => {
 		expect(deploy).not.toMatch(/list-layer-versions|ADOT_LAYER_ARN|adotLayerArn/);
 	});
 });
+
+// Review F4, F5 and F7.
+describe('the deploy workflow arms the teardown first', () => {
+	it('runs the armed job before the deploy job, which waits for it', () => {
+		expect(deploy).toMatch(/\n {2}armed:\n/);
+		expect(deploy).toMatch(/\n {2}deploy:\n {4}needs: armed\n/);
+	});
+
+	it('refuses without the teardown variable, an active teardown workflow or a successful teardown run in 3 hours', () => {
+		const armed = deploy.slice(deploy.indexOf('\n  armed:'), deploy.indexOf('\n  deploy:'));
+		expect(armed).toContain('AWS_TEARDOWN_ROLE_ARN');
+		expect(armed).toContain('role/teleward-github-teardown$');
+		expect(armed).toContain('actions/workflows/teardown.yml');
+		expect(armed).toContain('"${state}" != "active"');
+		expect(armed).toContain('--status success');
+		expect(armed).toContain('> 10800');
+		expect(armed).toContain('actions: read');
+		expect(armed).not.toContain('id-token');
+	});
+
+	it('checks the teardown role exists before it creates anything', () => {
+		const check = deploy.indexOf('iam get-role --role-name teleward-github-teardown');
+		expect(check).toBeGreaterThan(0);
+		expect(check).toBeLessThan(deploy.indexOf('Deploy the registry stack'));
+	});
+});
+
+describe('the session of an hour is renewed before every long phase', () => {
+	const steps = deploy.split('\n      - name: ');
+	const index = (needle: string) => steps.findIndex((step) => step.startsWith(needle));
+
+	it.each([
+		'Build and push the images',
+		'Deploy the stack, first pass',
+		'Deploy the stack, second pass',
+		'Smoke - health',
+		'Smoke - EventBridge',
+		'Start the clock',
+	])('renews just before %s', (name) => {
+		expect(steps[index(name) - 1]).toContain('aws-actions/configure-aws-credentials');
+	});
+
+	it('keeps the role session at an hour', () => {
+		expect(deploy).not.toMatch(/role-duration-seconds: (?!3600)/);
+	});
+});
+
+const pass = (name: string) => deploy.slice(deploy.indexOf(name), deploy.indexOf('- name:', deploy.indexOf(name) + 1));
+
+describe('the expiry counts from the end of the deploy', () => {
+	it('adds a grace to the passes that run while the deploy is going, and none to the last one', () => {
+		for (const name of ['Deploy the registry stack', 'Deploy the stack, first pass', 'Deploy the stack, second pass'])
+			expect(pass(name)).toContain('graceHours=2');
+		const last = pass('Start the clock');
+		expect(last).not.toContain('graceHours');
+		expect(last).toContain('"${STACK}-registry" "${STACK}"');
+	});
+
+	it('does not tear down while a deploy run is in progress, queued or waiting', () => {
+		expect(teardown).toMatch(/\n {2}teardown:\n {4}name: teardown\n {4}needs: idle/);
+		expect(teardown).toContain("needs.idle.outputs.busy != 'true'");
+		for (const status of ['in_progress', 'queued', 'waiting']) expect(teardown).toContain(status);
+		expect(teardown).toContain('--workflow deploy.yml');
+	});
+});

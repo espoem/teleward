@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	boundaryArn,
+	boundaryPolicy,
 	buildPlan,
+	CDK_QUALIFIER,
 	deployPolicy,
 	executionPolicies,
 	teardownPolicy,
@@ -14,7 +17,7 @@ const actionsOf = (statements: Statement[]) => allowed(statements).flatMap((stat
 const PROVIDER = `arn:aws:iam::${ACCOUNT}:oidc-provider/token.actions.githubusercontent.com`;
 
 describe('trustPolicy', () => {
-	const [statement] = trustPolicy(ACCOUNT, 'environment:production').Statement;
+	const [statement] = trustPolicy(ACCOUNT, 'environment:production', 'deploy.yml').Statement;
 
 	it('names the repository and the one subject, and pins the audience', () => {
 		expect(statement?.Action).toEqual(['sts:AssumeRoleWithWebIdentity']);
@@ -22,6 +25,10 @@ describe('trustPolicy', () => {
 			StringEquals: {
 				'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
 				'token.actions.githubusercontent.com:sub': 'repo:espoem/teleward:environment:production',
+				'token.actions.githubusercontent.com:ref': 'refs/heads/main',
+				// A branch that declares the environment, or another workflow on main, is refused by AWS itself.
+				'token.actions.githubusercontent.com:job_workflow_ref':
+					'espoem/teleward/.github/workflows/deploy.yml@refs/heads/main',
 			},
 		});
 		expect(JSON.stringify(statement?.Condition)).not.toContain('*');
@@ -45,10 +52,18 @@ describe('trustPolicy', () => {
 		'pull_request',
 		'environment:production\n',
 		'environment:Production',
-	])('refuses the subject %j', (subject) => expect(() => trustPolicy(ACCOUNT, subject)).toThrow('Unsupported subject'));
+	])('refuses the subject %j', (subject) =>
+		expect(() => trustPolicy(ACCOUNT, subject, 'deploy.yml')).toThrow('Unsupported subject'),
+	);
+
+	it.each(['', '*.yml', 'deploy', '../deploy.yml', 'deploy.yml\n', 'Deploy.yml'])(
+		'refuses the workflow file %j',
+		(workflow) =>
+			expect(() => trustPolicy(ACCOUNT, 'environment:production', workflow)).toThrow('Unsupported workflow'),
+	);
 
 	it.each(['', '12345', '1111111111111', 'abcdefghijkl', '111111111111\n'])('refuses the account %j', (account) =>
-		expect(() => trustPolicy(account, 'environment:production')).toThrow('12 digits'),
+		expect(() => trustPolicy(account, 'environment:production', 'deploy.yml')).toThrow('12 digits'),
 	);
 });
 
@@ -96,7 +111,7 @@ describe.each([
 		const wide = allowed(statements).filter((statement) => statement.Resource === '*');
 		for (const statement of wide) {
 			for (const action of statement.Action ?? [])
-				expect(action).toMatch(/^(ecr:GetAuthorizationToken|[a-z0-9-]+:(Describe|List)[A-Za-z]*)$/);
+				expect(action).toMatch(/^(ecr:GetAuthorizationToken|tag:GetResources|[a-z0-9-]+:(Describe|List)[A-Za-z]*)$/);
 		}
 	});
 });
@@ -104,14 +119,15 @@ describe.each([
 describe('the deploy role', () => {
 	const { Statement: statements } = deployPolicy(ACCOUNT);
 
-	it('assumes only the four CDK bootstrap roles of this account and region, never the execution role', () => {
+	it('assumes only the deploy and the two publishing roles of the project qualifier, never the execution or the lookup role', () => {
 		const assume = statements.find((statement) => statement.Sid === 'AssumeTheCdkBootstrapRoles');
 		expect(assume?.Resource).toEqual(
-			['deploy', 'file-publishing', 'image-publishing', 'lookup'].map(
-				(kind) => `arn:aws:iam::${ACCOUNT}:role/cdk-hnb659fds-${kind}-role-${ACCOUNT}-eu-north-1`,
+			['deploy', 'file-publishing', 'image-publishing'].map(
+				(kind) => `arn:aws:iam::${ACCOUNT}:role/cdk-tlward-${kind}-role-${ACCOUNT}-eu-north-1`,
 			),
 		);
-		expect(JSON.stringify(assume)).not.toContain('cfn-exec');
+		expect(CDK_QUALIFIER).toBe('tlward');
+		expect(JSON.stringify(assume)).not.toMatch(/cfn-exec|lookup|hnb659fds/);
 	});
 
 	it('cannot create or delete stacks, databases or networks itself', () => {
@@ -124,6 +140,31 @@ describe('the deploy role', () => {
 		expect(logs).toHaveLength(1);
 		expect(logs[0]?.Action).toEqual(['logs:FilterLogEvents']);
 		expect(logs[0]?.Resource).toEqual([`arn:aws:logs:eu-north-1:${ACCOUNT}:log-group:/teleward/*`]);
+	});
+});
+
+describe('the teardown role deletions', () => {
+	it('can delete every kind of Express leftover the script deletes', () => {
+		const actions = actionsOf(teardownPolicy(ACCOUNT).Statement);
+		expect(actions).toEqual(
+			expect.arrayContaining([
+				'acm:DeleteCertificate',
+				'cloudwatch:DeleteAlarms',
+				'ec2:DeleteSecurityGroup',
+				'elasticloadbalancing:DeleteLoadBalancer',
+				'elasticloadbalancing:DeleteRule',
+				'elasticloadbalancing:DeleteTargetGroup',
+				'logs:DeleteLogGroup',
+				'cloudformation:DeleteStack',
+			]),
+		);
+	});
+});
+
+describe('the teardown role discovery', () => {
+	it('may find tagged resources and list the stack resources it must not sweep', () => {
+		const actions = actionsOf(teardownPolicy(ACCOUNT).Statement);
+		expect(actions).toEqual(expect.arrayContaining(['tag:GetResources', 'cloudformation:ListStackResources']));
 	});
 });
 
@@ -189,7 +230,7 @@ describe('the CDK execution policies', () => {
 	});
 
 	it('create roles only named teleward-*, attach only the listed AWS managed policies, and pass roles only to their services', () => {
-		for (const statement of statements.filter((s) =>
+		for (const statement of allowed(statements).filter((s) =>
 			s.Action?.some((a) => /^iam:(Create|Put|Attach|PassRole)/.test(a)),
 		)) {
 			if (statement.Sid === 'ServiceLinkedRoles') continue;
@@ -207,6 +248,47 @@ describe('the CDK execution policies', () => {
 		]);
 	});
 
+	// Without the boundary an inline `Action: *` policy on a `teleward-x` role is an administrator (review F1).
+	it('allow every IAM role write only while the role carries the permissions boundary', () => {
+		const writes = /^iam:(Create|Delete|Put|Attach|Detach|Tag|Untag|Update)/;
+		const writers = allowed(statements).filter((s) =>
+			s.Action?.some((a) => writes.test(a) && !/ServiceLinked/.test(a)),
+		);
+		expect(writers.length).toBeGreaterThan(0);
+		for (const statement of writers)
+			expect(statement.Condition?.['StringEquals']?.['iam:PermissionsBoundary']).toBe(boundaryArn(ACCOUNT));
+		const created = writers.flatMap((s) => s.Action ?? []);
+		expect(created).toEqual(
+			expect.arrayContaining(['iam:CreateRole', 'iam:PutRolePolicy', 'iam:PutRolePermissionsBoundary']),
+		);
+	});
+
+	it('deny removing the boundary, any write on the bootstrap roles, and any write on a managed policy', () => {
+		const denies = statements.filter((s) => s.Effect === 'Deny' && s.Sid !== 'OnlyEuNorth1');
+		expect(denies.flatMap((s) => s.Action ?? [])).toEqual(
+			expect.arrayContaining([
+				'iam:DeleteRolePermissionsBoundary',
+				'iam:CreatePolicyVersion',
+				'iam:SetDefaultPolicyVersion',
+			]),
+		);
+		const bootstrap = denies.find((s) => s.Sid === 'NoWritesOnTheBootstrapRoles');
+		expect(bootstrap?.Resource).toEqual([
+			`arn:aws:iam::${ACCOUNT}:role/teleward-github-deploy`,
+			`arn:aws:iam::${ACCOUNT}:role/teleward-github-teardown`,
+			`arn:aws:iam::${ACCOUNT}:role/cdk-${CDK_QUALIFIER}-*`,
+		]);
+	});
+
+	it('write EC2 tags only while creating, and delete network resources only when tagged project=teleward', () => {
+		const tags = statements.find((s) => s.Sid === 'TagWhileCreating');
+		expect(tags?.Condition?.['StringEquals']?.['ec2:CreateAction']).toBeDefined();
+		expect(actionsOf(statements.filter((s) => s.Sid !== 'TagWhileCreating'))).not.toContain('ec2:CreateTags');
+		const deletes = statements.find((s) => s.Sid === 'NetworkDeletesOfTheProject');
+		expect(deletes?.Condition).toEqual({ StringEquals: { 'aws:ResourceTag/project': 'teleward' } });
+		expect(deletes?.Action).toEqual(expect.arrayContaining(['ec2:DeleteSecurityGroup', 'ec2:DeleteVpc']));
+	});
+
 	it('reads the ADOT layer by version and the database password parameter only under /teleward/', () => {
 		const layer = statements.find((statement) => statement.Sid === 'ReadTheAdotLayer');
 		expect(layer?.Resource).toBe('arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs:*');
@@ -216,10 +298,11 @@ describe('the CDK execution policies', () => {
 });
 
 describe('buildPlan', () => {
-	it('is the deploy role alone by default, trusting the production environment', () => {
+	it('is the deploy role alone when asked, trusting the production environment', () => {
 		const plan = buildPlan(ACCOUNT, { teardownRole: false });
 		expect(plan.roles.map((role) => role.name)).toEqual(['teleward-github-deploy']);
 		expect(plan.provider.arn).toBe(PROVIDER);
+		expect(plan.boundary.arn).toBe(`arn:aws:iam::${ACCOUNT}:policy/teleward-boundary`);
 	});
 
 	it('adds the teardown role only on request, trusting its own environment and never the deploy subject', () => {
@@ -237,5 +320,26 @@ describe('buildPlan', () => {
 			`arn:aws:iam::${ACCOUNT}:policy/teleward-cdk-execution-infrastructure`,
 			`arn:aws:iam::${ACCOUNT}:policy/teleward-cdk-execution-services`,
 		]);
+	});
+});
+
+describe('the permissions boundary', () => {
+	const { Statement: statements } = boundaryPolicy(ACCOUNT);
+
+	it('grants no IAM write, only passing a teleward role and service-linked roles', () => {
+		const iam = actionsOf(statements).filter((action) => action.startsWith('iam:'));
+		expect(iam.toSorted()).toEqual(['iam:CreateServiceLinkedRole', 'iam:GetRole', 'iam:PassRole']);
+		expect(actionsOf(statements)).not.toContain('sts:AssumeRole');
+	});
+
+	it('never lets a stack role pass or assume the bootstrap roles', () => {
+		const deny = statements.find((s) => s.Sid === 'NeverTheBootstrapRoles');
+		expect(deny?.Effect).toBe('Deny');
+		expect(deny?.Action).toEqual(['iam:PassRole', 'sts:AssumeRole']);
+	});
+
+	it('fits a managed policy and is created by the plan, before the execution policies', () => {
+		expect(JSON.stringify(boundaryPolicy(ACCOUNT)).length).toBeLessThan(6144);
+		expect(buildPlan(ACCOUNT, { teardownRole: true }).boundary.document).toEqual(boundaryPolicy(ACCOUNT));
 	});
 });

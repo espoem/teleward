@@ -13,6 +13,9 @@ template="$(mktemp)"
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
 	rm -f "$template"
+	for group in teleward-orphan-probe proxyloom-probe; do
+		aws ec2 delete-security-group --group-name "$group" >/dev/null 2>&1 || true
+	done
 	aws rds delete-db-snapshot --db-snapshot-identifier teleward-expired-20200101T000000Z >/dev/null 2>&1 || true
 	aws rds delete-db-instance --db-instance-identifier teleward-expired-database --skip-final-snapshot >/dev/null 2>&1 || true
 }
@@ -69,6 +72,30 @@ snapshot_status="$(aws rds describe-db-snapshots --db-snapshot-identifier telewa
 	echo "two runs took more than one snapshot"
 	exit 1
 }
+
+echo "== a tagged Express resource whose stack is already gone is swept (orphan path)"
+orphan="$(aws ec2 create-security-group --group-name teleward-orphan-probe --description orphan \
+	--tag-specifications 'ResourceType=security-group,Tags=[{Key=project,Value=teleward},{Key=stage,Value=orph}]' \
+	--query GroupId --output text)"
+stray="$(aws ec2 create-security-group --group-name proxyloom-probe --description other \
+	--tag-specifications 'ResourceType=security-group,Tags=[{Key=project,Value=proxyloom},{Key=stage,Value=orph}]' \
+	--query GroupId --output text)"
+run --expired --dry-run
+sg_count() { aws ec2 describe-security-groups --filters "Name=group-id,Values=$1" --query 'length(SecurityGroups)' --output text; }
+[[ "$(sg_count "$orphan")" == 1 ]] || {
+	echo "the dry run deleted the orphan"
+	exit 1
+}
+run --expired
+[[ "$(sg_count "$orphan")" == 0 ]] || {
+	echo "the orphan security group was not swept"
+	exit 1
+}
+[[ "$(sg_count "$stray")" == 1 ]] || {
+	echo "another project's security group was swept"
+	exit 1
+}
+aws ec2 delete-security-group --group-id "$stray" >/dev/null
 
 echo "== a later run is harmless"
 run --expired

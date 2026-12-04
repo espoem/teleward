@@ -766,6 +766,9 @@ importers:
       '@aws-sdk/client-cloudwatch':
         specifier: 3.1170.0
         version: 3.1170.0
+      '@aws-sdk/client-resource-groups-tagging-api':
+        specifier: 3.1170.0
+        version: 3.1170.0
     devDependencies:
       '@aws-sdk/client-cloudformation':
         specifier: 3.1170.0
@@ -916,6 +919,10 @@ packages:
 
   '@aws-sdk/client-rds@3.1170.0':
     resolution: {integrity: sha512-Q7tp/acRvK4ofaZ97NIpht9tZbHrY/UhOLGH2vUNhwTBMpEEeB1AcNunpSubUYFD/vwNab8icyT2Rg6OVgmIZw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-resource-groups-tagging-api@3.1170.0':
+    resolution: {integrity: sha512-Ua9wRQyDdtmDzBn4rbkGMjtiEV1jhzCjha6Ep1ZNGKNmPQ7RV6Nvxi4T7Gw9+5QIeW9HSUov4E5oCPeEUSauAw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-sqs@3.1170.0':
@@ -6878,6 +6885,17 @@ snapshots:
       '@aws-sdk/core': 3.981.2
       '@aws-sdk/credential-provider-node': 3.972.99
       '@aws-sdk/middleware-sdk-rds': 3.972.74
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.1
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-resource-groups-tagging-api@3.1170.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/credential-provider-node': 3.972.99
       '@aws-sdk/types': 3.975.1
       '@smithy/core': 3.41.1
       '@smithy/fetch-http-handler': 5.8.1

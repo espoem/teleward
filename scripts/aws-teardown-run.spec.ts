@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { snapshotIdentifier, type LeftoverAction, type ManagedArns, type StackSummary } from './aws-teardown-core.ts';
+import {
+	snapshotIdentifier,
+	type LeftoverAction,
+	type ManagedArns,
+	type StackSummary,
+	type TaggedResource,
+} from './aws-teardown-core.ts';
 import {
 	outcomeOf,
 	tearDownStack,
@@ -36,6 +42,9 @@ const OUTPUTS = {
 };
 const TAGS = { project: 'teleward', 'expires-at': '2026-12-04T13:00:00Z' };
 
+const tagFor = (arns: string[], stage = 'demo'): TaggedResource[] =>
+	arns.map((value) => ({ arn: value, tags: { project: 'teleward', stage } }));
+
 class AwsError extends Error {
 	constructor(name: string) {
 		super(name);
@@ -63,10 +72,20 @@ class FakeAccount implements Backend {
 	private stackDeletePolls = 0;
 	/** Security groups refuse deletion until the balancer is gone, as the real ones do (its network interfaces). */
 	failSecurityGroupDelete = true;
+	/** Express resources found by tag (they outlive the stack's outputs). */
+	tagged: TaggedResource[] = [];
+	ownIds = new Set<string>();
+	/** The balancer sits in the stack's subnets: the stack cannot be deleted while it exists (DELETE_FAILED). */
+	holdsNetwork = false;
+	/** Deletes the role may not make (an untagged resource, say), by ARN. */
+	refuse = new Set<string>();
 
 	async describeStack(name: string) {
 		if (!this.stack || this.stack.name !== name) return undefined;
-		if (this.stack.status === 'DELETE_IN_PROGRESS' && ++this.stackDeletePolls > this.deleteLag) this.stack = undefined;
+		if (this.stack.status === 'DELETE_IN_PROGRESS' && ++this.stackDeletePolls > this.deleteLag) {
+			if (this.holdsNetwork && this.live.has(LB)) this.stack = { ...this.stack, status: 'DELETE_FAILED' };
+			else this.stack = undefined;
+		}
 		return this.stack;
 	}
 	async describeDatabase() {
@@ -88,7 +107,7 @@ class FakeAccount implements Backend {
 			this.stack = { ...this.stack, status: 'DELETE_IN_PROGRESS' };
 			this.stackDeletePolls = 0;
 			// Express removes its own resources with the service, except what a bug or a failure leaves.
-			for (const gone of [...TGS, LB, ...SGS]) this.live.delete(gone);
+			if (!this.holdsNetwork) for (const gone of [...TGS, LB, ...SGS]) this.live.delete(gone);
 		}
 	}
 	async inspectManaged(recorded: ManagedArns) {
@@ -107,12 +126,19 @@ class FakeAccount implements Backend {
 		}
 		return { existing, rulesByLoadBalancer: rules };
 	}
+	async taggedResources() {
+		return this.tagged.filter((resource) => this.live.has(resource.arn));
+	}
+	async stackResourceIds() {
+		return this.ownIds;
+	}
 	async strayLogGroups(prefix: string) {
 		this.strayPrefixes.push(prefix);
 		return this.live.has(STRAY) ? [STRAY] : [];
 	}
 	async deleteLeftover(action: LeftoverAction) {
 		this.calls.push(`${action.kind} ${action.arn.split('/').pop()}`);
+		if (this.refuse.has(action.arn)) throw new AwsError('AccessDenied');
 		if (!this.live.has(action.arn)) throw new AwsError(`${action.kind}NotFound`);
 		if (action.kind === 'security-group' && this.live.has(LB)) throw new AwsError('DependencyViolation');
 		if (action.kind === 'load-balancer') this.deleting.set(action.arn, this.deleting.get(action.arn) ?? 0);
@@ -155,7 +181,7 @@ describe('tearDownStack', () => {
 			'certificate',
 		]);
 		// A log group no template declares (a CDK custom-resource function's) is found by the stack-name prefix.
-		expect(account.strayPrefixes).toEqual(['/aws/lambda/teleward-demo-']);
+		expect(new Set(account.strayPrefixes)).toEqual(new Set(['/aws/lambda/teleward-demo-', '/teleward/teleward-demo/']));
 		expect(report.leftoversRemaining).toEqual([]);
 		expect(account.live.size).toBe(0);
 	});
@@ -198,8 +224,112 @@ describe('tearDownStack', () => {
 		expect(outcome.warnings.join('\n')).toContain(`WARNING teleward-demo: left in place, ${LB}`);
 	});
 
+	const EXPRESS = [...RULES, ...TGS, LB, ...SGS];
+
+	// Review F2: the leftovers hold the stack's own subnets, so the stack cannot go until they do.
+	it('sweeps the Express resources and deletes the stack again when its first delete ends in DELETE_FAILED', async () => {
+		const account = new FakeAccount();
+		account.holdsNetwork = true;
+		account.tagged = tagFor(EXPRESS);
+		account.stack = { ...account.stack!, outputs: { DatabaseInstanceIdentifier: 'teleward-demo-database' } };
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(account.calls.filter((call) => call.startsWith('delete-stack'))).toHaveLength(2);
+		expect(report.stackDeleted).toBe(true);
+		expect(account.live.has(LB)).toBe(false);
+		expect(report.leftoversRemaining).toEqual([]);
+	});
+
+	it('retries a stack that an earlier run left in DELETE_FAILED, sweeping first', async () => {
+		const account = new FakeAccount();
+		account.holdsNetwork = true;
+		account.tagged = tagFor(EXPRESS);
+		account.stack = { ...account.stack!, status: 'DELETE_FAILED' };
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(report.stackDeleted).toBe(true);
+		expect(account.calls.indexOf(`load-balancer ${LB.split('/').pop()}`)).toBeLessThan(
+			account.calls.indexOf('delete-stack teleward-demo'),
+		);
+	});
+
+	it('gives up with a named error after three failed deletes', async () => {
+		const account = new FakeAccount();
+		account.holdsNetwork = true;
+		account.refuse = new Set([LB]);
+		await expect(tearDownStack(account, 'teleward-demo', options())).rejects.toThrow(/DELETE_FAILED\) 3 times/);
+	});
+
+	// Review F3: with the stack gone nothing recorded its outputs any more.
+	it('sweeps what is tagged for the stage when the stack is already gone', async () => {
+		const account = new FakeAccount();
+		account.stack = undefined;
+		account.tagged = tagFor(EXPRESS);
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(report.stackDeleted).toBe(true);
+		expect(account.live.has(LB)).toBe(false);
+		expect(SGS.every((group) => !account.live.has(group))).toBe(true);
+		expect(report.leftoversRemaining).toEqual([]);
+	});
+
+	it("never sweeps another stage, another project, or the stack's own security groups", async () => {
+		const account = new FakeAccount();
+		account.stack = undefined;
+		account.ownIds = new Set(['sg-0aaa1111']);
+		account.tagged = [
+			...tagFor([LB], 'other'),
+			{ arn: TGS[0]!, tags: { project: 'proxyloom', stage: 'demo' } },
+			...tagFor([SGS[0]!]),
+		];
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(report.leftoversDeleted.filter((action) => action.kind !== 'log-group')).toEqual([]);
+		expect(account.live.has(LB)).toBe(true);
+		expect(account.live.has(TGS[0]!)).toBe(true);
+		expect(account.live.has(SGS[0]!)).toBe(true);
+	});
+
+	it('does not sweep a registry stack or an unnamed stage by tag', async () => {
+		const account = new FakeAccount();
+		account.stack = undefined;
+		account.tagged = tagFor(EXPRESS);
+		await tearDownStack(account, 'teleward-demo-registry', options());
+		expect(account.live.has(LB)).toBe(true);
+	});
+
+	it('finds the Express resources by tag when the failed deploy never wrote its outputs', async () => {
+		const account = new FakeAccount();
+		account.stack = { ...account.stack!, outputs: {} };
+		account.tagged = tagFor(EXPRESS);
+		account.holdsNetwork = true;
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(report.stackDeleted).toBe(true);
+		expect(account.live.has(LB)).toBe(false);
+	});
+
+	it('goes on with the other leftovers when one delete is refused, and reports the refused one', async () => {
+		const account = new FakeAccount();
+		account.refuse = new Set([ALARMS[0]!]);
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(report.leftoversRemaining.map((action) => action.arn)).toEqual(ALARMS);
+		expect(account.live.has(CERTS[0]!)).toBe(false);
+		expect(outcomeOf([report]).failed).toBe(true);
+	});
+
+	// Review F9: the preview is not a failure.
+	it('a dry run lists what it would delete, deletes nothing and does not fail', async () => {
+		const account = new FakeAccount();
+		const report = await tearDownStack(account, 'teleward-demo', options({ dryRun: true }));
+		expect(report.leftoversPlanned.length).toBeGreaterThan(0);
+		expect(report.leftoversRemaining).toEqual([]);
+		expect(outcomeOf([report])).toEqual({ failed: false, warnings: [] });
+		expect(account.calls.filter((call) => /^delete-stack|^snapshot/.test(call))).toEqual([]);
+	});
+
 	it('reports success only for a run that left nothing behind', () => {
-		const clean = { stack: 'teleward-demo', leftoversRemaining: [], skipped: [] } as unknown as StackReport;
+		const clean = {
+			stack: 'teleward-demo',
+			leftoversRemaining: [],
+			leftoversPlanned: [],
+			skipped: [],
+		} as unknown as StackReport;
 		expect(outcomeOf([clean])).toEqual({ failed: false, warnings: [] });
 		expect(
 			outcomeOf([{ ...clean, leftoversRemaining: [{ kind: 'security-group', arn: SGS[0]! }] } as never]).failed,
@@ -304,7 +434,7 @@ describe('tearDownStack', () => {
 		expect(report.leftoversRemaining.map((action) => action.kind)).toContain('load-balancer');
 	});
 
-	it('stops on an error it does not know, instead of retrying it forever', async () => {
+	it('does not retry an error it does not know forever: the resource is reported as remaining', async () => {
 		const account = new FakeAccount();
 		account.deleteStack = async function (this: FakeAccount) {
 			this.stack = { ...this.stack!, status: 'DELETE_IN_PROGRESS' };
@@ -312,7 +442,9 @@ describe('tearDownStack', () => {
 		account.deleteLeftover = async () => {
 			throw new AwsError('AccessDenied');
 		};
-		await expect(tearDownStack(account, 'teleward-demo', options())).rejects.toThrow('AccessDenied');
+		const report = await tearDownStack(account, 'teleward-demo', options());
+		expect(report.leftoversRemaining.length).toBeGreaterThan(0);
+		expect(outcomeOf([report]).failed).toBe(true);
 	});
 
 	describe('dry run', () => {
@@ -324,7 +456,8 @@ describe('tearDownStack', () => {
 			expect(account.stack?.status).toBe('CREATE_COMPLETE');
 			expect(report.snapshot).toBe('teleward-demo-20261204T130000Z');
 			expect(run.lines.join('\n')).toMatch(/would snapshot teleward-demo-database as teleward-demo-20261204T130000Z/);
-			expect(report.leftoversRemaining.length).toBeGreaterThan(0);
+			expect(report.leftoversPlanned.length).toBeGreaterThan(0);
+			expect(report.leftoversRemaining).toEqual([]);
 		});
 	});
 });

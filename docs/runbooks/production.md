@@ -23,14 +23,14 @@ Prices are the public AWS price list for eu-north-1, downloaded on 2026-12-04 (l
 | CloudWatch Logs                                                                           | 0.54 per GB ingested                 | one-day retention, a few MB                | about 0        |
 | **Total**                                                                                 |                                      |                                            | **about 0.14** |
 
-The stack costs about 0.14 USD per hour while it exists. How long it exists is not `ttl_hours`: the stack is torn down by the hourly teardown run (`17 * * * *`), which removes every stack whose `expires-at` has passed. A deployment therefore lives at most `ttl_hours` plus the wait for the next run (under one hour), plus about 15 minutes for the teardown itself, plus any delay GitHub adds to a scheduled run (it can be an hour or more under load, and GitHub pauses schedules of a repository with no activity for 60 days). Worst case, planning with a two-hour delay:
+The stack costs about 0.14 USD per hour while it exists, and it exists from the first pass of the deploy, not from the end. How long is not `ttl_hours` alone. The clock starts when the deployment is complete (the last pass of the deploy writes `expires-at`; until then the passes write a grace of two hours so the teardown cannot expire a stack under the deploy, and the teardown skips a stack a deploy is still building and any moment a run of `deploy.yml` is in progress). After that the hourly teardown (`17 * * * *`) removes the stack at its next run (under an hour), the teardown takes about 15 minutes, and GitHub may delay a scheduled run (it can be an hour or more under load, and it pauses schedules of a repository with no activity for 60 days; `deploy.yml` refuses to start without a successful teardown run in the last three hours). A hard backstop removes any stack older than 8 hours whatever its tag says. With a deploy of 1.5 hours (images, RDS, three Express services, the smoke steps; the job limit is 2 hours) and a two-hour delay as the worst case:
 
-| `ttl_hours` | Typical lifetime (ttl + up to 1 h + 15 min) | Cost, typical | Worst case (ttl + 3 h 15 min) | Cost, worst |
-| ----------- | ------------------------------------------- | ------------- | ----------------------------- | ----------- |
-| 1           | up to 2 h 15 min                            | up to 0.32    | 4 h 15 min                    | 0.60        |
-| 4           | up to 5 h 15 min                            | up to 0.74    | 7 h 15 min                    | 1.02        |
+| `ttl_hours` | Typical lifetime (deploy 1.5 h + ttl + up to 1 h + 15 min) | Cost, typical | Worst case (typical + 2 h delay) | Cost, worst |
+| ----------- | ---------------------------------------------------------- | ------------- | -------------------------------- | ----------- |
+| 1           | up to 3 h 45 min                                           | up to 0.53    | 5 h 45 min                       | 0.81        |
+| 4           | up to 6 h 45 min                                           | up to 0.95    | 8 h 45 min                       | 1.23        |
 
-The monthly budget is 5 USD with alerts at 80 % (4 USD), so two deployments at the maximum worst case (about 2 USD) leave room, and a forgotten stack is bounded by the next scheduled run, not by the next night. Look at the budget (step 7) after each deployment. A snapshot kept after teardown costs 0.09 USD per GB-month (a 20 GB database: up to 1.80 USD per month) until it is deleted. ECR storage is 0.10 USD per GB-month for the five images kept, and the registry stack deletes them at teardown. Not used, and why: a NAT gateway is 0.046 USD per hour plus 0.046 per GB (EC2 price list, 2026-12-03), about three times the two interface endpoints that give the database Lambda functions the two AWS APIs they need; a public database would save the endpoints and was refused (ADR 0016).
+A deploy that fails midway keeps the longer expiry of its last pass (ttl plus the 2 h grace); tear it down at once with `gh workflow run teardown.yml --ref main -f stack=teleward-demo`. The monthly budget is 5 USD with alerts at 80 % (4 USD), so two deployments at the worst case of four hours (about 2.5 USD) leave room. Look at the budget (step 7) after each deployment. A snapshot kept after teardown costs 0.09 USD per GB-month (a 20 GB database: up to 1.80 USD per month) until it is deleted; every teardown keeps one, so count them (`aws rds describe-db-snapshots --snapshot-type manual`, step 11). ECR storage is 0.10 USD per GB-month for the five images kept, and the registry stack deletes them at teardown. Not used, and why: a NAT gateway is 0.046 USD per hour plus 0.046 per GB (EC2 price list, 2026-12-03), about twice the two interface endpoints that give the database Lambda functions the two AWS APIs they need; a public database would save the endpoints and was refused (ADR 0016).
 
 ## 1. Log in and check the account
 
@@ -50,7 +50,7 @@ Each check is a describe, list or get call. Run them before step 3.
 ```sh
 aws rds describe-db-engine-versions --engine postgres --engine-version 18.7 --query 'DBEngineVersions[].EngineVersion' --profile espoem --region eu-north-1
 aws lambda get-layer-version-by-arn --arn arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs:18 --query '[Version,CompatibleRuntimes]' --profile espoem --region eu-north-1
-aws ssm get-parameter --name /cdk-bootstrap/hnb659fds/version --query Parameter.Value --profile espoem --region eu-north-1
+aws ssm get-parameter --name /cdk-bootstrap/tlward/version --query Parameter.Value --profile espoem --region eu-north-1
 aws ssm describe-parameters --parameter-filters 'Key=Name,Option=BeginsWith,Values=/teleward/' --query 'Parameters[].Name' --profile espoem --region eu-north-1
 ```
 
@@ -59,7 +59,7 @@ The first must print `18.7` (if it prints nothing, change the version in `Postgr
 Check every IAM document the bootstrap creates with IAM Access Analyzer (read-only; the call validates, it creates nothing). Expect no `ERROR` and no `SECURITY_WARNING`; the two trust documents show a `WARNING` that the subject names an environment and not a branch, which is the design (the environment is limited to `main`, step 5):
 
 ```sh
-AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --with-teardown-role --write-documents ./iam-documents > /dev/null
+AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --write-documents ./iam-documents > /dev/null
 for file in iam-documents/identity-*.json; do
   echo "== ${file}"
   aws accessanalyzer validate-policy --policy-type IDENTITY_POLICY --policy-document "file://${file}" --query 'findings[].[findingType,issueCode]' --output text --profile espoem --region eu-north-1
@@ -70,7 +70,13 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. The four identity documents report nothing (run on 2026-12-04). Each trust document reports a `SUGGESTION` (confirm the audience claim) and a `WARNING` that asks for a repository and branch in the subject; the subject names the repository and one environment, and the environment is limited to `main` in step 5. IAM does not evaluate `aws:ResourceTag` for Cognito user pool actions (an earlier version of the deploy policy tried and Access Analyzer said so), so the pool actions are limited by the `userpool/*` ARN of this account and region and by nothing else.
+`iam-documents/` is git-ignored output; delete it afterwards. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it evaluates the documents and creates nothing). The script runs 34 cases, among them: a role is created only with the boundary, never over `teleward-github-*`, and the boundary cannot be removed or changed; a stack role cannot create roles or assume the bootstrap roles; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles; the teardown role deletes only tagged resources. It exits 1 on the first surprise:
+
+```sh
+AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
+```
+
+The four identity documents report nothing (run on 2026-12-04). Each trust document reports a `SUGGESTION` (confirm the audience claim) and a `WARNING` that asks for a repository and branch in the subject; the subject names the repository and one environment, and the environment is limited to `main` in step 5. IAM does not evaluate `aws:ResourceTag` for Cognito user pool actions (an earlier version of the deploy policy tried and Access Analyzer said so), so the pool actions are limited by the `userpool/*` ARN of this account and region and by nothing else.
 
 A dry look at what a deployment would create needs step 4 done once, because the CDK reads its bootstrap stack:
 
@@ -84,48 +90,70 @@ Build the Lambda directories first with `node scripts/aws-bundles.ts infra/cdk/.
 
 ## 3. Create the IAM state (once, owner)
 
-This creates the GitHub OIDC provider, the deploy role, the teardown role and the two customer managed policies that step 4 gives the CDK as its CloudFormation execution policy (instead of `AdministratorAccess`). Print the plan first; it changes nothing and shows both trust policies, both role policies and both execution policies:
+This creates the GitHub OIDC provider, the permissions boundary `teleward-boundary`, the two customer managed policies that step 4 gives the CDK as its CloudFormation execution policy (instead of `AdministratorAccess`), the deploy role and the teardown role. Print the plan first; it changes nothing and shows every trust policy and permission document:
 
 ```sh
-AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --with-teardown-role
+AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts
 ```
 
-Read it. The deploy role trusts only `repo:espoem/teleward:environment:production` and may assume only the four CDK bootstrap roles by name (`deploy`, `file-publishing`, `image-publishing`, `lookup`), never the execution role. The teardown role trusts only `repo:espoem/teleward:environment:production-teardown` and may delete only resources tagged `project=teleward` or named `teleward-*`. The execution policies (`teleward-cdk-execution-infrastructure` and `-services`) hold the actions the two stacks need, in this region, with roles limited to the names `teleward-*`, only the six AWS managed policies the stacks attach, and `PassRole` only to ECS and Lambda. Then create them:
+Read it. Each role trusts one environment of this repository, one workflow file and the `main` ref: the deploy role `environment:production` and `deploy.yml@refs/heads/main`, the teardown role `environment:production-teardown` and `teardown.yml@refs/heads/main` (`sub`, `ref` and `job_workflow_ref`; AWS checks them itself, so a branch that declares the environment, or another workflow on `main`, cannot assume either role whatever GitHub's settings say). The deploy role may assume only the three CDK bootstrap roles of the project qualifier (`deploy`, `file-publishing`, `image-publishing`), never the CloudFormation execution role and never the lookup role (the app does no lookups). The teardown role may delete only resources tagged `project=teleward` or named `teleward-*`. The execution policies hold the actions the two stacks need, in this region: a role is created, and its policies and trust written, only while it carries `teleward-boundary`; the boundary cannot be removed or swapped; the two `teleward-github-*` roles, the project's CDK roles and every managed policy cannot be written by a stack; and the boundary itself allows no IAM write, so no stack role can create a role, a user or a policy. The VPC deletes need the tag `project=teleward`; EC2 tags are written only while a resource is created. Then create them:
 
 ```sh
-AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --with-teardown-role --apply
+AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --apply
 ```
 
-Leave out `--with-teardown-role` to create the deploy role alone; then the scheduled teardown cannot run and an expired stack needs a manual teardown (step 11).
+`--deploy-role-only` leaves out the teardown role. Do not use it: the deploy workflow refuses to start without the teardown armed (step 5).
 
 ## 4. Bootstrap the CDK (once, owner)
 
-The deploy workflow assumes the CDK's own roles, so the account must be bootstrapped in eu-north-1, with the execution policies of step 3 and not `AdministratorAccess`. Run it after step 3 (the policies must exist):
+The deploy workflow assumes the CDK's own roles, so the account must be bootstrapped in eu-north-1 with this project's qualifier (`tlward`) and toolkit stack (`teleward-toolkit`), so that it shares no role or bucket with another CDK project in the account (the default qualifier's `deploy` role can update any stack), and with the execution policies of step 3 and not `AdministratorAccess`. Run it after step 3 (the policies must exist). The qualifier cannot be changed cheaply afterwards:
 
 ```sh
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text --profile espoem)"
 pnpm -C infra/cdk exec cdk bootstrap "aws://${ACCOUNT}/eu-north-1" --profile espoem \
+  --qualifier tlward --toolkit-stack-name teleward-toolkit \
   --cloudformation-execution-policies "arn:aws:iam::${ACCOUNT}:policy/teleward-cdk-execution-infrastructure,arn:aws:iam::${ACCOUNT}:policy/teleward-cdk-execution-services"
 ```
 
-If a deploy later fails with `AccessDenied` in CloudFormation, the execution policy lacks an action the stack needs: add it to `executionPolicies()` in `scripts/aws-oidc-policy.ts`, rerun step 3 `--apply` (it adds a policy version), and redeploy. The scoped policy is the point; do not widen it to `*`.
+If a deploy later fails with `AccessDenied` in CloudFormation, the execution policy lacks an action the stack needs: add it to `executionPolicies()` in `scripts/aws-oidc-policy.ts` (and the type to the table in `infra/cdk/test/execution-policy.spec.ts`, which fails for a resource type it does not know), rerun step 3 `--apply` (it adds a policy version), and redeploy. The scoped policy is the point; do not widen it to `*`. A role the stack creates is refused when it has no permissions boundary; the app puts the boundary on every role, and a test checks it.
 
 ## 5. Connect GitHub (once, owner)
 
-Set the variables, and create the two environments. `production` has the owner as required reviewer and deploys only from `main`; `production-teardown` has no reviewer (a schedule cannot wait for one) and also deploys only from `main`. The branch policy is what keeps a branch's modified workflow from using either role:
+Do this before the first deploy. The deploy workflow's first job (`armed`) refuses to start anything unless all of it holds: the variable `AWS_TEARDOWN_ROLE_ARN` is set, `teardown.yml` is active on `main`, and a run of it succeeded in the last three hours. Then nothing is created that no hourly run will take down.
 
 ```sh
 gh variable set AWS_DEPLOY_ROLE_ARN --body "arn:aws:iam::${ACCOUNT}:role/teleward-github-deploy"
 gh variable set AWS_TEARDOWN_ROLE_ARN --body "arn:aws:iam::${ACCOUNT}:role/teleward-github-teardown"
+# production: the owner approves; main only
 echo "{\"reviewers\":[{\"type\":\"User\",\"id\":$(gh api user --jq .id)}],\"deployment_branch_policy\":{\"protected_branches\":false,\"custom_branch_policies\":true}}" | gh api -X PUT repos/espoem/teleward/environments/production --input -
+# production-teardown: no reviewer (a schedule cannot wait for one); main only. Create it now: GitHub otherwise creates it
+# on first use, without any branch policy.
 echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' | gh api -X PUT repos/espoem/teleward/environments/production-teardown --input -
 for environment in production production-teardown; do
   gh api -X POST "repos/espoem/teleward/environments/${environment}/deployment-branch-policies" -f name=main -f type=branch
 done
-gh api repos/espoem/teleward/environments/production/deployment-branch-policies --jq '.branch_policies[].name'
+for environment in production production-teardown; do
+  gh api "repos/espoem/teleward/environments/${environment}/deployment-branch-policies" --jq '.branch_policies[].name'
+done
 ```
 
-The last command must print `main`. `deploy.yml` and `teardown.yml` also refuse to run from another ref (`github.ref == 'refs/heads/main'`), so the two guards back each other.
+The last loop must print `main` twice. These settings are the owner's, and the roles do not depend on them (the trust documents name the workflow file and `main`), but the owner's approval and the environments' policies are the second lock.
+
+Protect `main` and tighten the repository defaults (a push to `main` or a new workflow without a `permissions:` key must not be able to widen anything). Adjust the check names to the repository's:
+
+```sh
+gh api -X PUT repos/espoem/teleward/branches/main/protection --input - <<'JSON'
+{"required_status_checks":{"strict":true,"contexts":[]},"enforce_admins":false,"required_pull_request_reviews":{"required_approving_review_count":1},"restrictions":null,"allow_force_pushes":false,"allow_deletions":false}
+JSON
+gh api -X PUT repos/espoem/teleward/actions/permissions/workflow --field default_workflow_permissions=read --field can_approve_pull_request_reviews=false
+```
+
+Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts), and enable the schedule's workflow if GitHub lists it as disabled:
+
+```sh
+gh workflow run teardown.yml --ref main -f dry_run=true
+gh workflow list --all | grep teardown
+```
 
 ## 6. Create the secrets (once, owner)
 
@@ -160,14 +188,14 @@ gh workflow run deploy.yml --ref main -f ttl_hours=1
 gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
-GitHub lists a workflow for dispatch only once its file is on the default branch (`main`), so the first deployment of this workflow follows the merge of `mvp` into `main`; the hourly teardown schedule also runs only from `main`, and is skipped until `AWS_TEARDOWN_ROLE_ARN` is set. The run waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the four SSM parameters exist, bundles the Lambda functions, deploys `teleward-demo-registry`, builds and pushes the three images tagged with the commit, deploys `teleward-demo` (first pass), reads the web origin, deploys again with `-c webOrigin` (second pass), and runs the smoke steps:
+GitHub lists a workflow for dispatch only once its file is on the default branch (`main`), so the first deployment of this workflow follows the merge of `mvp` into `main`; the hourly teardown schedule also runs only from `main`. The first job, `armed`, fails at once (before the approval and before anything is created) unless the teardown variable, the workflow and a successful run of it in the last three hours are in place (step 5). The second job waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role and checks that the teardown role exists, checks the four SSM parameters exist, bundles the Lambda functions, deploys `teleward-demo-registry`, builds and pushes the three images tagged with the commit, renews the AWS session before every long phase (it lasts an hour), deploys `teleward-demo` (first pass), reads the web origin, deploys again with `-c webOrigin` (second pass), and runs the smoke steps:
 
 - `checks`: `/health` of the api and the media gateway, `/` of the web app, and `POST /rum/v1/traces` with a wrong content type must be refused by the api (415 problem document), which proves `/rum` is routed to the api;
 - gap G-18 item 3 and gap G-06: a snapshot of the user pool (settings plus its MFA configuration), the Cognito bootstrap against the real pool (it detaches the pre-token trigger with `UpdateUserPool`, seeds the doctor, nurse and patient, each with a TOTP device added through the `MFA_SETUP` challenge, and attaches the trigger again), a comparison that no restated setting changed and that MFA is still `ON` with TOTP enabled, then the Playwright subset `scopes`, `mfa` and `ws-idle` against the live hosted login: a correct password alone must not return an authorization code, the hosted login must ask for the TOTP code, the token scopes are the role's, and the deployed api answers a doctor token with 200 and a patient token with 403 on `/fhir/Patient`, and a missing or foreign token with 401;
 - the viewer WebSocket held 75 s with no media, past the 60 s ALB timeout;
 - gap G-17: `monitoring.alert.raised` events put on the bus, one valid and one poison; the notifier's own log line (`/teleward/teleward-demo/alert-notifier`) must show the valid event applied with outcome `sent`, and the poison event must reach the dead-letter queue while the valid one does not (about ten minutes: three receives of 180 s).
 
-The job summary lists the stack outputs (URLs, pool, queues; the database has no address to print, it is reachable only from inside the VPC). The stack expires after `ttl_hours` plus the time the deploy took (the tag is written by each `cdk deploy`); the hourly teardown removes it after that (see the cost section for the lifetime).
+The job summary lists the stack outputs (URLs, pool, queues; the database has no address to print, it is reachable only from inside the VPC). The last step, `Start the clock`, deploys both stacks once more with no grace, so the stack expires `ttl_hours` after the deployment is complete; the passes before it carry a two-hour grace. The hourly teardown then removes it (the cost section has the lifetime). A failed deploy keeps the expiry of its last pass: tear it down by hand if you do not want to wait.
 
 ## 9. Verify by hand
 
@@ -199,7 +227,9 @@ curl -sS https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/curre
 
 ## 11. Tear down
 
-The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed. It runs in the `production-teardown` environment, which has no reviewer and is limited to `main`. To remove one now, or to look first:
+The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed, or that is older than 8 hours, and retries every stack stuck in `DELETE_FAILED`. It skips a stack a deploy is still creating or updating, and does nothing while a run of `deploy.yml` is in progress, queued or waiting. It runs in the `production-teardown` environment, which has no reviewer and is limited to `main`.
+
+The order inside a run: snapshot the database; delete the stack; if the delete ends in `DELETE_FAILED` (Express leaves its load balancer in the stack's subnets, which blocks the VPC), sweep the Express leftovers and delete the stack again, up to three times; sweep once more. The leftovers are found by tag (`project=teleward` and `stage=<stage>`, through the Resource Groups Tagging API) as well as in the stack outputs, so they are found when the stack is already gone, when a deploy failed before it wrote its outputs, and after an interrupted run. A run with `--expired` also sweeps every stage that has tagged resources and no stack. A refused delete (an untagged resource the role may not touch) is reported and the others still go. To remove one now, or to look first:
 
 ```sh
 gh workflow run teardown.yml --ref main -f stack=teleward-demo -f dry_run=true
@@ -213,7 +243,7 @@ AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-teardown.ts --stack te
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-teardown.ts --stack teleward-demo --stack teleward-demo-registry
 ```
 
-It prints one line per step and a JSON report per stack: the snapshot id, whether the stack is gone, the leftovers it deleted, and any that remain. It exits 1 if anything remains or a step failed, and it is safe to run again.
+It prints one line per step and a JSON report per stack: the snapshot id, whether the stack is gone, the leftovers it deleted (or would delete, in a dry run: `leftoversPlanned`), and any that remain. A dry run exits 0. A real run exits 1 if anything remains, a resource was left on purpose or a step failed, and it is safe to run again.
 
 ### If the teardown fails
 
@@ -225,7 +255,7 @@ It prints one line per step and a JSON report per stack: the snapshot id, whethe
    aws cloudformation describe-stack-events --stack-name teleward-demo --query "StackEvents[?ResourceStatus=='DELETE_FAILED'].[LogicalResourceId,ResourceStatusReason]" --output text --profile espoem --region eu-north-1
    ```
 
-   The usual cause is a resource Express still holds (a security group in use by the load balancer's network interfaces). Wait ten minutes and rerun; the teardown deletes the leftovers after the stack, and a leftover that blocks the stack goes first by hand: find it with the next command, delete it, rerun.
+   The usual cause is a resource Express still holds (the load balancer and its security group in the stack's subnets). The teardown sweeps them and retries by itself; if three attempts fail, a leftover is untagged or refused: find it with the next command, delete it by hand, rerun.
 
 3. Leftovers remain after a successful stack delete (the report's `leftoversRemaining`): rerun. If they stay, list them by tag and delete them by hand (rules before target groups before the load balancer before security groups):
 
@@ -236,7 +266,7 @@ It prints one line per step and a JSON report per stack: the snapshot id, whethe
    aws cloudwatch describe-alarms --alarm-name-prefix TargetTracking --query 'MetricAlarms[].AlarmName' --output text --profile espoem --region eu-north-1
    ```
 
-   Express also leaves a certificate and the target-tracking alarms of its scaling policy; the teardown reads their ARNs from the stack outputs `ManagedCertificateArns` and `ManagedAlarmArns` and deletes them. The teardown role may delete only resources tagged `project=teleward`. If Express did not copy the tag onto one of them (the first deployment shows whether it does), the teardown fails with `AccessDenied` on that resource and exits 1: delete it by hand with the owner's session, using the commands above (`aws elbv2 delete-rule`, `delete-target-group`, `delete-load-balancer`, `aws ec2 delete-security-group`, `aws acm delete-certificate`, `aws cloudwatch delete-alarms`). Do not touch resources of other projects in the account: the shared Express load balancer is deleted only when no other service uses it, and the script skips it with a warning (exit 1) otherwise.
+   Express also leaves a certificate and the target-tracking alarms of its scaling policy; the teardown finds them by tag and in the stack outputs `ManagedCertificateArns` and `ManagedAlarmArns` and deletes them. The teardown role may delete only resources tagged `project=teleward`. If Express did not copy the tag onto one of them (the first deployment shows whether it does), the teardown fails with `AccessDenied` on that resource and exits 1: delete it by hand with the owner's session, using the commands above (`aws elbv2 delete-rule`, `delete-target-group`, `delete-load-balancer`, `aws ec2 delete-security-group`, `aws acm delete-certificate`, `aws cloudwatch delete-alarms`). Do not touch resources of other projects in the account: the shared Express load balancer is deleted only when no other service uses it, and the script skips it with a warning (exit 1) otherwise.
 
 4. The snapshot step failed: the stack is kept on purpose (nothing is deleted without a snapshot). Check `aws rds describe-db-snapshots --db-snapshot-identifier <id>`; if the database is gone already there is nothing to save.
 5. Last resort, to stop the bill: delete the stack in the console, then the load balancer and the RDS instance by hand, and check the cost report (step 10) the next day.
