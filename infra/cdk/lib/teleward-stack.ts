@@ -15,7 +15,7 @@ import { Network } from './network.ts';
 import type { ImageName } from './registry-stack.ts';
 
 /** The SSM SecureStrings the owner creates before the first deploy (docs/runbooks/production.md). */
-export const SECRET_PARAMETERS = {
+const SECRET_PARAMETERS = {
 	openRouterApiKey: 'openrouter-api-key',
 	triageProposalSecret: 'triage-proposal-secret',
 	databasePassword: 'database-password',

@@ -3,7 +3,7 @@ import * as ecr from 'aws-cdk-lib/aws-ecr';
 import { Construct } from 'constructs';
 
 /** The images the deploy builds, one repository each. The deploy pushes them before the application stack exists. */
-export const IMAGE_NAMES = ['web', 'api', 'media-gateway'] as const;
+const IMAGE_NAMES = ['web', 'api', 'media-gateway'] as const;
 export type ImageName = (typeof IMAGE_NAMES)[number];
 
 /**

@@ -2,11 +2,11 @@
 // Pure functions, so a test can read every statement before anyone runs the bootstrap.
 export const REGION = 'eu-north-1';
 export const REPOSITORY = 'espoem/teleward';
-export const OIDC_HOST = 'token.actions.githubusercontent.com';
-export const DEPLOY_ROLE_NAME = 'teleward-github-deploy';
-export const TEARDOWN_ROLE_NAME = 'teleward-github-teardown';
+const OIDC_HOST = 'token.actions.githubusercontent.com';
+const DEPLOY_ROLE_NAME = 'teleward-github-deploy';
+const TEARDOWN_ROLE_NAME = 'teleward-github-teardown';
 /** The qualifier `cdk bootstrap` uses unless told otherwise; its roles are the only ones the deploy role may assume. */
-export const CDK_QUALIFIER = 'hnb659fds';
+const CDK_QUALIFIER = 'hnb659fds';
 /** The account that publishes AWS's ADOT Application Signals Lambda layers (unverified for eu-north-1 until the first deploy). */
 export const ADOT_LAYER_PUBLISHER = '615299751070';
 
@@ -29,7 +29,7 @@ const assertAccount = (account: string) => {
 	if (!ACCOUNT.test(account)) throw new Error('The account id must be 12 digits');
 };
 
-export const providerArn = (account: string) => `arn:aws:iam::${account}:oidc-provider/${OIDC_HOST}`;
+const providerArn = (account: string) => `arn:aws:iam::${account}:oidc-provider/${OIDC_HOST}`;
 
 /**
  * Who may assume a role: a GitHub Actions run of this repository, in exactly the one subject. The audience is pinned

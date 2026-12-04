@@ -72,7 +72,7 @@ function summarize(stack: Stack): StackSummary & { createdAt: Date } {
 	};
 }
 
-export function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Promise<StackSummary[]> } {
+function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Promise<StackSummary[]> } {
 	const base = {
 		region: REGION,
 		...(config.endpoint
