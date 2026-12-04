@@ -107,6 +107,9 @@ export class TelewardStack extends Stack {
 		const adotLayers = props.adotLayerArn
 			? [lambda.LayerVersion.fromLayerVersionArn(this, 'AdotLayer', props.adotLayerArn)]
 			: [];
+		// The Application Signals layer needs only the wrapper (AWS docs, CloudWatch-Application-Signals-Enable-Lambda).
+		// No OTEL_EXPORTER_OTLP_ENDPOINT: the distro exports to X-Ray itself, and the functions' own exporter
+		// (apps/functions/src/telemetry.ts) stays off without it, so the spans go through the distro's provider.
 		const adotEnvironment: Record<string, string> = props.adotLayerArn
 			? { AWS_LAMBDA_EXEC_WRAPPER: '/opt/otel-instrument' }
 			: {};
