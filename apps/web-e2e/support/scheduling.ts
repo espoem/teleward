@@ -1,4 +1,4 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, APIResponse } from '@playwright/test';
 import { Client } from 'pg';
 import * as z from 'zod/mini';
 import { localDatabaseConfig } from '../../../scripts/local-database.ts';
@@ -71,11 +71,15 @@ const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
 /** The patient books a Slot and arrives; returns the Appointment id. */
 export async function bookAndArrive(request: APIRequestContext, patientToken: string): Promise<string> {
-	const booked = await request.post(`${apiUrl}/appointments`, {
-		headers: auth(patientToken),
-		data: { stationId: STATION, start: freshSlot().instant, reason: 'Webcam consultation check' },
-	});
-	if (booked.status() !== 201) throw new Error(`booking answered ${booked.status()}: ${await booked.text()}`);
+	// A Slot that an earlier run (or another worker) booked answers 409: take another, a few times.
+	let booked: APIResponse | undefined;
+	for (let attempt = 0; attempt < 5 && booked?.status() !== 201; attempt += 1) {
+		booked = await request.post(`${apiUrl}/appointments`, {
+			headers: auth(patientToken),
+			data: { stationId: STATION, start: freshSlot().instant, reason: 'Webcam consultation check' },
+		});
+	}
+	if (booked?.status() !== 201) throw new Error(`booking answered ${booked?.status()}: ${await booked?.text()}`);
 	const appointmentId = z.parse(Id, await booked.json()).id;
 	const joined = await request.post(`${apiUrl}/appointments/${appointmentId}/waiting-room`, {
 		headers: auth(patientToken),
