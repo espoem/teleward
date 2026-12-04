@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { containerRunArgs, encodeArgs, FFMPEG_IMAGE, RENDITION_PROFILES, UPLOAD_CEILING } from './ffmpeg.js';
 
 describe('containerRunArgs', () => {
@@ -15,6 +16,16 @@ describe('containerRunArgs', () => {
 		expect(pair('--cap-drop')).toBe('ALL');
 		expect(pair('--security-opt')).toBe('no-new-privileges');
 		expect(args).toContain('--read-only');
+	});
+
+	it('bounds every writable tmpfs, so a full /tmp cannot reach the memory limit', () => {
+		const mounts = args.flatMap((arg, at) => (arg === '--tmpfs' ? [args[at + 1]] : []));
+		expect(mounts).toEqual([
+			'/tmp:rw,noexec,nosuid,size=16m',
+			'/var/tmp:rw,noexec,nosuid,size=1m',
+			'/run:rw,noexec,nosuid,size=1m',
+		]);
+		expect(args[args.indexOf('--shm-size') + 1]).toBe('1m');
 	});
 
 	it('sets no resource limit unless asked', () => {
@@ -43,5 +54,16 @@ describe('encodeArgs', () => {
 		expect(after('-sc_threshold')).toBe('0');
 		expect(after('-movflags')).toBe('frag_keyframe+empty_moov+default_base_moof');
 		expect(args.at(-1)).toBe('pipe:1');
+	});
+});
+
+const read = (name: string) => readFileSync(new URL(`../../../deploy/${name}`, import.meta.url), 'utf8');
+
+describe('the images that carry ffmpeg', () => {
+	const digest = FFMPEG_IMAGE.split('@')[1];
+
+	it.each(['stream-sim.Dockerfile', 'media-gateway.Dockerfile'])('%s copies ffmpeg from the pinned digest', (file) => {
+		expect(read(file)).toContain(`FROM docker.io/mwader/static-ffmpeg:9.1@${digest} AS ffmpeg`);
+		expect(read(file)).toContain('COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg');
 	});
 });

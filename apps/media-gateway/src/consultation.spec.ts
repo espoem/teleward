@@ -229,6 +229,24 @@ describe('who may upload and watch a consultation', () => {
 
 const openPatient = async () => track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
 
+describe('readiness while the ffmpeg image is prepared', () => {
+	it('stays alive but not ready, and refuses uploads with 503, until it is told it is ready', async () => {
+		await start();
+		const base = harness.url.replace('ws:', 'http:');
+		expect((await fetch(`${base}/ready`)).status).toBe(200);
+		harness.gateway.setReady(false);
+		expect((await fetch(`${base}/health`)).status).toBe(200);
+		expect(await (await fetch(`${base}/ready`)).json()).toEqual({ status: 'preparing' });
+		const refused = await rejectedUpgrade(uploadUrl(ENCOUNTER_A), protocolsFor('upload', await as('patient-a')));
+		expect(refused.status).toBe(503);
+		// A viewer is not held back: the Beds and watchers do not need ffmpeg.
+		track(await openWatch(harness, ENCOUNTER_A, await as('doctor-1')));
+		harness.gateway.setReady(true);
+		expect((await fetch(`${base}/ready`)).status).toBe(200);
+		track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
+	});
+});
+
 describe('an upload is bounded', () => {
 	it.each([
 		['a PNG', Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')],
@@ -382,6 +400,24 @@ describe('one upload per consultation, and the end of the consultation', () => {
 		await second.waitFor(() => started.length === 2, 'the second transcoder');
 		expect(started.map((t) => t.stopped)).toEqual([true, false]);
 		expect(second.closed).toBeUndefined();
+	});
+
+	it('frees the slot and the transcoder of a replaced upload at once, even when its client never answers the close', async () => {
+		await start({ maxUploads: 2, uploadCloseGraceMs: 400 });
+		// One patient reconnects three times; each old client stops reading, so none ever answers the close frame.
+		const stalled: Recorder[] = [];
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const upload = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
+			upload.socket.send(fixture.subarray(0, 100));
+			await upload.waitFor(() => started.length === attempt + 1, 'a transcoder');
+			upload.socket.pause();
+			stalled.push(upload);
+		}
+		// The replaced transcoders are gone now, not after ws's 30 s, and another patient can upload right away.
+		expect(started.map((t) => t.stopped)).toEqual([true, true, false]);
+		const other = track(await openUpload(harness, ENCOUNTER_B, await as('patient-b')));
+		other.socket.send(fixture.subarray(0, 100));
+		await other.waitFor(() => started.length === 4, "the other patient's transcoder");
 	});
 
 	it('does not publish what a replaced upload still sends', async () => {

@@ -46,6 +46,16 @@ export function containerRunArgs(name: string, ffmpegArgs: readonly string[], ce
 		'--security-opt',
 		'no-new-privileges',
 		'--read-only',
+		// Podman mounts writable tmpfs at these paths even with --read-only, and a full tmpfs counts against the memory
+		// limit (an OOM kill). ffmpeg writes only to stdout, so each is small, and Docker gets the same bounds.
+		'--tmpfs',
+		'/tmp:rw,noexec,nosuid,size=16m',
+		'--tmpfs',
+		'/var/tmp:rw,noexec,nosuid,size=1m',
+		'--tmpfs',
+		'/run:rw,noexec,nosuid,size=1m',
+		'--shm-size',
+		'1m',
 	];
 	const limits = ceiling
 		? [

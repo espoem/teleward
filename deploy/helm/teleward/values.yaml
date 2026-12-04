@@ -34,9 +34,10 @@ resources:
   api:
     requests: {cpu: 100m, memory: 192Mi}
     limits: {cpu: 500m, memory: 512Mi}
+  # The pod also runs one ffmpeg per patient upload (the limit is the pod's: see ADR 0015, binary mode).
   mediaGateway:
-    requests: {cpu: 100m, memory: 128Mi}
-    limits: {cpu: 500m, memory: 512Mi}
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1Gi}
   streamSim:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: "1", memory: 512Mi}
@@ -54,6 +55,8 @@ config:
   cognitoIssuer: ""
   cognitoClientId: ""
   monitoringStationId: icu-1
+  # Concurrent patient webcam uploads per media-gateway pod; each is one ffmpeg inside the pod's CPU and memory limit.
+  mediaMaxUploads: 4
   # Proxy hops in front of the api, for the client address of its rate limits (`req.ip`). Set it to the topology:
   # Envoy Gateway as the only proxy (NLB or kind) is 1; an ALB in front of Envoy is 2. A wrong value either shares
   # one bucket across all clients (too low) or lets a client choose its own address (too high). ADR 0013.

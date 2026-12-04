@@ -56,6 +56,7 @@ export async function startGateway(
 			maxUploadChunkBytes: 256 * 1024,
 			maxUploadBytesPerSecond: 375_000,
 			uploadFirstBytesMs: 10_000,
+			uploadCloseGraceMs: 2000,
 			uploadMaxFragmentsPerSecond: 25,
 			uploadMaxSeconds: 3600,
 			transcoderShutdownMs: 5000,

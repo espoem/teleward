@@ -57,6 +57,8 @@ export function expectedFlows(profile: Profile): Set<string> {
 		...pair('gateway', 'api', 3000, { client: false }),
 		...pair('gateway', 'media-gateway', 8090, { client: false }),
 		...pair('web', 'api', 3000, {}),
+		// The media-gateway asks the api who may upload and watch a consultation (MEDIA_API_URL).
+		...pair('media-gateway', 'api', 3000, {}),
 	];
 	if (profile === 'eks') {
 		flows.push(

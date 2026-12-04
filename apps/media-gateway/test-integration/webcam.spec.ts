@@ -112,40 +112,48 @@ describe.each([
 	}, 120_000);
 });
 
+/** What ffmpeg itself reads from a file inside its container, written to stdout. */
+const readInside = (path: string): string =>
+	spawnSync(
+		engine,
+		containerRunArgs(
+			'teleward-media-gateway-upload-probe',
+			[
+				'-hide_banner',
+				'-loglevel',
+				'error',
+				'-protocol_whitelist',
+				'file',
+				'-f',
+				'rawvideo',
+				'-video_size',
+				'16x16',
+			].concat(['-pixel_format', 'gray', '-i', path, '-c', 'copy', '-f', 'rawvideo', '-']),
+			UPLOAD_CEILING,
+		),
+		{ encoding: 'latin1' },
+	).stdout;
+
 describe('the sandbox and the pace', () => {
 	it('runs ffmpeg as a user that is not root, with the flags unit-tested in containerRunArgs', () => {
 		// ffmpeg itself reads its own /proc status: the Uid line is what the process really runs as.
-		const status = spawnSync(
-			engine,
-			containerRunArgs(
-				'teleward-media-gateway-upload-uid-check',
-				[
-					'-hide_banner',
-					'-loglevel',
-					'error',
-					'-protocol_whitelist',
-					'file',
-					'-f',
-					'rawvideo',
-					'-video_size',
-					'16x16',
-					'-pixel_format',
-					'gray',
-					'-i',
-					'/proc/self/status',
-					'-c',
-					'copy',
-					'-f',
-					'rawvideo',
-					'-',
-				],
-				UPLOAD_CEILING,
-			),
-			{ encoding: 'latin1' },
-		).stdout;
-		const uid = /^Uid:\s+(\d+)/m.exec(status)?.[1];
-		expect(uid).toBe('65534');
+		const status = readInside('/proc/self/status');
+		expect(/^Uid:\s+(\d+)/m.exec(status)?.[1]).toBe('65534');
 		expect(/^NoNewPrivs:\s+1/m.test(status)).toBe(true);
+	}, 60_000);
+
+	it('mounts every writable tmpfs small and noexec, so a full /tmp cannot reach the memory limit', () => {
+		const mounts = readInside('/proc/self/mountinfo');
+		for (const [path, size] of [
+			['/tmp', '16384k'],
+			['/var/tmp', '1024k'],
+			['/run', '1024k'],
+		] as const) {
+			const line = mounts.split('\n').find((entry) => entry.split(' ')[4] === path);
+			expect(line, `a mount at ${path}`).toBeDefined();
+			expect(line).toContain('noexec');
+			expect(line).toContain(`size=${size}`);
+		}
 	}, 60_000);
 
 	it('does not write faster than real time when the recording is sent in one burst', async () => {

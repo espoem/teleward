@@ -20,6 +20,7 @@ describe('loadGatewayConfig', () => {
 			maxUploadChunkBytes: 256 * 1024,
 			maxUploadBytesPerSecond: 375_000,
 			uploadFirstBytesMs: 10_000,
+			uploadCloseGraceMs: 2000,
 			uploadMaxFragmentsPerSecond: 3,
 			uploadMaxSeconds: 14_400,
 			transcoderShutdownMs: 5000,
@@ -85,6 +86,22 @@ describe('loadGatewayConfig', () => {
 		['MEDIA_PREPULL_IMAGE', 'maybe'],
 	])('refuses %s=%s', (variable, value) => {
 		expect(() => loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, [variable]: value })).toThrow(variable);
+	});
+
+	it('lets http reach a Service name only when the deployment opts in', () => {
+		const url = 'http://api:3000';
+		expect(() => loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, MEDIA_API_URL: url })).toThrow('MEDIA_API_URL');
+		expect(
+			loadGatewayConfig({ MEDIA_INGEST_TOKEN: token, MEDIA_API_URL: url, MEDIA_API_ALLOW_SERVICE_HTTP: 'true' }).apiUrl,
+		).toBe(url);
+		// The opt-in does not open dotted hosts: those need https.
+		expect(() =>
+			loadGatewayConfig({
+				MEDIA_INGEST_TOKEN: token,
+				MEDIA_API_URL: 'http://api.example.org',
+				MEDIA_API_ALLOW_SERVICE_HTTP: 'true',
+			}),
+		).toThrow('MEDIA_API_URL');
 	});
 
 	it.each([

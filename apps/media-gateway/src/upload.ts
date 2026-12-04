@@ -84,6 +84,11 @@ export interface UploadLimits {
 	stallMs: number;
 }
 
+/** What the gateway may do to a running upload from outside: end it (a replacement, the end of the consultation). */
+export interface UploadHandle {
+	close(code: number, reason: string): void;
+}
+
 export interface UploadOptions {
 	socket: WebSocket;
 	stream: LiveStream;
@@ -92,6 +97,10 @@ export interface UploadOptions {
 	logger: Logger;
 	/** False once a newer upload replaced this one: its late bytes must not reach the Stream. */
 	isCurrent: () => boolean;
+	/** How long a close may wait for the client's close frame before the socket is terminated. */
+	closeGraceMs: number;
+	/** Runs once when this side starts to close the upload: the slot it held is free from then on. */
+	onClosing: () => void;
 	/** Resolves when the transcoder of this upload is gone. The gateway waits for these on shutdown. */
 	onTranscoder: (exited: Promise<void>) => void;
 }
@@ -108,8 +117,10 @@ export function serveUpload({
 	limits,
 	logger,
 	isCurrent,
+	closeGraceMs,
+	onClosing,
 	onTranscoder,
-}: UploadOptions): void {
+}: UploadOptions): UploadHandle {
 	const splitter = new Fmp4Splitter();
 	let head = Buffer.alloc(0);
 	let transcoder: Transcoder | undefined;
@@ -122,8 +133,21 @@ export function serveUpload({
 	let windowFragments = 0;
 	let ended = false;
 
+	// Closing is not waiting for the peer. A client that stops reading (or a dead network) never answers a close frame,
+	// and ws then holds the socket for 30 s, so the transcoder and the upload slot go now and the socket is cut after
+	// a short grace period.
+	let closing = false;
 	const close = (code: number, reason: string) => {
-		if (socket.readyState === WebSocket.OPEN) socket.close(code, reason);
+		if (socket.readyState !== WebSocket.OPEN) return;
+		if (!closing) {
+			closing = true;
+			transcoder?.stop();
+			onClosing();
+			const cutOff = setTimeout(() => socket.terminate(), closeGraceMs);
+			cutOff.unref();
+			socket.once('close', () => clearTimeout(cutOff));
+		}
+		socket.close(code, reason);
 	};
 
 	// Without a first fragment ffmpeg may wait for more input forever, so silence is measured here, not trusted to it.
@@ -205,6 +229,8 @@ export function serveUpload({
 	};
 
 	socket.on('message', (data, isBinary) => {
+		// Closing: whatever still arrives is dropped, and no transcoder starts for it.
+		if (closing) return;
 		if (!isBinary || !Buffer.isBuffer(data)) return close(CLOSE_UNSUPPORTED_DATA, 'binary media only');
 		if (overBitrate(data.length)) {
 			logger.warn({ windowBytes }, 'upload exceeded the bitrate limit');
@@ -232,4 +258,6 @@ export function serveUpload({
 		clearTimeout(lifetime);
 		transcoder?.stop();
 	});
+
+	return { close };
 }

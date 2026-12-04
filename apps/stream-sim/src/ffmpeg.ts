@@ -1,6 +1,5 @@
 import {
 	BUNDLED_FFMPEG,
-	containerRunArgs as sandboxedRunArgs,
 	encodeArgs,
 	FFMPEG_IMAGE,
 	RENDITION_PROFILES,
@@ -44,10 +43,6 @@ export interface FfmpegOptions {
 	engine: 'docker' | 'podman';
 	logger: Logger;
 }
-
-/** The container run arguments for one Rendition: the shared sandbox flags around `ffmpegArgs`. */
-export const containerRunArgs = (name: string, rendition: Rendition = '360p'): string[] =>
-	sandboxedRunArgs(name, ffmpegArgs(rendition));
 
 export function createFfmpegSpawner({ mode, engine, logger }: FfmpegOptions): SpawnFfmpeg {
 	return (streamId, rendition) =>

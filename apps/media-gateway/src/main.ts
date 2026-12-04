@@ -58,21 +58,29 @@ try {
 				ceiling: UPLOAD_CEILING,
 				onDiagnostic: (ffmpeg) => logger.warn({ ffmpeg }, 'ffmpeg'),
 			});
-		// The first upload on a fresh host must not pay for the image pull inside its first-fragment deadline, so the
-		// gateway has the image before it listens. A failure is logged and the gateway starts anyway.
-		if (config.ffmpegMode === 'container' && config.prepullImage) {
-			const image = await ensureImage(config.containerEngine, PREPULL_TIMEOUT_MS, config.containerEngine, stop.signal);
-			if (image === 'failed') logger.error('the ffmpeg image is not available; uploads will fail until it is');
-			else logger.info({ image }, 'ffmpeg image ready');
-		}
 		// A stop signal during the pull aborted it; there is nothing to start.
 		if (!stopping) {
 			const started = createGateway({ config, verifyAccessToken, authorizeConsultation, spawnTranscoder, logger });
 			gateway = started;
 			started.server.once('error', fail);
-			started.server.listen(config.port, config.host, () =>
-				logger.info({ port: config.port, host: config.host }, 'listening'),
-			);
+			started.server.listen(config.port, config.host, () => {
+				logger.info({ port: config.port, host: config.host }, 'listening');
+				// Listen first: liveness is healthy while the pinned ffmpeg image is pulled, and readiness (`/ready`) and
+				// uploads wait for it. The first patient on a fresh host then never loses the first-fragment deadline to a pull.
+				if (config.ffmpegMode === 'container' && config.prepullImage) {
+					started.setReady(false);
+					logger.info({ engine: config.containerEngine }, 'checking for the ffmpeg image');
+					void ensureImage(config.containerEngine, PREPULL_TIMEOUT_MS, config.containerEngine, stop.signal).then(
+						(image) => {
+							// A stop signal aborted the pull: that is a shutdown, not a missing image.
+							if (stopping) return logger.info('stopped while checking for the ffmpeg image');
+							if (image === 'failed') logger.error('the ffmpeg image is not available; uploads will fail until it is');
+							else logger.info({ image }, 'ffmpeg image ready');
+							started.setReady(true);
+						},
+					);
+				}
+			});
 		}
 	}
 } catch (error) {

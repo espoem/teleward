@@ -22,7 +22,7 @@ import type { ConsultationAuthorizer } from './consultation-access.js';
 import { bearerTokenOf, isProducer } from './credentials.js';
 import { Fmp4FormatError, Fmp4Splitter } from './fmp4.js';
 import { LiveStream } from './stream.js';
-import { serveUpload, type SpawnTranscoder } from './upload.js';
+import { serveUpload, type SpawnTranscoder, type UploadHandle } from './upload.js';
 
 /** The SMART scope a viewer's access token must carry; the same one the api asks of a clinician. */
 export const VIEWER_SCOPE = 'user/*.read';
@@ -55,6 +55,7 @@ export interface GatewayOptions {
 		| 'maxUploadChunkBytes'
 		| 'maxUploadBytesPerSecond'
 		| 'uploadFirstBytesMs'
+		| 'uploadCloseGraceMs'
 		| 'uploadMaxFragmentsPerSecond'
 		| 'uploadMaxSeconds'
 		| 'transcoderShutdownMs'
@@ -73,6 +74,11 @@ export interface Gateway {
 	server: Server;
 	/** Closes every socket and the HTTP server. Safe to call more than once. */
 	close(): Promise<void>;
+	/**
+	 * False while the gateway is alive but cannot take uploads yet (the ffmpeg image is still being pulled): `/ready`
+	 * answers 503 and an upload upgrade is refused with 503. `/health` stays 200, so a liveness probe does not restart it.
+	 */
+	setReady(ready: boolean): void;
 }
 
 const STATUS_TEXT = {
@@ -114,7 +120,12 @@ function pathOf(request: IncomingMessage): string | undefined {
 	}
 }
 
-function answerHttp(response: ServerResponse, path: string | undefined, closing: boolean): void {
+function answerHttp(response: ServerResponse, path: string | undefined, closing: boolean, ready: boolean): void {
+	if (path === '/ready') {
+		const [status, body] = closing || !ready ? [503, '{"status":"preparing"}'] : [200, '{"status":"ok"}'];
+		response.writeHead(status, { 'content-type': 'application/json' }).end(body);
+		return;
+	}
 	if (path === '/health') {
 		// A draining gateway fails its health check so the load balancer stops sending it new viewers.
 		const [status, body] = closing ? [503, '{"status":"closing"}'] : [200, '{"status":"ok"}'];
@@ -140,12 +151,14 @@ export function createGateway({
 	// A patient's webcam Stream per Encounter. A separate map from `streams`: no Bed path or producer secret can name one.
 	const consultations = new Map<EncounterId, LiveStream>();
 	const uploads = new Set<WebSocket>();
+	const uploadHandles = new Map<WebSocket, UploadHandle>();
 	const transcoders = new Set<Promise<void>>();
 	let verifyingUploads = 0;
 	const clients = new Map<WebSocket, { alive: boolean }>();
 	let viewerCount = 0;
 	let verifying = 0;
 	let closing = false;
+	let ready = true;
 	// Counted before any token is verified, so a flood of bad upgrades costs a map lookup, not a signature check.
 	const upgradeLimiter = new RateLimiterMemory({ points: config.upgradesPerMinute, duration: 60 });
 
@@ -273,6 +286,7 @@ export function createGateway({
 		token: string,
 		encounterId: EncounterId,
 		role: 'patient' | 'clinician',
+		closeSocket: (code: number, reason: string) => void = (code, reason) => socket.close(code, reason),
 	) => {
 		let failures = 0;
 		let asking = false;
@@ -282,12 +296,12 @@ export function createGateway({
 			authorizeConsultation(token, encounterId)
 				.then((verdict) => {
 					if (socket.readyState !== WebSocket.OPEN) return;
-					if (verdict.outcome === 'unauthenticated') return socket.close(CLOSE_SESSION_EXPIRED, 'session expired');
+					if (verdict.outcome === 'unauthenticated') return closeSocket(CLOSE_SESSION_EXPIRED, 'session expired');
 					if (verdict.outcome === 'denied' || (verdict.outcome === 'allowed' && verdict.role !== role)) {
-						return socket.close(CLOSE_CONSULTATION_ENDED, 'consultation ended');
+						return closeSocket(CLOSE_CONSULTATION_ENDED, 'consultation ended');
 					}
 					failures = verdict.outcome === 'allowed' ? 0 : failures + 1;
-					if (failures >= MAX_CONSULTATION_CHECK_FAILURES) socket.close(CLOSE_TRY_AGAIN_LATER, 'api unavailable');
+					if (failures >= MAX_CONSULTATION_CHECK_FAILURES) closeSocket(CLOSE_TRY_AGAIN_LATER, 'api unavailable');
 				})
 				.finally(() => {
 					asking = false;
@@ -302,9 +316,10 @@ export function createGateway({
 		uploads.add(socket);
 		const stream = consultationStreamOf(encounterId);
 		// One upload per Encounter: a newer one (the patient's reconnect) replaces the older, whose transcoder stops.
-		stream.attachProducer(socket)?.close(CLOSE_UPLOAD_REPLACED, 'replaced by a newer upload');
+		const replaced = stream.attachProducer(socket);
+		if (replaced) uploadHandles.get(replaced)?.close(CLOSE_UPLOAD_REPLACED, 'replaced by a newer upload');
 		logger.info({ encounterId, uploads: uploads.size }, 'upload attached');
-		serveUpload({
+		const handle = serveUpload({
 			socket,
 			stream,
 			spawnTranscoder,
@@ -318,13 +333,17 @@ export function createGateway({
 			},
 			logger,
 			isCurrent: () => stream.isProducer(socket),
+			closeGraceMs: config.uploadCloseGraceMs,
+			onClosing: () => uploads.delete(socket),
 			onTranscoder: (exited) => {
 				transcoders.add(exited);
 				void exited.finally(() => transcoders.delete(exited));
 			},
 		});
-		keepAuthorized(socket, token, encounterId, 'patient');
+		uploadHandles.set(socket, handle);
+		keepAuthorized(socket, token, encounterId, 'patient', handle.close);
 		socket.on('close', () => {
+			uploadHandles.delete(socket);
 			uploads.delete(socket);
 			stream.detachProducer(socket);
 			forgetConsultationIfIdle(encounterId);
@@ -351,6 +370,7 @@ export function createGateway({
 		const uploading = role === 'upload';
 		const token = bearerTokenOf(request, uploading ? UPLOAD_SUBPROTOCOL : VIEWER_SUBPROTOCOL);
 		if (!token) return rejectUpgrade(socket, 401);
+		if (uploading && !ready) return rejectUpgrade(socket, 503);
 		// Callers still being verified count against the caps, so a burst cannot overshoot them.
 		if (
 			uploading ? uploads.size + verifyingUploads >= config.maxUploads : viewerCount + verifying >= config.maxViewers
@@ -429,7 +449,7 @@ export function createGateway({
 		viewerSockets.handleUpgrade(request, socket, head, (ws) => serveViewer(ws, target.streamId, target.rendition));
 	};
 
-	const server = createServer((request, response) => answerHttp(response, pathOf(request), closing));
+	const server = createServer((request, response) => answerHttp(response, pathOf(request), closing, ready));
 	server.on('clientError', (_error, socket) => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'));
 	server.on('upgrade', (request, socket, head) => {
 		socket.on('error', () => undefined);
@@ -469,5 +489,11 @@ export function createGateway({
 		})();
 		return closed;
 	};
-	return { server, close };
+	return {
+		server,
+		close,
+		setReady: (value) => {
+			ready = value;
+		},
+	};
 }

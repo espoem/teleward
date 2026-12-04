@@ -1,4 +1,9 @@
-import { containerOf, transcodeArgs } from './upload.js';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { pino } from 'pino';
+import type { WebSocket } from 'ws';
+import { LiveStream } from './stream.js';
+import { containerOf, serveUpload, transcodeArgs, type Transcoder } from './upload.js';
 
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), Buffer.alloc(20)]);
 const webm = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(20)]);
@@ -61,5 +66,65 @@ describe('transcodeArgs', () => {
 		expect(after('-t')).toBe('3600');
 		expect(args.indexOf('-t')).toBeGreaterThan(input);
 		expect(args).toContain('-an');
+	});
+});
+
+describe('closing an upload', () => {
+	/** A socket whose peer never answers a close frame: `close` only records, `terminate` ends it. */
+	class SilentPeer extends EventEmitter {
+		readyState = 1;
+		closedWith: [number, string] | undefined;
+		terminated = false;
+		close(code: number, reason: string) {
+			this.closedWith = [code, reason];
+		}
+		terminate() {
+			this.terminated = true;
+			this.readyState = 3;
+			this.emit('close');
+		}
+	}
+
+	it('stops the transcoder and frees the slot at once, and terminates the socket after the grace period', async () => {
+		const socket = new SilentPeer();
+		let stopped = false;
+		let freed = false;
+		const transcoder: Transcoder = {
+			stdin: new PassThrough(),
+			stdout: new PassThrough(),
+			pid: undefined,
+			stop: () => (stopped = true),
+			exited: new Promise(() => undefined),
+		};
+		const handle = serveUpload({
+			socket: socket as unknown as WebSocket,
+			stream: new LiveStream(1024),
+			spawnTranscoder: () => transcoder,
+			limits: {
+				maxBytesPerSecond: 1e9,
+				firstBytesMs: 60_000,
+				maxFragmentsPerSecond: 25,
+				maxSeconds: 3600,
+				firstFragmentMs: 60_000,
+				stallMs: 60_000,
+			},
+			logger: pino({ level: 'silent' }),
+			isCurrent: () => true,
+			closeGraceMs: 150,
+			onClosing: () => (freed = true),
+			onTranscoder: () => undefined,
+		});
+		socket.emit(
+			'message',
+			Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), Buffer.alloc(20)]),
+			true,
+		);
+		handle.close(4003, 'replaced by a newer upload');
+		expect(socket.closedWith).toEqual([4003, 'replaced by a newer upload']);
+		expect(stopped).toBe(true);
+		expect(freed).toBe(true);
+		expect(socket.terminated).toBe(false);
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		expect(socket.terminated).toBe(true);
 	});
 });
