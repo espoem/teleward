@@ -1,12 +1,15 @@
 import { App, Tags } from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as z from 'zod/mini';
+import { GuardrailsStack } from './guardrails-stack.ts';
 import { RegistryStack } from './registry-stack.ts';
 import { TelewardStack } from './teleward-stack.ts';
 import { EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
 
 /** The one region of the account (docs/runbooks/production.md): every other region answers AccessDenied. */
 export const REGION = 'eu-north-1';
+/** AWS Budgets exists as a CloudFormation resource in us-east-1 only (cfn-lint: not in eu-north-1); the owner deploys it once. */
+export const BUDGETS_REGION = 'us-east-1';
 
 const Context = z.object({
 	stage: z.prefault(z.string().check(z.regex(/^[a-z][a-z0-9]{0,11}$/)), 'demo'),
@@ -20,6 +23,7 @@ const Context = z.object({
 	),
 	providerEventBusName: z.optional(z.string().check(z.regex(/^[A-Za-z0-9._/-]{1,256}$/))),
 	webOrigin: z.optional(z.url({ protocol: /^https$/ })),
+	budgetUsd: z.prefault(z.coerce.number().check(z.int(), z.gte(1), z.lte(1000)), 20),
 });
 
 export type TelewardContext = z.infer<typeof Context>;
@@ -52,5 +56,12 @@ export function buildApp(
 	Tags.of(app).add(EXPIRES_AT_TAG, expiresAt(options.now ?? new Date(), context.ttlHours));
 	Tags.of(app).add('project', 'teleward');
 	Tags.of(app).add('stage', context.stage);
+	// The budget outlives every deployment, so it must never carry an expiry (it is created after the app-wide tags).
+	const guardrails = new GuardrailsStack(app, 'teleward-guardrails', {
+		env: { region: BUDGETS_REGION },
+		budgetUsd: context.budgetUsd,
+	});
+	Tags.of(guardrails).remove(EXPIRES_AT_TAG);
+	Tags.of(guardrails).remove('stage');
 	return app;
 }

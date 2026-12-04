@@ -11,5 +11,10 @@
 		"lib": ["ES2024", "DOM"],
 		"types": ["node"]
 	},
-	"include": ["playwright.config.ts", "support/**/*.ts", "tests/**/*.ts"]
+	"include": ["playwright.config.ts", "support/**/*.ts", "tests/**/*.ts"],
+	"references": [
+		{
+			"path": "../../packages/domain"
+		}
+	]
 }
