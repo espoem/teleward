@@ -1,0 +1,88 @@
+name: teardown
+
+# Removes disposable AWS deployments: every stack whose `expires-at` tag has passed (nightly, and on request), or one
+# named stack. Takes an RDS snapshot first and removes the ECS Express Mode leftovers after. Idempotent: safe to rerun.
+# Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: "One stack to remove now (teleward-<stage>); empty removes every expired stack"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Only report what would be removed"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  # Two teardowns would delete the same stack twice; the second waits and finds nothing to do.
+  group: teardown
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: "1"
+  DISABLE_TELEMETRY: "1"
+  AWS_REGION: eu-north-1
+  AWS_DEFAULT_REGION: eu-north-1
+
+jobs:
+  teardown:
+    name: teardown
+    # Forks neither have the role nor should run a nightly job.
+    if: ${{ github.repository == 'espoem/teleward' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read # checkout
+      packages: read # fetch @espoem packages
+      id-token: write # the OIDC token the teardown role is assumed with
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Install the script dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the nightly run has no environment (an approval would block it); the token only reads @espoem packages and reaches this step alone
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile --filter @teleward/scripts...
+      - name: Assume the teardown role (GitHub OIDC, main branch only)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-teardown
+      - name: Tear down
+        env:
+          STACK_INPUT: ${{ inputs.stack }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [[ -n "${STACK_INPUT}" ]]; then
+            if [[ ! "${STACK_INPUT}" =~ ^teleward-[a-z][a-z0-9]{0,11}(-registry)?$ ]]; then
+              echo "Refusing stack name '${STACK_INPUT}'" >&2
+              exit 1
+            fi
+            args+=(--stack "${STACK_INPUT}")
+            # Naming the application stack also removes its registry stack.
+            [[ "${STACK_INPUT}" == *-registry ]] || args+=(--stack "${STACK_INPUT}-registry")
+          else
+            args+=(--expired)
+          fi
+          [[ "${DRY_RUN}" == "true" ]] && args+=(--dry-run)
+          node scripts/aws-teardown.ts "${args[@]}" | tee teardown.log
+          {
+            echo "## teardown"
+            echo '```'
+            cat teardown.log
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"

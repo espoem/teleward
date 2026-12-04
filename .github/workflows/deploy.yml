@@ -1,0 +1,201 @@
+name: deploy
+
+# Deploys a disposable copy of teleward to AWS (eu-north-1) for 1 to 4 hours, proves it with the post-deploy smoke
+# steps, and leaves it to the nightly teardown (teardown.yml) or an explicit teardown run. Needs owner approval of the
+# `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
+on:
+  workflow_dispatch:
+    inputs:
+      ttl_hours:
+        description: "Hours the deployment may live (written as the expires-at tag; the nightly teardown removes it after)"
+        type: choice
+        options: ["1", "2", "3", "4"]
+        default: "1"
+
+permissions: {}
+
+concurrency:
+  # One deployment of the one stack at a time; a second run waits instead of racing the first.
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: "1"
+  DISABLE_TELEMETRY: "1"
+  NX_NO_CLOUD: "true"
+  # The account has one region. The credentials step, the CDK app and the scripts each refuse another.
+  AWS_REGION: eu-north-1
+  AWS_DEFAULT_REGION: eu-north-1
+  STAGE: demo
+  STACK: teleward-demo
+
+jobs:
+  deploy:
+    name: deploy and smoke
+    # A fork has no role and no environment; the check keeps a copy of this workflow from even starting.
+    if: ${{ github.repository == 'espoem/teleward' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: read # checkout
+      packages: read # fetch @espoem packages
+      id-token: write # the OIDC token the role is assumed with
+    steps:
+      - name: Validate ttl_hours
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: |
+          if [[ ! "${TTL_HOURS}" =~ ^[1-4]$ ]]; then
+            echo "ttl_hours must be 1, 2, 3 or 4, got '${TTL_HOURS}'" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Assume the deploy role (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: teleward-deploy
+      - name: Show who and where
+        run: |
+          aws sts get-caller-identity --query Arn --output text
+          [[ "$(aws configure get region || echo "${AWS_REGION}")" == "eu-north-1" ]]
+      - name: Check the secret parameters exist (names only, never values)
+        run: |
+          have="$(aws ssm describe-parameters --parameter-filters 'Key=Name,Option=BeginsWith,Values=/teleward/' --query 'Parameters[].Name' --output text)"
+          for name in database-password openrouter-api-key triage-proposal-secret media-ingest-token; do
+            if [[ ! " ${have//$'\t'/ } " == *" /teleward/${name} "* ]]; then
+              echo "SSM parameter /teleward/${name} is missing: create it with the host-side command in docs/runbooks/production.md" >&2
+              exit 1
+            fi
+          done
+      - name: Build the Lambda bundles
+        run: node scripts/aws-bundles.ts infra/cdk/.build
+      - name: Resolve the ADOT layer
+        id: adot
+        env:
+          ADOT_OVERRIDE: ${{ vars.ADOT_LAYER_ARN }}
+        run: |
+          arn="${ADOT_OVERRIDE}"
+          if [[ -z "${arn}" ]]; then
+            arn="$(aws lambda list-layer-versions \
+              --layer-name arn:aws:lambda:eu-north-1:615299751070:layer:AWSOpenTelemetryDistroJs \
+              --max-items 1 --query 'LayerVersions[0].LayerVersionArn' --output text)"
+          fi
+          if [[ ! "${arn}" =~ ^arn:aws:lambda:eu-north-1:[0-9]{12}:layer:[A-Za-z0-9_-]+:[0-9]{1,5}$ ]]; then
+            echo "No ADOT layer found for eu-north-1; set the repository variable ADOT_LAYER_ARN" >&2
+            exit 1
+          fi
+          echo "arn=${arn}" >> "${GITHUB_OUTPUT}"
+      - name: Deploy the registry stack
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" --require-approval never --no-version-reporting --no-notices -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}"
+      - name: Build and push the images
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${registry}"
+          for service in web api media-gateway; do
+            image="${registry}/teleward/${service}:${GITHUB_SHA}"
+            # Tags are immutable: a rerun of the same commit reuses the image it already pushed.
+            if aws ecr describe-images --repository-name "teleward/${service}" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+              echo "${service}: ${GITHUB_SHA} is already in the registry"
+              continue
+            fi
+            docker build --platform linux/amd64 -f "deploy/${service}.Dockerfile" --secret id=npm_token,env=NODE_AUTH_TOKEN -t "${image}" .
+            docker push "${image}"
+          done
+      - name: Deploy the stack, first pass
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+          ADOT_LAYER_ARN: ${{ steps.adot.outputs.arn }}
+        run: |
+          pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" -c adotLayerArn="${ADOT_LAYER_ARN}" \
+            -c functionsDir=.build/functions -c preTokenDir=.build/pre-token
+      - name: Read the web origin
+        id: origin
+        run: |
+          url="$(aws cloudformation describe-stacks --stack-name "${STACK}" --query "Stacks[0].Outputs[?OutputKey=='WebUrl'].OutputValue" --output text)"
+          if [[ ! "${url}" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+            echo "The stack has no usable WebUrl output" >&2
+            exit 1
+          fi
+          echo "url=${url}" >> "${GITHUB_OUTPUT}"
+      - name: Deploy the stack, second pass (Cognito callback and PUBLIC_BASE_URL point at the web origin)
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+          ADOT_LAYER_ARN: ${{ steps.adot.outputs.arn }}
+          WEB_ORIGIN: ${{ steps.origin.outputs.url }}
+        run: |
+          pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" -c adotLayerArn="${ADOT_LAYER_ARN}" \
+            -c functionsDir=.build/functions -c preTokenDir=.build/pre-token -c webOrigin="${WEB_ORIGIN}"
+      - name: Smoke - health of the three services and the /rum route
+        run: node scripts/aws-smoke.ts checks --stack "${STACK}"
+      - name: Smoke - Cognito (gap G-06, G-18 item 3) and the WebSocket idle timeout
+        env:
+          ALLOW_REMOTE_COGNITO: "1"
+          E2E_REMOTE: "1"
+          WEB_ORIGIN: ${{ steps.origin.outputs.url }}
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name "${STACK}" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          # A password for the seeded test users that exists only in this job's memory.
+          password="$(openssl rand -base64 24 | tr -d '/+=')Aa1!"
+          echo "::add-mask::${password}"
+          export TELEWARD_LOCAL_PASSWORD="${password}"
+          COGNITO_USER_POOL_ID="$(out UserPoolId)"
+          COGNITO_DOMAIN="$(out CognitoDomain)"
+          E2E_MEDIA_GATEWAY_URL="$(out MediaGatewayUrl)"
+          export COGNITO_USER_POOL_ID COGNITO_DOMAIN E2E_MEDIA_GATEWAY_URL
+          export E2E_WEB_ORIGIN="${WEB_ORIGIN}"
+          node scripts/aws-smoke.ts pool-snapshot --stack "${STACK}" --out pool-before.json
+          # The bootstrap detaches the pre-token trigger with UpdateUserPool, seeds users and TOTP, and attaches it again.
+          node scripts/cognito-bootstrap.ts
+          node scripts/aws-smoke.ts pool-compare --stack "${STACK}" --before pool-before.json
+          pnpm -C apps/web-e2e exec playwright install --with-deps chromium
+          pnpm -C apps/web-e2e exec playwright test
+      - name: Smoke - EventBridge to SQS to Lambda and the poison redrive (gap G-17)
+        run: node scripts/aws-smoke.ts pipeline --stack "${STACK}"
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: |
+          {
+            echo "## teleward on AWS (eu-north-1)"
+            echo
+            echo "Stack \`${STACK}\`, commit \`${GITHUB_SHA}\`, expires in ${TTL_HOURS} h (the nightly teardown removes it after that)."
+            echo
+            echo "| Output | Value |"
+            echo "| --- | --- |"
+            aws cloudformation describe-stacks --stack-name "${STACK}" \
+              --query "Stacks[0].Outputs[?starts_with(OutputKey, 'Managed')==\`false\`].[OutputKey,OutputValue]" --output text \
+              | awk -F'\t' '{ printf "| %s | %s |\n", $1, $2 }'
+          } >> "${GITHUB_STEP_SUMMARY}" || true
+      - name: Stack events on failure
+        if: ${{ failure() }}
+        run: |
+          aws cloudformation describe-stack-events --stack-name "${STACK}" \
+            --query "StackEvents[?contains(ResourceStatus, 'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -40 || true

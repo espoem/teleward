@@ -450,3 +450,77 @@ jobs:
       - name: Delete the cluster
         if: always()
         run: kind delete cluster --name "$CLUSTER_NAME"
+
+  aws-deploy-seams:
+    name: AWS deploy seams (cdk synth, teardown dry run on floci)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout the repository
+      packages: read # fetch @espoem packages during install
+    env:
+      DO_NOT_TRACK: "1"
+      DISABLE_TELEMETRY: "1"
+      AWS_ENDPOINT_URL: http://localhost:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: eu-north-1
+      FLOCI_ENDPOINT: http://localhost:4566
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }} # zizmor: ignore[secrets-outside-env] fork PRs cannot receive environment secrets; the token is gated to same-repo events and scoped to this install step
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Synthesize every stack (cdk-nag runs inside the app)
+        run: |
+          node scripts/aws-bundles.ts infra/cdk/.build
+          cd infra/cdk
+          pnpm exec cdk synth '*' --quiet --no-version-reporting --no-notices \
+            -c imageTag=0123456789abcdef0123456789abcdef01234567 -c ttlHours=1 \
+            -c functionsDir=.build/functions -c preTokenDir=.build/pre-token
+      - name: Start floci
+        run: docker run -d --name floci -p 127.0.0.1:4566:4566 -p 127.0.0.1:7001-7010:7001-7010 -u root --security-opt label=disable -v /var/run/docker.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
+      - name: Teardown dry run, a real run, a concurrent run and a remote endpoint on floci
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS "${AWS_ENDPOINT_URL}/_floci/health" >/dev/null 2>&1 || curl -sS "${AWS_ENDPOINT_URL}" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          scripts/aws-teardown-floci.sh
+      - name: floci logs
+        if: failure()
+        run: docker logs floci
+
+  api-image:
+    name: api image carries its migrations (Docker)
+    # The image build reads @espoem/proxyloom-contracts from GitHub Packages, and a fork pull request gets no
+    # token for it, so forks skip this job (the same rule as kubernetes-smoke).
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read # checkout the repository
+      packages: read # fetch @espoem packages during the image build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the api image
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events; the Dockerfile reads it as a BuildKit secret
+        run: docker build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN -t teleward-api:ci .
+      - name: The image resolves getMigrationsFolder() to the migrations it ships
+        run: scripts/api-image-migrations.sh teleward-api:ci
