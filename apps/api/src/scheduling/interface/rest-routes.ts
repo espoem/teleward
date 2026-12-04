@@ -17,12 +17,18 @@ import type { LoggedEvent, StreamHub } from '../../interface/sse/stream-hub.js';
 import type { Actor } from '../application/actor.js';
 import { bookAppointment } from '../application/book-appointment.js';
 import { callNextPatient } from '../application/call-next-patient.js';
+import { consultationAccess, stationConsultations } from '../application/consultations.js';
 import { joinWaitingRoom } from '../application/join-waiting-room.js';
 import { mayWorkStation } from '../application/actor.js';
 import type { AppointmentRecord } from '../application/ports.js';
 import { patientWaitingSnapshot, stationQueueSnapshot } from '../application/waiting-room-snapshots.js';
 import type { SchedulingModule } from '../module.js';
-import { actorOf, CLINICIAN_APPOINTMENT_SCOPE, PATIENT_APPOINTMENT_SCOPE } from './actor-of-token.js';
+import {
+	actorOf,
+	APPOINTMENT_SCOPES,
+	CLINICIAN_APPOINTMENT_SCOPE,
+	PATIENT_APPOINTMENT_SCOPE,
+} from './actor-of-token.js';
 import { sendSchedulingError } from './errors.js';
 
 const AppointmentId = z.uuid();
@@ -83,6 +89,12 @@ function appointmentIdOf(req: Request, res: Response): string | undefined {
 	return id.data.toLowerCase();
 }
 
+function encounterIdOf(req: Request, res: Response): string | undefined {
+	const id = AppointmentId.safeParse(req.params['encounterId']);
+	if (!id.success) return void sendProblem(res, 404, 'Consultation not found.');
+	return id.data.toLowerCase();
+}
+
 function patientActor(res: Response) {
 	const actor = actorOrForbid(res);
 	return actor?.kind === 'patient' ? actor : undefined;
@@ -112,6 +124,8 @@ export function registerSchedulingRoutes(
 ): void {
 	const patientOnly = [...preAuth, requireScope(accessTokens, PATIENT_APPOINTMENT_SCOPE)];
 	const clinicianOnly = [...preAuth, requireScope(accessTokens, CLINICIAN_APPOINTMENT_SCOPE)];
+	// The media-gateway asks this with the caller's own bearer token, for a patient and a clinician alike.
+	const eitherRole = [...preAuth, requireScope(accessTokens, APPOINTMENT_SCOPES)];
 	const { store, reads } = scheduling;
 
 	// A patient books a Slot for themself. The body names no patient; a body that does is refused as unknown.
@@ -226,6 +240,32 @@ export function registerSchedulingRoutes(
 			});
 			if (!called) return void res.status(204).end();
 			res.json(called);
+		}),
+	);
+
+	// May this caller use the webcam Stream of this Encounter, and as what? 404 for every refusal alike, so the answer
+	// does not tell a patient whether another patient's consultation exists. The gateway treats any non-200 as a refusal.
+	app.get(
+		'/consultations/:encounterId/media-access',
+		...eitherRole,
+		handle(async (req, res) => {
+			const actor = actorOrForbid(res);
+			const encounterId = encounterIdOf(req, res);
+			if (!actor || !encounterId) return;
+			const access = await consultationAccess(reads, actor, encounterId);
+			if (!access) return void sendProblem(res, 404, 'Consultation not found.');
+			res.json(access);
+		}),
+	);
+
+	// The Station's consultations in progress: the grid shows one patient webcam tile for each.
+	app.get(
+		'/stations/:stationId/consultations',
+		...clinicianOnly,
+		handle(async (req, res) => {
+			const target = stationActor(req, res);
+			if (!target) return;
+			res.json(await stationConsultations(reads, target.actor, target.stationId));
 		}),
 	);
 }

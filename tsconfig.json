@@ -16,6 +16,9 @@
 			"path": "./packages/identity"
 		},
 		{
+			"path": "./packages/ffmpeg"
+		},
+		{
 			"path": "./packages/media-protocol"
 		},
 		{

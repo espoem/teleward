@@ -1,19 +1,23 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { BEARER_SUBPROTOCOL_PREFIX, VIEWER_SUBPROTOCOL } from '@teleward/media-protocol';
+import { BEARER_SUBPROTOCOL_PREFIX } from '@teleward/media-protocol';
 import * as z from 'zod/mini';
 
 /** A compact JWT: three base64url segments. The classes exclude `.`, so the pattern is linear on any input. */
 const CompactJwt = z.string().check(z.maxLength(8192), z.regex(/^[\w-]+\.[\w-]+\.[\w-]+$/));
 const BearerHeader = z.string().check(z.maxLength(1024), z.regex(/^Bearer [\x21-\x7e]+$/i));
 
-/** The access token a viewer offered as a `teleward.bearer.<jwt>` subprotocol, or undefined unless it is well formed. */
-export function viewerTokenOf(request: IncomingMessage): string | undefined {
+/**
+ * The access token a browser offered as a `teleward.bearer.<jwt>` subprotocol next to `protocol`, or undefined unless
+ * it is well formed. A viewer offers the viewer subprotocol and an uploader the upload one, so a token meant for one
+ * cannot open the other by accident.
+ */
+export function bearerTokenOf(request: IncomingMessage, protocol: string): string | undefined {
 	const header = request.headers['sec-websocket-protocol'];
 	if (typeof header !== 'string') return undefined;
 	const offered = header.split(',').map((part) => part.trim());
-	if (!offered.includes(VIEWER_SUBPROTOCOL)) return undefined;
-	const bearers = offered.filter((protocol) => protocol.startsWith(BEARER_SUBPROTOCOL_PREFIX));
+	if (!offered.includes(protocol)) return undefined;
+	const bearers = offered.filter((offer) => offer.startsWith(BEARER_SUBPROTOCOL_PREFIX));
 	if (bearers.length !== 1) return undefined;
 	const parsed = CompactJwt.safeParse(bearers[0]!.slice(BEARER_SUBPROTOCOL_PREFIX.length));
 	return parsed.success ? parsed.data : undefined;

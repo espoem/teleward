@@ -129,6 +129,32 @@ function schedulingPaths(): Record<string, unknown> {
 				},
 			},
 		},
+		'/stations/{stationId}/consultations': {
+			get: {
+				summary:
+					"The Station's consultations in progress, one patient webcam tile each (user/Appointment.*, own Station)",
+				security: bearer,
+				parameters: [stationIdParameter],
+				responses: {
+					'200': { description: 'The in-progress Encounters of the Station, oldest first' },
+					'404': problemResponse('Not found'),
+					...schedulingResponses,
+				},
+			},
+		},
+		'/consultations/{encounterId}/media-access': {
+			get: {
+				summary:
+					'May the caller use this consultation webcam Stream, and as what: patient uploads, clinician of the Station watches (patient/Appointment.* or user/Appointment.*)',
+				security: bearer,
+				parameters: [{ name: 'encounterId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+				responses: {
+					'200': { description: 'The role the caller has for this in-progress Encounter' },
+					'404': problemResponse("No such consultation, not in progress, or not the caller's"),
+					...schedulingResponses,
+				},
+			},
+		},
 		'/stations/{stationId}/waiting-room/call-next': {
 			post: {
 				summary:

@@ -490,3 +490,68 @@ pnpm lighthouse:summary                          # LCP, CLS and TBT of every run
 ### Real AWS (ticket 17)
 
 The steps are in ADR 0013, "Real-AWS check".
+
+## 23. Patient webcam consultation
+
+A patient shares their webcam during an in-progress consultation and the doctor's Station grid plays it as a "Patient webcam" tile ([ADR 0015](../adr/0015-patient-webcam-stream.md)). The gateway re-encodes every upload with ffmpeg in the pinned container, so a container engine is needed (`CONTAINER_ENGINE=podman` on macOS). Unlike section 10 the gateway asks the api who may upload and watch, so the api and PostgreSQL run too.
+
+### Run the webcam by hand
+
+```sh
+export CONTAINER_ENGINE=podman
+podman compose up -d --wait postgres floci
+pnpm identity:bootstrap
+pnpm nx run-many -t build -p api media-gateway
+```
+
+Start the api, the gateway and the web app, each in its own terminal (the api migrates the database on start):
+
+```sh
+AUTO_MIGRATE=true node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+MEDIA_API_URL=http://localhost:3000 MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)" node --env-file=.env.local --import ./apps/media-gateway/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js
+pnpm --filter @teleward/web dev
+```
+
+Open <http://localhost:5173> in two browsers. Run `pnpm scheduling:seed` once so the patient account is linked to the demo Patient. As `patient@teleward.local`, book a slot, open the appointment and press "I have arrived". As `doctor@teleward.local`, open Schedule and press "Call next patient". The doctor's Stations page then shows a "Waiting for patient camera" tile. On the patient's appointment page press "Open the consultation", then "Share my camera" and allow the camera. The tile turns Live. Stop sharing, unplug the camera or close the consultation and the tile and the patient page say so.
+
+Settings of the gateway, all optional:
+
+- `MEDIA_API_URL`: the api the gateway asks who may upload and watch (`https:` anywhere, `http:` only to loopback). Default `http://127.0.0.1:3000`, the local api; set it for any other address.
+- `MEDIA_CONSULTATION_CHECK_MS`: how often the api is asked again, default `10000`; a finished consultation closes within it.
+- `MEDIA_MAX_UPLOADS` (default `8`), `MEDIA_MAX_UPLOAD_CHUNK_BYTES` (default `262144`), `MEDIA_MAX_UPLOAD_KBPS` (default `3000`), `MEDIA_UPLOAD_FIRST_FRAGMENT_MS` (default `20000`), `MEDIA_UPLOAD_STALL_MS` (default `10000`): the bounds of an upload.
+- `MEDIA_UPLOAD_FIRST_BYTES_MS` (default `10000`): a socket that has not sent twelve bytes by then is closed with 1008. `MEDIA_UPLOAD_MAX_FRAGMENTS_PER_SECOND` (default `3`, averaged over 5 s; real time is 1): more closes the upload with 1008 `too fast`. `MEDIA_UPLOAD_MAX_SECONDS` (default `14400`): an upload connection older than this is closed with 1008 and the patient's page reconnects; ffmpeg also gets it as `-t`.
+- `MEDIA_UPLOAD_CLOSE_GRACE_MS` (default `2000`): when the gateway closes an upload (a newer upload replaced it, the consultation ended, a limit was hit) the transcoder stops and the upload slot is free at once; the socket is terminated after this grace if the client sends no close frame.
+- `MEDIA_API_ALLOW_SERVICE_HTTP` (default `false`): allows `MEDIA_API_URL` to be plain `http://<service>:<port>` (a single-label Service name). The Helm chart sets it, because the hop stays inside the namespace behind a NetworkPolicy; any dotted host still needs `https:`.
+- `MEDIA_SHUTDOWN_TRANSCODER_MS` (default `5000`): on SIGTERM the gateway waits this long for the transcoders, then logs what is left and exits. Each container is removed with a 5 s `rm --force`; a failure or timeout is logged.
+- `MEDIA_PREPULL_IMAGE` (default `true`): in container mode the gateway listens first, then checks for the pinned ffmpeg image and pulls it (5 minute cap, logged before and after). `/health` stays 200 and `/ready` answers 503, and upload upgrades are refused with 503, until the check ends; a failed pull is logged and the gateway then becomes ready anyway. Set `false` where the image is baked in. In `binary` mode there is nothing to pull.
+- The ffmpeg container runs as `65534:65534` with no network, no capabilities, a read-only root, 512 MiB of memory (swap equal), 64 processes and one CPU; stream-sim's containers keep no memory or CPU limit. `stop()` sends SIGKILL, not SIGTERM: the process reads untrusted bytes and has nothing to flush.
+- The web app: `VITE_WEBCAM_RECONNECT_ATTEMPTS` (default `6`) and `VITE_WEBCAM_RECONNECT_MAX_DELAY_MS` (default `8000`) set how long a dropped upload is retried (backoff from 500 ms; about 30 s by default) before the patient sees "failed". A page opened in a second tab or device takes the upload over (close code 4003) and the first page stops with "sharing from another tab or device".
+- `FFMPEG_MODE` (`container`, or `binary` for the deployed image) and `CONTAINER_ENGINE` (`podman` or `docker`).
+
+### Webcam tests
+
+```sh
+pnpm nx run api:integration                 # the consultation access routes and the IDOR table
+pnpm nx run media-gateway:integration       # real ffmpeg container; a fixture of each container
+pnpm -C apps/web-e2e exec playwright install chromium firefox webkit   # once
+pnpm nx run web-e2e:e2e-webcam              # fake camera: sharing, the tile plays, denied, no camera, camera lost
+```
+
+`web-e2e:e2e-webcam` starts the api, the gateway and the web dev server itself and needs the stack above and `pnpm identity:bootstrap`. `E2E_GATEWAY_PORT` moves the gateway, `E2E_API_URL` the api and `WEB_PORT` the web app. Chromium uses `--use-fake-device-for-media-stream` and `--use-fake-ui-for-media-stream`; Firefox uses `media.navigator.streams.fake` and `media.navigator.permission.disabled`. WebKit has no fake camera, so there the doctor watches in WebKit and the patient shares from Chromium.
+
+### The webcam fixtures
+
+`apps/media-gateway/test/fixtures/webcam-avc1.mp4`, `webcam-vp8.webm` and `webcam-plain.mp4` are about 50 KB each. They were made with the container ffmpeg:
+
+```sh
+export CONTAINER_ENGINE=podman
+mkdir -p /tmp/webcam-fixtures
+podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 \
+ -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -an -c:v libx264 -profile:v high -b:v 120k -pix_fmt yuv420p \
+ -frag_duration 500000 -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof pipe:1 > /tmp/webcam-fixtures/webcam-avc1.mp4
+podman run --rm -i docker.io/mwader/static-ffmpeg@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 \
+ -hide_banner -loglevel error -f lavfi -i testsrc2=size=640x360:rate=25 -t 3 -an -c:v libvpx -b:v 120k -f webm pipe:1 > /tmp/webcam-fixtures/webcam-vp8.webm
+ls -l /tmp/webcam-fixtures
+```
+
+The output is close to the committed files in size but not byte-identical; the gateway integration test plays the committed files. `webcam-plain.mp4` is the same picture as a non-fragmented MP4 with `moov` first.

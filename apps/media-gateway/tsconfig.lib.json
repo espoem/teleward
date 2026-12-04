@@ -11,10 +11,16 @@
 	"include": ["src/**/*.ts"],
 	"references": [
 		{
+			"path": "../../packages/scheduling-protocol/tsconfig.lib.json"
+		},
+		{
 			"path": "../../packages/media-protocol/tsconfig.lib.json"
 		},
 		{
 			"path": "../../packages/identity/tsconfig.lib.json"
+		},
+		{
+			"path": "../../packages/ffmpeg/tsconfig.lib.json"
 		},
 		{
 			"path": "../stream-sim/tsconfig.lib.json"

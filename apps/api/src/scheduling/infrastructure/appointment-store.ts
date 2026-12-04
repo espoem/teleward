@@ -51,6 +51,22 @@ export function toRecord(row: AppointmentRow): AppointmentRecord {
 	};
 }
 
+/** Encounters that fulfil an Appointment, with the Appointment's Station: the consultation read model. */
+const consultationRows = (db: Pick<Database, 'select'>) =>
+	db
+		.select({
+			encounterId: clinicalEncounters.id,
+			appointmentId: appointments.id,
+			patientId: clinicalEncounters.patientId,
+			stationId: appointments.stationId,
+			status: clinicalEncounters.status,
+			startedAt: sql<Date>`coalesce(${clinicalEncounters.startedAt}, ${clinicalEncounters.createdAt})`.mapWith(
+				clinicalEncounters.createdAt,
+			),
+		})
+		.from(clinicalEncounters)
+		.innerJoin(appointments, eq(appointments.id, clinicalEncounters.appointmentId));
+
 /** The arrived Appointments of a Station with their Patient's name, in calling order. At most one past the bound. */
 async function readQueue(db: Executor & Pick<Database, 'select'>, stationId: string): Promise<QueueEntry[]> {
 	const rows = await db
@@ -214,6 +230,16 @@ export function createSchedulingStore(db: Database): { store: SchedulingStore; r
 				.from(clinicalEncounters)
 				.where(eq(clinicalEncounters.appointmentId, appointmentId));
 			return row?.id;
+		},
+		async findConsultation(encounterId) {
+			const [row] = await consultationRows(db).where(eq(clinicalEncounters.id, encounterId));
+			return row;
+		},
+		async stationConsultations(stationId) {
+			return consultationRows(db)
+				.where(and(eq(appointments.stationId, stationId), eq(clinicalEncounters.status, 'in-progress')))
+				.orderBy(asc(clinicalEncounters.startedAt), asc(clinicalEncounters.id))
+				.limit(MAX_QUEUE);
 		},
 		async searchAppointments(query) {
 			const where = and(...filtersOf(query));

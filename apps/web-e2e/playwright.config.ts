@@ -8,13 +8,19 @@ loadEnv();
 // `nx run web-e2e:e2e-media` sets E2E_MEDIA=1: the live-tile spec runs in all three engines against the real media
 // path (stream-sim with ffmpeg in a container, media-gateway, web), without the api and PostgreSQL.
 const media = process.env.E2E_MEDIA === '1';
+// `nx run web-e2e:e2e-webcam` sets E2E_WEBCAM=1: the patient shares a fake camera (all three engines watch it; WebKit
+// cannot capture, see tests/webcam.spec.ts). It needs the api and PostgreSQL, because the gateway asks the api who may
+// upload and watch, and no stream-sim.
+const webcam = process.env.E2E_WEBCAM === '1';
 // The producer secret is new on every run and never leaves the two processes that need it.
 process.env.MEDIA_INGEST_TOKEN ??= randomBytes(24).toString('hex');
 // The AI triage assistant talks to a recorded OpenRouter stub, never to the real service (ADR 0014). The key below is
 // a placeholder the stub ignores; the api's own OPENROUTER_API_KEY from the shell is replaced, so a real key never
 // reaches a test.
 const openRouterStubPort = process.env.E2E_OPENROUTER_STUB_PORT ?? '4610';
-const mediaGatewayUrl = 'ws://127.0.0.1:8090';
+// Another worktree may hold 8090: E2E_GATEWAY_PORT moves the gateway and the address the web app opens.
+const gatewayPort = process.env.E2E_GATEWAY_PORT ?? '8090';
+const mediaGatewayUrl = `ws://127.0.0.1:${gatewayPort}`;
 // Another worktree may hold 5173: WEB_PORT moves the dev server (bootstrap the identity with the matching WEB_ORIGIN).
 const webOrigin = `http://localhost:${process.env.WEB_PORT ?? '5173'}`;
 
@@ -65,8 +71,8 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 		cwd: '../media-gateway',
 		// Four tiles plus hover preloads, three browsers and the latency loops all connect from one address: the
 		// default of 120 upgrades a minute would answer 429 and the numbers would measure the limiter.
-		env: { MEDIA_UPGRADES_PER_MINUTE: '5000' },
-		url: 'http://127.0.0.1:8090/health',
+		env: { MEDIA_UPGRADES_PER_MINUTE: '5000', PORT: gatewayPort },
+		url: `http://127.0.0.1:${gatewayPort}/health`,
 		reuseExistingServer: false,
 		timeout: 60_000,
 	},
@@ -83,6 +89,39 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	},
 	web,
 ];
+
+const webcamServers: NonNullable<PlaywrightTestConfig['webServer']> = [
+	apiServers[1]!,
+	{
+		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
+		cwd: '../media-gateway',
+		env: {
+			PORT: gatewayPort,
+			// The gateway asks the api who may upload and watch; ffmpeg runs from the pinned image (CONTAINER_ENGINE).
+			MEDIA_API_URL: apiUrl,
+			// Three engines, a clinician and a patient from one address; and a finished consultation closes within a second.
+			MEDIA_UPGRADES_PER_MINUTE: '5000',
+			MEDIA_CONSULTATION_CHECK_MS: '1000',
+		},
+		url: `http://127.0.0.1:${gatewayPort}/health`,
+		reuseExistingServer: false,
+		timeout: 60_000,
+		gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
+	},
+	web,
+];
+
+// A fake camera, with no permission prompt: the browser's own switches, not a stub in the page.
+const chromiumFakeCamera = {
+	...devices['Desktop Chrome'],
+	launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+};
+const firefoxFakeCamera = {
+	...devices['Desktop Firefox'],
+	launchOptions: {
+		firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true },
+	},
+};
 
 export default defineConfig({
 	testDir: './tests',
@@ -104,12 +143,19 @@ export default defineConfig({
 		video: 'retain-on-failure',
 		screenshot: 'only-on-failure',
 	},
-	projects: media
+	projects: webcam
 		? [
-				{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
-				{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
-				{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
+				{ name: 'webcam-chromium', use: chromiumFakeCamera, testMatch: /webcam/ },
+				{ name: 'webcam-firefox', use: firefoxFakeCamera, testMatch: /webcam/ },
+				// WebKit watches; the patient captures in Chromium (WebKit has no fake camera).
+				{ name: 'webcam-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /webcam/ },
 			]
-		: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid/ }],
-	webServer: media ? mediaServers : apiServers,
+		: media
+			? [
+					{ name: 'media-chromium', use: { ...devices['Desktop Chrome'] }, testMatch: /live-tile|focus-grid/ },
+					{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
+					{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
+				]
+			: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid|webcam/ }],
+	webServer: webcam ? webcamServers : media ? mediaServers : apiServers,
 });

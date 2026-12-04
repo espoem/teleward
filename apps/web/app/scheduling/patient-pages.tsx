@@ -145,6 +145,13 @@ export function AppointmentPage() {
 					</p>
 				) : null}
 				{status === 'called' ? <p className="queue-called">{t.waitingCalled}</p> : null}
+				{status === 'called' && patient.encounterId ? (
+					<p>
+						<Link className="btn btn-primary" to={`/signed-in/consultations/${patient.encounterId}`}>
+							{t.consultationOpen}
+						</Link>
+					</p>
+				) : null}
 				{status === 'left' ? <p>{t.waitingLeft}</p> : null}
 				{patient.failed && status !== undefined ? <p role="alert">{t.waitingFailed}</p> : null}
 			</section>

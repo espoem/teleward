@@ -19,6 +19,7 @@
 		"start": "node dist/main.js"
 	},
 	"dependencies": {
+		"@teleward/ffmpeg": "workspace:*",
 		"@teleward/media-protocol": "workspace:*",
 		"cockatiel": "4.0.0",
 		"pino": "10.4.0",

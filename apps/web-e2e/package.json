@@ -48,6 +48,24 @@
 					"cwd": "apps/web-e2e"
 				}
 			},
+			"e2e-webcam": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "pnpm exec playwright test",
+					"cwd": "apps/web-e2e",
+					"env": {
+						"E2E_WEBCAM": "1"
+					}
+				},
+				"dependsOn": [
+					"api:build",
+					"media-gateway:build",
+					"media-protocol:build",
+					"monitoring-protocol:build",
+					"scheduling-protocol:build"
+				],
+				"cache": false
+			},
 			"e2e-media": {
 				"executor": "nx:run-commands",
 				"options": {
