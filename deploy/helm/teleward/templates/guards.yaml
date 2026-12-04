@@ -12,3 +12,6 @@ tickets or by the operator. Refuse to render a manifest that still carries one i
 {{- fail (printf "config.%s still holds a REPLACE placeholder: set the real Cognito value" $name) }}
 {{- end }}
 {{- end }}
+{{- if and .Values.config.otlpEndpoint .Values.networkPolicy.enabled (not .Values.networkPolicy.egress.collectorCidr) }}
+{{- fail "networkPolicy.egress.collectorCidr is required when config.otlpEndpoint is set: the api needs egress to the collector on 4318" }}
+{{- end }}

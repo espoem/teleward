@@ -54,7 +54,15 @@ config:
   cognitoIssuer: ""
   cognitoClientId: ""
   monitoringStationId: icu-1
+  # Proxy hops in front of the api, for the client address of its rate limits (`req.ip`). Set it to the topology:
+  # Envoy Gateway as the only proxy (NLB or kind) is 1; an ALB in front of Envoy is 2. A wrong value either shares
+  # one bucket across all clients (too low) or lets a client choose its own address (too high). ADR 0013.
   apiTrustProxyHops: 1
+  # Requests per client per minute on the public /rum endpoint (the api's API_RUM_RATE_LIMIT_PER_MINUTE).
+  rumRatePerMinute: 600
+  # OTLP/HTTP base URL of the collector the api forwards browser telemetry and its own traces to. Empty: /rum
+  # accepts and drops reports. When set, networkPolicy.egress.collectorCidr must name where the collector is.
+  otlpEndpoint: ""
   mediaTrustProxyHops: 1
   mediaPingIntervalMs: 25000
   streamIds: bed-1
@@ -91,6 +99,8 @@ networkPolicy:
     # HTTPS egress (443 only) for the api and media-gateway: Cognito, its JWKS endpoint and the AWS APIs.
     # Their addresses are not known up front, so an external profile sets 0.0.0.0/0. Empty means none.
     httpsCidr: ""
+    # CIDR of the OTLP collector (port 4318) for the api. Required when config.otlpEndpoint is set.
+    collectorCidr: ""
 
 # Secrets are referenced by name only. The chart never renders a credential from these entries.
 secretRefs:

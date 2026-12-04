@@ -127,6 +127,18 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
 - **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.
 
+## Web Vitals and the end-to-end trace (ticket 23)
+
+- **RUM** (real-user monitoring): measurements taken in the browsers of real users, not in a lab run. The web app reports the Web Vitals of every sampled page load through the api's `/rum` endpoint.
+- **Web Vital**: one of the browser's user-experience metrics. The web app records LCP (Largest Contentful Paint), INP (Interaction to Next Paint), CLS (Cumulative Layout Shift), TTFB (Time to First Byte) and FCP (First Contentful Paint).
+- **p75**: the 75th percentile: the value that three quarters of the page loads beat. Web Vitals are judged at p75 per route, so one slow outlier does not hide a good page and a few good loads do not hide a slow one.
+- **Route** (in telemetry): the React Router route id a page loaded on, such as `routes/directory/detail`. It is the only label of a Web Vital metric; a URL, query string or record id is never one.
+- **Trace**: the tree of spans one action causes, across every process it touches, identified by one trace id.
+- **Span**: one timed step of a trace (an HTTP request, a database query, a relay publish) with a parent span, attributes and a status.
+- **Trace context**: the trace id, the parent span id and the sampled flag, carried between processes as the W3C `traceparent`. It travels in an HTTP header, in the outbox row's `trace_context`, and in the CloudEvent's `traceparent` extension.
+- **Lighthouse budget**: a limit a lab run must stay inside, here LCP under 2.5 s, CLS under 0.1 and Total Blocking Time under 200 ms. A pull request that breaks one fails.
+- **Total Blocking Time (TBT)**: main-thread time lost to long tasks between first paint and interactivity. Lighthouse cannot measure INP (no user interacts in a lab run), so TBT is its stand-in.
+
 ## AI triage assistant (ticket 22)
 
 - **Triage assistant**: the chat a clinician opens next to a WaitingRoom entry. It answers in a stream, reads recent Observations and proposes a triage urgency. It only suggests: the urgency is written when the clinician confirms.

@@ -99,6 +99,14 @@ export function decodeWardEvent(message: { id?: string; event?: string; data: st
 	return parsed.success ? parsed.data : undefined;
 }
 
+/** A W3C trace id: 32 lower-case hex digits, not all zero. Fixed length and no quantifier overlap, so no backtracking. */
+export const TraceId = z.string().check(z.regex(/^(?!0{32}$)[0-9a-f]{32}$/));
+/** A W3C span id: 16 lower-case hex digits, not all zero. */
+export const SpanId = z.string().check(z.regex(/^(?!0{16}$)[0-9a-f]{16}$/));
+
+/** `version-traceid-parentid-flags`: the same ids as above, and any version but `ff`. */
+const TRACEPARENT = /^(?!ff)[0-9a-f]{2}-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/;
+
 const cloudEvent = {
 	specversion: z.literal('1.0'),
 	/** The outbox row id. It stays the same however often the relay publishes the row, so consumers deduplicate on it. */
@@ -108,8 +116,11 @@ const cloudEvent = {
 	time: Instant,
 	/** Position of the event in its aggregate's history (1, 2, 3 ...): a consumer applies an event only if it is newer than the last. */
 	aggregateversion: z.int().check(z.gte(1), z.lte(2_147_483_647)),
-	/** W3C trace context of the request that raised the event (CloudEvents distributed tracing extension). */
-	traceparent: z.optional(z.string().check(z.regex(/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/))),
+	/**
+	 * W3C trace context of the request that raised the event (CloudEvents distributed tracing extension). The shape is
+	 * the one the propagator would accept: version `ff`, an all-zero trace id and an all-zero parent id are invalid.
+	 */
+	traceparent: z.optional(z.string().check(z.regex(TRACEPARENT))),
 };
 
 /** The CloudEvents 1.0 envelope of an Alert event, as the outbox relay publishes it and the notifier reads it. */

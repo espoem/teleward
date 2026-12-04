@@ -12,6 +12,8 @@ export default defineConfig({
 		include: ['app/**/*.test.{ts,tsx}'],
 		reporters: ['default'],
 		env: {
+			// Real-user monitoring is off in tests: no page load starts it, whatever renders the root.
+			VITE_RUM_SAMPLE_RATE: '0',
 			VITE_COGNITO_ISSUER: 'http://localhost:4566/test-pool',
 			VITE_COGNITO_CLIENT_ID: 'test-client',
 			VITE_COGNITO_AUTHORIZATION_ENDPOINT: 'http://localhost:4566/oauth2/authorize',

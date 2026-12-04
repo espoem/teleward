@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: teleward
+    type: file
+    # Re-read when a file changes, so editing a dashboard needs no restart.
+    updateIntervalSeconds: 10
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/teleward-dashboards
+      foldersFromFilesStructure: false

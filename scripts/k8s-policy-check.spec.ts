@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseAllDocuments, stringify } from 'yaml';
-import { checkPolicies, type Profile } from './k8s-policy-check.ts';
+import { checkPolicies, COLLECTOR_CIDR, type Profile } from './k8s-policy-check.ts';
 
 const chart = new URL('../deploy/helm/teleward', import.meta.url).pathname;
 const digest = `a@sha256:${'0'.repeat(64)}`;
@@ -31,6 +31,13 @@ const renders: Record<Profile, string> = {
 	local: render('values-local.yaml'),
 	smoke: render('values-local.yaml', '--set', 'smoke.enabled=true', '--set-file', `smoke.jwks=${jwks}`),
 	eks: render('values-eks.yaml', ...eksOverrides),
+	collector: render(
+		'values-local.yaml',
+		'--set',
+		'config.otlpEndpoint=http://otel-collector.observability:4318',
+		'--set',
+		`networkPolicy.egress.collectorCidr=${COLLECTOR_CIDR}`,
+	),
 };
 
 type Doc = {
@@ -57,9 +64,23 @@ function mutate(profile: Profile, name: string, change: (policy: Doc) => void): 
 }
 
 describe('the rendered NetworkPolicies', () => {
-	it.each(['local', 'smoke', 'eks'] as const)('admit exactly the matrix flows on the %s profile', (profile) => {
-		expect(checkPolicies(renders[profile], profile)).toEqual([]);
+	it('admit no collector egress unless config.otlpEndpoint is set', () => {
+		expect(checkPolicies(renders.local, 'collector')).toContain(`missing: out:api->cidr:${COLLECTOR_CIDR}:TCP/4318`);
+		expect(checkPolicies(renders.collector, 'local')).toContain(`unexpected: out:api->cidr:${COLLECTOR_CIDR}:TCP/4318`);
 	});
+
+	it('refuse a collector endpoint without the CIDR the api may reach it on', () => {
+		expect(() =>
+			render('values-local.yaml', '--set', 'config.otlpEndpoint=http://otel-collector.observability:4318'),
+		).toThrow(/collectorCidr is required/);
+	});
+
+	it.each(['local', 'smoke', 'eks', 'collector'] as const)(
+		'admit exactly the matrix flows on the %s profile',
+		(profile) => {
+			expect(checkPolicies(renders[profile], profile)).toEqual([]);
+		},
+	);
 
 	it('flags the web to api path that default-deny blocks (N1)', () => {
 		const without = mutate('local', 'allow-gateway-api', (policy) => {

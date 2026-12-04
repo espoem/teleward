@@ -49,8 +49,15 @@ services:
       - "127.0.0.1:3001:3000" # Grafana Web UI
       - "127.0.0.1:4317:4317" # OTLP gRPC receiver
       - "127.0.0.1:4318:4318" # OTLP HTTP receiver
+    environment:
+      # Browser metrics are delta histograms (a page load is not a process that keeps a running total), so
+      # Prometheus sums them into cumulative series.
+      PROMETHEUS_EXTRA_ARGS: "--enable-feature=otlp-deltatocumulative"
     volumes:
       - lgtm-data:/data
+      # The Web Vitals dashboard (docs/adr/0013): Grafana loads every file of the mounted directory.
+      - ./deploy/grafana/provisioning/teleward-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/teleward.yaml:ro
+      - ./deploy/grafana/dashboards:/otel-lgtm/teleward-dashboards:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

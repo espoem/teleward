@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { PutEventsCommand, type EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { SendMessageBatchCommand } from '@aws-sdk/client-sqs';
 import { createDomainEvent } from '@teleward/domain';
-import { metrics } from '@opentelemetry/api';
+import { metrics, propagation, trace } from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import { appendToOutbox } from '../src/infrastructure/persistence/outbox.js';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import {
@@ -115,6 +117,17 @@ function countingClient(inner: Pick<EventBridgeClient, 'send'>) {
 		} as unknown as Pick<EventBridgeClient, 'send'>,
 	};
 }
+
+const detailsSentBy = () => {
+	const sent: string[] = [];
+	const spy = {
+		send: (command: PutEventsCommand) => {
+			sent.push(command.input.Entries![0]!.Detail!);
+			return floci.eventBridge.send(command);
+		},
+	} as unknown as Pick<EventBridgeClient, 'send'>;
+	return { sent, spy };
+};
 
 describe('alert pipeline on floci', () => {
 	it('carries a raised Alert from the transaction to a notification', async () => {
@@ -251,19 +264,52 @@ describe('alert pipeline on floci', () => {
 		expect(batches.reduce((sum, size) => sum + size, 0)).toBe(12);
 	});
 
-	it('carries the trace context of the row in the published event', async () => {
-		await observe('Heart rate', '155');
+	describe('the trace context of the row', () => {
 		const traceparent = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01';
-		await stack.pool.query('UPDATE outbox SET trace_context = $1', [JSON.stringify({ traceparent })]);
-		const sent: string[] = [];
-		const spy = {
-			send: (command: PutEventsCommand) => {
-				sent.push(command.input.Entries![0]!.Detail!);
-				return floci.eventBridge.send(command);
-			},
-		} as unknown as Pick<EventBridgeClient, 'send'>;
-		await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
-		expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent, specversion: '1.0', type: 'monitoring.alert.raised' });
+		afterEach(() => {
+			propagation.disable();
+			trace.disable();
+		});
+
+		it('is carried in the published event when a propagator injects it', async () => {
+			// The api registers its propagator in src/telemetry.ts.
+			propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+			await observe('Heart rate', '155');
+			await stack.pool.query('UPDATE outbox SET trace_context = $1', [JSON.stringify({ traceparent })]);
+			const { sent, spy } = detailsSentBy();
+			await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+			expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent, specversion: '1.0', type: 'monitoring.alert.raised' });
+		});
+
+		it('is carried from the row as stored when no propagator is registered', async () => {
+			propagation.disable();
+			await observe('Heart rate', '156');
+			await stack.pool.query('UPDATE outbox SET trace_context = $1', [JSON.stringify({ traceparent })]);
+			const { sent, spy } = detailsSentBy();
+			await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+			expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent });
+		});
+
+		it('records the failure on the publish span of a batch EventBridge never accepted', async () => {
+			const exporter = new InMemorySpanExporter();
+			trace.setGlobalTracerProvider(new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] }));
+			await observe('Heart rate', '157');
+			const down = {
+				send: async () => {
+					throw new Error('connect ECONNREFUSED');
+				},
+			} as unknown as Pick<EventBridgeClient, 'send'>;
+			vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			try {
+				await relayOnce(db(), { client: down, eventBusName: pipeline.busName });
+			} finally {
+				vi.restoreAllMocks();
+			}
+			const [span] = exporter.getFinishedSpans().filter((candidate) => candidate.name === 'outbox.publish');
+			expect(span!.status).toMatchObject({ code: 2, message: 'not published' });
+			expect(span!.events.map((event) => event.name)).toEqual(['exception']);
+			expect(span!.events[0]!.attributes).toMatchObject({ 'exception.message': 'connect ECONNREFUSED' });
+		});
 	});
 });
 
