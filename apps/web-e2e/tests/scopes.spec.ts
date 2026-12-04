@@ -15,7 +15,7 @@ const { env, accounts } = loadEnv();
 const patient = accounts.find((account) => account.role === 'patient')!;
 const doctor = accounts.find((account) => account.role === 'doctor')!;
 const ALL =
-	'openid email teleward/patient/*.read teleward/user/*.read teleward/user/*.write teleward/launch teleward/fhirUser';
+	'openid email teleward/patient.*.read teleward/user.*.read teleward/user.*.write teleward/launch teleward/fhirUser';
 
 test('a patient who asks for user/*.read gets no user/*.read', async () => {
 	const scopes = scopesOf(await signInRequesting(patient, ALL));
@@ -25,7 +25,7 @@ test('a patient who asks for user/*.read gets no user/*.read', async () => {
 });
 
 test('a patient who asks only for user/*.read gets no SMART scope at all', async () => {
-	const scopes = scopesOf(await signInRequesting(patient, 'openid teleward/user/*.read'));
+	const scopes = scopesOf(await signInRequesting(patient, 'openid teleward/user.*.read'));
 	expect(scopes).not.toContain('user/*.read');
 	expect(scopes).not.toContain('patient/*.read');
 });
