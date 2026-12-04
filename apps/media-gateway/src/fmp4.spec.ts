@@ -98,7 +98,8 @@ describe('Fmp4Splitter on real ffmpeg output', () => {
 		const sixteen = fastestMs(() => feed(sixteenTimes));
 		// 64 sits between the two growth rates with a 4x margin on each side for runner noise.
 		expect(sixteen).toBeLessThan(Math.max(single, 1) * 64);
-	});
+		// The ratio is what is asserted; the runner may be slow, so the test timeout only guards against a hang.
+	}, 60_000);
 });
 
 const sizeField = (value: number) => {
