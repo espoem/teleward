@@ -53,8 +53,18 @@ export function initTelemetry(
 	};
 }
 
-/** The W3C shape, anchored so a trailing newline fails: the propagator's own pattern accepts one. */
-const Traceparent = z.string().check(z.regex(/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\s\S])/));
+/**
+ * The W3C shape, anchored (`$` without the `m` flag matches only at the end, so a trailing newline fails: the
+ * propagator's own pattern accepts one). Version 00 has exactly four fields. A higher version may append fields, which
+ * the propagator ignores, so they are allowed; `ff` is invalid by the spec.
+ */
+const Traceparent = z
+	.string()
+	.check(
+		z.regex(
+			/^(?:00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|(?!00|ff)[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?:-[0-9a-f-]*)?)$/,
+		),
+	);
 
 /**
  * The context a consumer span continues: the CloudEvent's `traceparent`, read with the propagator and never parsed by
