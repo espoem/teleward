@@ -15,6 +15,14 @@ RUN --mount=type=secret,id=npm_token \
       export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
       pnpm fetch --ignore-scripts'
 COPY . .
+# Vite inlines these while it builds. The values are placeholders that deploy/web-runtime-config.ts replaces from the
+# container environment at start, so one image serves any deployment (docs/adr/0016). They are not secrets.
+ENV VITE_COGNITO_ISSUER=https://runtime-config.invalid/VITE_COGNITO_ISSUER \
+    VITE_COGNITO_CLIENT_ID=runtime-config-VITE_COGNITO_CLIENT_ID \
+    VITE_COGNITO_AUTHORIZATION_ENDPOINT=https://runtime-config.invalid/VITE_COGNITO_AUTHORIZATION_ENDPOINT \
+    VITE_COGNITO_TOKEN_ENDPOINT=https://runtime-config.invalid/VITE_COGNITO_TOKEN_ENDPOINT \
+    VITE_COGNITO_LOGOUT_ENDPOINT=https://runtime-config.invalid/VITE_COGNITO_LOGOUT_ENDPOINT \
+    VITE_MEDIA_GATEWAY_URL=wss://runtime-config.invalid/VITE_MEDIA_GATEWAY_URL
 RUN --mount=type=secret,id=npm_token \
     sh -c 'TOKEN="$(cat /run/secrets/npm_token 2>/dev/null || true)"; \
       export pnpm_config__auth="{\"https://npm.pkg.github.com\":{\"@espoem\":{\"authToken\":\"$TOKEN\"}}}"; \
@@ -39,9 +47,10 @@ RUN apt-get update && \
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
     groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nodejs
 COPY --from=builder --chown=1001:1001 /app/runtime ./
+COPY --chown=1001:1001 deploy/web-runtime-config.ts ./web-runtime-config.ts
 USER 1001:1001
 EXPOSE 3000
 # TCP probe: the framework has no health route, and adding one would change the public route tree.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["node", "-e", "require('net').connect(3000,'127.0.0.1').on('connect',function(){process.exit(0)}).on('error',function(){process.exit(1)})"]
-CMD ["node_modules/.bin/react-router-serve", "build/server/index.js"]
+CMD ["sh", "-c", "node web-runtime-config.ts && exec node_modules/.bin/react-router-serve build/server/index.js"]

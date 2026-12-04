@@ -36,7 +36,9 @@ describe.skipIf(!endpoint)('poolUpdateInput against floci', () => {
 
 	it('is accepted, sets the trigger, and leaves the password policy and the verified attributes alone', async () => {
 		const arn = 'arn:aws:lambda:eu-north-1:000000000000:function:teleward-pre-token';
-		await idp.send(new cognito.UpdateUserPoolCommand(poolUpdateInput(poolId, await describePool(), arn)));
+		await idp.send(
+			new cognito.UpdateUserPoolCommand(poolUpdateInput(poolId, await describePool(), { arn, version: 'V1_0' })),
+		);
 		const after = await describePool();
 		expect(after.LambdaConfig?.PreTokenGeneration).toBe(arn);
 		expect(after.Policies?.PasswordPolicy).toMatchObject({ MinimumLength: 11, RequireSymbols: false });
