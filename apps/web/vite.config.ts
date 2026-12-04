@@ -38,6 +38,8 @@ export default defineConfig({
 			// Booking, the WaitingRoom and the FHIR Appointment search (ticket 15).
 			'/appointments': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
 			'/fhir': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
+			// Real-user telemetry: the api forwards it to the collector (docs/adr/0013).
+			'/rum': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
 		},
 	},
 });

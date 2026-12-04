@@ -74,6 +74,8 @@ expect_refusal() {
 }
 expect_refusal 'gateway.tls.secretName is required' \
 	--values deploy/helm/teleward/values-eks.yaml "${eks_overrides[@]}" --set gateway.tls.secretName=
+expect_refusal 'collectorCidr is required' \
+	--values deploy/helm/teleward/values-local.yaml --set config.otlpEndpoint=http://otel-collector.observability:4318
 # The EKS profile as committed still holds placeholder digests and must not render.
 expect_refusal 'still holds the placeholder' --values deploy/helm/teleward/values-eks.yaml
 
@@ -89,6 +91,27 @@ helm template teleward deploy/helm/teleward \
 node scripts/k8s-policy-check.ts local "${work}/values-local.yaml.yaml"
 node scripts/k8s-policy-check.ts smoke "${work}/values-smoke.yaml"
 node scripts/k8s-policy-check.ts eks "${work}/values-eks.yaml.yaml"
+
+# Browser telemetry (ADR 0013): /rum is routed to the api in every profile, and with a collector configured the api
+# gets OTEL_EXPORTER_OTLP_ENDPOINT and egress to it on 4318, and nothing else changes.
+for rendered in values-local.yaml values-eks.yaml; do
+	if ! awk '/value: \/rum$/ {found=1} END {exit !found}' "${work}/${rendered}.yaml"; then
+		echo "FAIL: the ${rendered} render does not route /rum" >&2
+		exit 1
+	fi
+done
+collector_args=(--set config.otlpEndpoint=http://otel-collector.observability:4318 --set networkPolicy.egress.collectorCidr=10.96.0.0/12)
+helm template teleward deploy/helm/teleward --namespace teleward \
+	--values deploy/helm/teleward/values-local.yaml "${collector_args[@]}" >"${work}/values-collector.yaml"
+grep -qF 'name: OTEL_EXPORTER_OTLP_ENDPOINT' "${work}/values-collector.yaml" || {
+	echo "FAIL: the api has no OTEL_EXPORTER_OTLP_ENDPOINT with config.otlpEndpoint set" >&2
+	exit 1
+}
+if grep -qF 'name: OTEL_EXPORTER_OTLP_ENDPOINT' "${work}/values-local.yaml.yaml"; then
+	echo "FAIL: the local render sets OTEL_EXPORTER_OTLP_ENDPOINT without a collector" >&2
+	exit 1
+fi
+node scripts/k8s-policy-check.ts collector "${work}/values-collector.yaml"
 
 # `eksctl create cluster --dry-run` needs AWS STS, so validate the parsed ClusterConfig directly: strict keys,
 # string-map tags, node group size and the vpc-cni NetworkPolicy switch.

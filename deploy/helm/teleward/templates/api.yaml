@@ -38,6 +38,12 @@ spec:
               value: {{ .Values.services.api.port | quote }}
             - name: API_TRUST_PROXY
               value: {{ .Values.config.apiTrustProxyHops | quote }}
+            - name: API_RUM_RATE_LIMIT_PER_MINUTE
+              value: {{ .Values.config.rumRatePerMinute | quote }}
+            {{- if .Values.config.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.config.otlpEndpoint | quote }}
+            {{- end }}
             - name: MONITORING_STATION_ID
               value: {{ .Values.config.monitoringStationId | quote }}
             - name: COGNITO_ISSUER

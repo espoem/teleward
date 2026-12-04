@@ -26,6 +26,8 @@ config:
   cognitoIssuer: https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_REPLACE
   cognitoClientId: REPLACE_WITH_APP_CLIENT_ID
   monitoringStationId: icu-1
+  # Envoy Gateway behind a Network Load Balancer is the only proxy in front of the api: one hop. If an ALB is put in
+  # front of Envoy (ALB to Envoy to api), set 2. ECS Express (ALB to api) is 1 as well (ADR 0013).
   apiTrustProxyHops: 1
   mediaTrustProxyHops: 1
   allowClusterWs: false

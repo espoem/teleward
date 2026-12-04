@@ -5,6 +5,7 @@ import type { Route } from './+types/root';
 import { parseLocale } from '~/directory/seo';
 import { LocaleProvider } from '~/i18n';
 import { createAppStore } from '~/store';
+import { useRum } from '~/telemetry/use-rum';
 import appStyles from './styles/app.css?url';
 
 export const links: Route.LinksFunction = () => [{ rel: 'stylesheet', href: appStyles }];
@@ -33,6 +34,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export default function App() {
 	const locale = parseLocale(useParams().lang);
 	const [app] = useState(() => createAppStore());
+	useRum();
 	// The store and its root saga live as long as the page. Cancelling the saga in an effect cleanup would also run
 	// when React StrictMode remounts the app in development, and leave the new mount without a saga.
 	return (

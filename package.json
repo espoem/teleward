@@ -11,12 +11,16 @@
 		"format:check": "hk check --all",
 		"identity:bootstrap": "node scripts/cognito-bootstrap.ts",
 		"scheduling:seed": "node scripts/seed-demo-patient.ts",
-		"graphql:persist": "node scripts/persisted-operations.ts"
+		"graphql:persist": "node scripts/persisted-operations.ts",
+		"rum:p75": "node scripts/web-vitals-p75.ts",
+		"lighthouse": "lhci autorun --config=lighthouse/lighthouserc.cjs",
+		"lighthouse:summary": "node scripts/lighthouse-summary.ts"
 	},
 	"dependencies": {},
 	"devDependencies": {
 		"@commitlint/cli": "21.3.0",
 		"@commitlint/config-conventional": "21.3.0",
+		"@lhci/cli": "0.16.1",
 		"@nx/js": "24.1.0",
 		"@nx/vitest": "24.1.0",
 		"@types/node": "26.6.11",
