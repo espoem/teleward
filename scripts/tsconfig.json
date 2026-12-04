@@ -9,7 +9,7 @@
 		"customConditions": [],
 		"types": ["node", "vitest/globals"]
 	},
-	"include": ["*.ts", "*.mts"],
+	"include": ["*.ts", "*.mts", "../deploy/web-runtime-config.ts"],
 	"references": [
 		{
 			"path": "../packages/domain"
