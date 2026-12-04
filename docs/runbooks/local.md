@@ -472,6 +472,8 @@ mise exec -- env DOCKER_HOST="unix://$(podman machine inspect --format '{{.Conne
 
 The seam test uses PostgreSQL and floci in containers and asserts one trace id across a stand-in click, the api, the relay and the notifier handler (run inside the api's process). The real browser hop is `apps/web-e2e/tests/telemetry.spec.ts` (the Playwright command above), not the seam test. The Lambda's own export is `pnpm -C apps/functions exec vitest run --config vitest.config.mts`, which runs the handler against an OTLP receiver. In Grafana, Explore, Tempo, query `{ name = "click acknowledge-alert" }` after the Playwright run above: the trace shows `teleward-web` and `teleward-api` spans.
 
+The directory consumer continues the trace of proxyloom: `pnpm -C apps/functions exec vitest run --config vitest.config.mts src/directory-consumer/trace.spec.ts` feeds a `provider.upserted` event with a `traceparent` to the consumer and asserts that its `provider.upsert` span has the incoming trace id and the incoming span as its parent, so a crawl's trace ends in the read model. A missing or malformed `traceparent` starts a new trace instead.
+
 ### Lighthouse budgets
 
 ```sh

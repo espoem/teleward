@@ -107,8 +107,10 @@ export class TelewardStack extends Stack {
 		const adotLayers = props.adotLayerArn
 			? [lambda.LayerVersion.fromLayerVersionArn(this, 'AdotLayer', props.adotLayerArn)]
 			: [];
+		// The layer's collector extension takes OTLP/HTTP on localhost:4318; the functions' own tracer provider
+		// (apps/functions/src/telemetry.ts) exports there, so both consumers continue the trace of their event.
 		const adotEnvironment: Record<string, string> = props.adotLayerArn
-			? { AWS_LAMBDA_EXEC_WRAPPER: '/opt/otel-instrument' }
+			? { AWS_LAMBDA_EXEC_WRAPPER: '/opt/otel-instrument', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318' }
 			: {};
 		const alerts = new AlertNotifications(this, 'AlertNotifications', {
 			code: props.functionsCode,

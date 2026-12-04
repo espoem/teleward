@@ -1,0 +1,144 @@
+import { context, propagation, trace } from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import type { SQSEvent } from 'aws-lambda';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parentContextOf } from '../telemetry.js';
+import { createDirectoryConsumer, SERVICE_NAME } from './handler.js';
+import { exampleEvent, withValue } from './fixtures.js';
+import type { Queryable } from './store.js';
+
+const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
+const PARENT_ID = '00f067aa0ba902b7';
+const TRACEPARENT = `00-${TRACE_ID}-${PARENT_ID}-01`;
+
+const database: Queryable = { query: async () => ({ rowCount: 1 }) } as unknown as Queryable;
+const failingDatabase: Queryable = {
+	query: async () => {
+		throw new Error('connection refused');
+	},
+} as unknown as Queryable;
+const quiet = { error: () => undefined };
+
+const sqs = (body: unknown): SQSEvent =>
+	({
+		Records: [
+			{
+				messageId: 'm-1',
+				body: JSON.stringify(body),
+				eventSourceARN: 'arn:aws:sqs:eu-north-1:000000000000:teleward-directory',
+			},
+		],
+	}) as SQSEvent;
+
+const withTraceparent = (traceparent: unknown) => withValue('traceparent', traceparent);
+
+describe('the directory consumer continues the trace of provider.upserted', () => {
+	let exporter: InMemorySpanExporter;
+	let provider: TracerProvider;
+
+	beforeEach(() => {
+		exporter = new InMemorySpanExporter();
+		provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
+		trace.setGlobalTracerProvider(provider);
+		context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+		propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+	});
+	afterEach(async () => {
+		await provider.shutdown();
+		trace.disable();
+		context.disable();
+		propagation.disable();
+	});
+
+	it('records a consumer span in the incoming trace, as a child of the incoming span', async () => {
+		const result = await createDirectoryConsumer(database, quiet)(sqs(withTraceparent(TRACEPARENT)));
+
+		expect(result).toEqual({ batchItemFailures: [] });
+		const [span] = exporter.getFinishedSpans();
+		expect(exporter.getFinishedSpans()).toHaveLength(1);
+		expect(span!.name).toBe('provider.upsert');
+		expect(span!.kind).toBe(4); // SpanKind.CONSUMER
+		expect(span!.spanContext().traceId).toBe(TRACE_ID);
+		expect(span!.parentSpanContext?.spanId).toBe(PARENT_ID);
+		expect(span!.instrumentationScope.name).toBe(SERVICE_NAME);
+		expect(span!.attributes).toMatchObject({
+			'messaging.system': 'aws_sqs',
+			'messaging.operation.type': 'process',
+			'messaging.message.id': 'm-1',
+			'messaging.destination.name': 'teleward-directory',
+			'teleward.provider.outcome': 'applied',
+		});
+	});
+
+	it('marks the span as failed and reports the record when the write fails', async () => {
+		const result = await createDirectoryConsumer(failingDatabase, quiet)(sqs(withTraceparent(TRACEPARENT)));
+
+		expect(result.batchItemFailures).toEqual([{ itemIdentifier: 'm-1' }]);
+		const [span] = exporter.getFinishedSpans();
+		expect(span!.status).toEqual({ code: 2, message: 'Error' });
+	});
+
+	it('starts a trace of its own for an event with no traceparent', async () => {
+		await createDirectoryConsumer(database, quiet)(sqs(withTraceparent(null)));
+
+		const [span] = exporter.getFinishedSpans();
+		expect(span!.parentSpanContext).toBeUndefined();
+		expect(span!.spanContext().traceId).not.toBe(TRACE_ID);
+	});
+
+	it('starts a trace of its own when no propagator is registered', async () => {
+		propagation.disable();
+		const result = await createDirectoryConsumer(database, quiet)(sqs(withTraceparent(TRACEPARENT)));
+
+		expect(result).toEqual({ batchItemFailures: [] });
+		const [span] = exporter.getFinishedSpans();
+		expect(span!.parentSpanContext).toBeUndefined();
+		expect(span!.spanContext().traceId).not.toBe(TRACE_ID);
+	});
+
+	// Hostile or malformed values the propagator refuses. The published schema already rejects most of them at the
+	// boundary; the extraction must still never throw, whatever reaches it.
+	const malformed: [string, unknown][] = [
+		['empty string', ''],
+		['whitespace only', '   '],
+		['version ff', `ff-${TRACE_ID}-${PARENT_ID}-01`],
+		['all-zero trace id', `00-${'0'.repeat(32)}-${PARENT_ID}-01`],
+		['all-zero parent id', `00-${TRACE_ID}-${'0'.repeat(16)}-01`],
+		['upper-case hex', `00-${TRACE_ID.toUpperCase()}-${PARENT_ID}-01`],
+		['trailing newline', `${TRACEPARENT}\n`],
+		['control character', `00-${TRACE_ID}-${PARENT_ID}-0\x01`],
+		['C1 control', `00-${TRACE_ID}-${PARENT_ID}\x85-01`],
+		['DEL', `00\x7f-${TRACE_ID}-${PARENT_ID}-01`],
+		['short trace id', `00-${TRACE_ID.slice(1)}-${PARENT_ID}-01`],
+		['long trace id', `00-${TRACE_ID}0-${PARENT_ID}-01`],
+		['missing flags', `00-${TRACE_ID}-${PARENT_ID}`],
+		['not hex', `00-${'g'.repeat(32)}-${PARENT_ID}-01`],
+		['65536 characters', 'a'.repeat(65_536)],
+		['a number', 42],
+		['an object', { traceparent: TRACEPARENT }],
+		['an array', [TRACEPARENT]],
+	];
+
+	it.each(malformed)('parentContextOf starts a new root for %s', (_name, value) => {
+		const parent = parentContextOf(value as string);
+		expect(trace.getSpanContext(parent)).toBeUndefined();
+	});
+
+	it.each(malformed)('the consumer span starts a new root for %s, and the record is not lost', async (_name, value) => {
+		const result = await createDirectoryConsumer(database, quiet)(sqs(withTraceparent(value)));
+
+		// A value the schema rejects is reported for redelivery like any invalid event; one it accepts is processed
+		// in a new root. Either way the consumer returns and records nothing under the hostile trace.
+		expect(result).toBeDefined();
+		for (const span of exporter.getFinishedSpans()) {
+			expect(span.parentSpanContext).toBeUndefined();
+			expect(span.spanContext().traceId).not.toBe(TRACE_ID);
+		}
+	});
+
+	it('keeps the example event valid for a fresh copy', () => {
+		expect(exampleEvent().traceparent).toBe(TRACEPARENT);
+	});
+});

@@ -369,6 +369,8 @@ describe('the alert pipeline and the directory consumer', () => {
 		expect(functions.filter((fn) => fn.Properties['Layers']?.includes(ADOT))).toHaveLength(2);
 		for (const fn of functions) {
 			expect(fn.Properties['Environment']['Variables']['AWS_LAMBDA_EXEC_WRAPPER']).toBe('/opt/otel-instrument');
+			// The notifier and the directory consumer both export their consumer span to the layer's collector.
+			expect(fn.Properties['Environment']['Variables']['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe('http://localhost:4318');
 			expect(fn.Properties['Environment']['Variables']['DB_PASSWORD_PARAMETER']).toBe('/teleward/database-password');
 			expect(fn.Properties['Environment']['Variables']).not.toHaveProperty('PGPASSWORD');
 		}

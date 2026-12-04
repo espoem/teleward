@@ -1,10 +1,12 @@
-import { propagation, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { Pool } from 'pg';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { AlertCloudEvent } from '@teleward/monitoring-protocol';
 import { createPool } from '../database.js';
-import { initTelemetry, type FunctionTelemetry } from '../telemetry.js';
+import { createLambdaHandler, initTelemetry, parentContextOf } from '../telemetry.js';
 import { summaryOf } from './summary.js';
+
+const SERVICE_NAME = 'teleward-alert-notifier';
 
 export type Queryable = Pick<Pool, 'query'>;
 
@@ -68,8 +70,8 @@ export async function notify(db: Queryable, event: AlertCloudEvent): Promise<Not
  * without a valid `traceparent` starts a trace of its own. Without an SDK in the runtime the span is not recorded.
  */
 function notifyInTrace(db: Queryable, event: AlertCloudEvent, messageId: string): Promise<NotifyOutcome> {
-	const parent = propagation.extract(ROOT_CONTEXT, event.traceparent ? { traceparent: event.traceparent } : {});
-	return trace.getTracer('teleward-alert-notifier').startActiveSpan(
+	const parent = parentContextOf(event.traceparent);
+	return trace.getTracer(SERVICE_NAME).startActiveSpan(
 		'alert.notify',
 		{
 			kind: SpanKind.CONSUMER,
@@ -123,34 +125,15 @@ export function createAlertNotifier(db: Queryable, log: NotifierLogger = console
 	};
 }
 
-/**
- * The Lambda entry point around a consumer: the spans of the invocation are flushed before it returns, because the
- * execution environment is frozen afterwards and a batch exporter would never send them.
- */
-export function createLambdaHandler(
-	consume: (event: SQSEvent) => Promise<SQSBatchResponse>,
-	telemetry: Pick<FunctionTelemetry, 'flush'>,
-) {
-	return async function lambdaHandler(event: SQSEvent): Promise<SQSBatchResponse> {
-		try {
-			return await consume(event);
-		} finally {
-			await telemetry.flush().catch((error: unknown) => {
-				console.error('alert notifier telemetry flush failed:', error instanceof Error ? error.name : 'unknown');
-			});
-		}
-	};
-}
-
 let entry: ReturnType<typeof createLambdaHandler> | undefined;
 
 /** Lambda entry point. The pool and the telemetry are built once per execution environment. */
 export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
 	if (!entry) {
-		const telemetry = initTelemetry();
+		const telemetry = initTelemetry(SERVICE_NAME);
 		const pool = await createPool();
 		pool.on('error', (error) => console.error('alert notifier pool error:', error.name));
-		entry = createLambdaHandler(createAlertNotifier(pool), telemetry);
+		entry = createLambdaHandler(createAlertNotifier(pool), telemetry, 'alert notifier');
 	}
 	return entry(event);
 }
