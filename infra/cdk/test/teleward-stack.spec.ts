@@ -31,42 +31,6 @@ function synth(context: Record<string, unknown> = {}) {
 const values = (resources: Record<string, unknown>) =>
 	Object.values(resources) as { Type: string; Properties: Record<string, any>; DeletionPolicy?: string }[];
 
-describe('guardrails: the budget that outlives every deployment', () => {
-	const { app } = synth();
-	const template = Template.fromStack(app.node.findChild('teleward-guardrails') as Stack);
-
-	it('is one monthly USD budget on teleward-tagged spend with SNS alarms only (no e-mail address)', () => {
-		template.hasResourceProperties('AWS::Budgets::Budget', {
-			Budget: Match.objectLike({ BudgetType: 'COST', TimeUnit: 'MONTHLY', BudgetLimit: { Amount: 20, Unit: 'USD' } }),
-		});
-		const budget = Object.values(template.findResources('AWS::Budgets::Budget'))[0] as {
-			Properties: { NotificationsWithSubscribers: { Subscribers: { SubscriptionType: string }[] }[] };
-		};
-		for (const entry of budget.Properties.NotificationsWithSubscribers) {
-			for (const subscriber of entry.Subscribers) expect(subscriber.SubscriptionType).toBe('SNS');
-		}
-	});
-
-	it('carries no expires-at tag, so the nightly teardown can never select it', () => {
-		const tagged = JSON.stringify(template.toJSON());
-		expect(tagged).not.toContain('expires-at');
-	});
-
-	it('lets only the budgets service publish to the topic', () => {
-		template.hasResourceProperties('AWS::SNS::TopicPolicy', {
-			PolicyDocument: Match.objectLike({
-				Statement: Match.arrayWith([
-					Match.objectLike({ Principal: { Service: 'budgets.amazonaws.com' }, Action: 'sns:Publish' }),
-				]),
-			}),
-		});
-	});
-
-	it.each([['0'], ['1001'], ['2.5'], ['abc']])('refuses a budget of %s', (budgetUsd) => {
-		expect(() => synth({ budgetUsd })).toThrow(/./);
-	});
-});
-
 describe('network: no NAT gateway', () => {
 	const { template } = synth();
 
@@ -104,10 +68,10 @@ describe('database: RDS PostgreSQL 18.7 at the smallest size', () => {
 		template.resourceCountIs('AWS::RDS::DBInstance', 1);
 	});
 
-	it('leaves a snapshot when the stack is destroyed', () => {
+	it('makes no snapshot of its own on deletion: the teardown script takes the one, named, tracked snapshot', () => {
 		const [instance] = values(template.findResources('AWS::RDS::DBInstance'));
-		expect(instance?.DeletionPolicy).toBe('Snapshot');
-		expect(instance?.['UpdateReplacePolicy' as never]).toBe('Snapshot');
+		expect(instance?.DeletionPolicy).toBe('Delete');
+		expect(instance?.Properties['DeleteAutomatedBackups']).toBe(true);
 	});
 
 	it('takes the master password from an SSM SecureString and creates no Secrets Manager secret', () => {

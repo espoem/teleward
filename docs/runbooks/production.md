@@ -8,19 +8,19 @@ Who runs what: steps 1 to 6 are done once by the owner (they create IAM, GitHub 
 
 Prices are the public AWS price list for eu-north-1, downloaded on 2026-12-04 (list dates: EC2 2026-12-03, RDS 2026-12-02, ECS, ELB and VPC 2026-11-25). Re-check with the commands in the last section before relying on them.
 
-| Resource                                                                                       | Unit price                           | Quantity                                   | USD per hour   |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------ | -------------- |
-| Fargate vCPU (x86_64)                                                                          | 0.0445 per vCPU-hour                 | 3 tasks x 0.25 vCPU                        | 0.0334         |
-| Fargate memory                                                                                 | 0.0049 per GB-hour                   | 3 tasks x 0.5 GB                           | 0.0074         |
-| Fargate ephemeral storage                                                                      | free up to 20 GiB per task           | 3 x 20 GiB                                 | 0              |
-| Application Load Balancer, shared                                                              | 0.02394 per hour                     | 1                                          | 0.0239         |
-| ALB capacity units                                                                             | 0.0076 per LCU-hour                  | about 1 (a demo's traffic is far below it) | 0.0076         |
-| Public IPv4 addresses                                                                          | 0.005 per address-hour               | 2 (ALB) + 3 (tasks) + 1 (RDS)              | 0.0300         |
-| RDS PostgreSQL db.t4g.micro, single-AZ                                                         | 0.016 per hour                       | 1                                          | 0.0160         |
-| RDS gp3 storage                                                                                | 0.12 per GB-month                    | 20 GB (per hour: 20 x 0.12 / 730)          | 0.0033         |
-| Lambda, SQS, EventBridge, Cognito (Essentials, under 10,000 MAU), SSM standard parameters, SNS | free tier or below one cent per hour |                                            | about 0        |
-| CloudWatch Logs                                                                                | 0.54 per GB ingested                 | one-day retention, a few MB                | about 0        |
-| **Total**                                                                                      |                                      |                                            | **about 0.12** |
+| Resource                                                                                  | Unit price                           | Quantity                                   | USD per hour   |
+| ----------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------ | -------------- |
+| Fargate vCPU (x86_64)                                                                     | 0.0445 per vCPU-hour                 | 3 tasks x 0.25 vCPU                        | 0.0334         |
+| Fargate memory                                                                            | 0.0049 per GB-hour                   | 3 tasks x 0.5 GB                           | 0.0074         |
+| Fargate ephemeral storage                                                                 | free up to 20 GiB per task           | 3 x 20 GiB                                 | 0              |
+| Application Load Balancer, shared                                                         | 0.02394 per hour                     | 1                                          | 0.0239         |
+| ALB capacity units                                                                        | 0.0076 per LCU-hour                  | about 1 (a demo's traffic is far below it) | 0.0076         |
+| Public IPv4 addresses                                                                     | 0.005 per address-hour               | 2 (ALB) + 3 (tasks) + 1 (RDS)              | 0.0300         |
+| RDS PostgreSQL db.t4g.micro, single-AZ                                                    | 0.016 per hour                       | 1                                          | 0.0160         |
+| RDS gp3 storage                                                                           | 0.12 per GB-month                    | 20 GB (per hour: 20 x 0.12 / 730)          | 0.0033         |
+| Lambda, SQS, EventBridge, Cognito (Essentials, under 10,000 MAU), SSM standard parameters | free tier or below one cent per hour |                                            | about 0        |
+| CloudWatch Logs                                                                           | 0.54 per GB ingested                 | one-day retention, a few MB                | about 0        |
+| **Total**                                                                                 |                                      |                                            | **about 0.12** |
 
 A deployment of 1 hour costs about 0.12 USD; the longest (4 hours) about 0.49 USD. A snapshot kept after teardown costs 0.09 USD per GB-month (a 20 GB database: up to 1.80 USD per month) until it is deleted. ECR storage is 0.10 USD per GB-month for the five images kept, and the registry stack deletes them at teardown. Not used, and why: a NAT gateway is 0.046 USD per hour plus 0.046 per GB, more than the three task addresses (0.015); interface endpoints cost more per hour than the addresses they would replace.
 
@@ -37,7 +37,7 @@ The second command prints the account id, the user and the ARN. If it says the s
 
 ## 2. Check what the first deploy depends on (read-only)
 
-Three facts could not be verified before this runbook was written. Each has a read-only check; run them before step 4 and fix the code if one fails.
+Some facts could not be verified before this runbook was written. Each has a read-only check; run them before step 4 and fix the code if one fails.
 
 ```sh
 aws rds describe-db-engine-versions --engine postgres --engine-version 18.7 --query 'DBEngineVersions[].EngineVersion' --profile espoem --region eu-north-1
@@ -45,7 +45,7 @@ aws lambda list-layer-versions --layer-name arn:aws:lambda:eu-north-1:6152997510
 aws ssm describe-parameters --parameter-filters 'Key=Name,Option=BeginsWith,Values=/teleward/' --query 'Parameters[].Name' --profile espoem --region eu-north-1
 ```
 
-The first must print `18.7`. If it prints nothing, change the version in `PostgresEngineVersion.of(...)` in `infra/cdk/lib/database.ts` to the newest 18.x it lists. The second must print a layer ARN; if it fails, find the layer's account for eu-north-1 and set the repository variable `ADOT_LAYER_ARN`. The third lists the secret parameters that step 5 creates.
+The first must print `18.7` (the owner saw it on 2026-11-28; if it prints nothing, change the version in `PostgresEngineVersion.of(...)` in `infra/cdk/lib/database.ts` to the newest 18.x it lists). The second must print a layer ARN; if it fails, find the layer's account for eu-north-1 and set the repository variable `ADOT_LAYER_ARN`. The third lists the secret parameters that step 5 creates.
 
 A dry look at what a deployment would create, with no AWS call that changes anything (it needs step 3 done once, because the CDK reads its bootstrap stack):
 
@@ -59,11 +59,11 @@ Build the Lambda directories first with `node scripts/aws-bundles.ts infra/cdk/.
 
 ## 3. Bootstrap the CDK (once, owner)
 
-The deploy workflow assumes the CDK's own roles, so the account must be bootstrapped in eu-north-1 and, for the budget stack, us-east-1. The default CloudFormation execution role is AdministratorAccess; that is the CDK default and is accepted here (ADR 0016).
+The deploy workflow assumes the CDK's own roles, so the account must be bootstrapped in eu-north-1. The default CloudFormation execution role is AdministratorAccess; that is the CDK default and is accepted here (ADR 0016).
 
 ```sh
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text --profile espoem)"
-pnpm -C infra/cdk exec cdk bootstrap "aws://${ACCOUNT}/eu-north-1" "aws://${ACCOUNT}/us-east-1" --profile espoem
+pnpm -C infra/cdk exec cdk bootstrap "aws://${ACCOUNT}/eu-north-1" --profile espoem
 ```
 
 ## 4. Create the GitHub access (once, owner)
@@ -102,17 +102,15 @@ read -rs -p "OpenRouter API key: " KEY && echo && put openrouter-api-key "${KEY}
 
 `--overwrite` replaces a value, so rerunning `database-password` after a deploy would not match the running database: create it once. To rotate a value later, rotate it on the database too.
 
-## 6. Deploy the budget (once, owner)
+## 6. The budget (already there)
+
+The account has the budget `monthly-5usd` (e-mail at 80 % actual and 100 % forecast, created 2026-11-28). Read its state before a deployment and after a teardown; stop deploying if it has fired:
 
 ```sh
-pnpm -C infra/cdk exec cdk deploy teleward-guardrails --profile espoem --require-approval never -c budgetUsd=20
+aws budgets describe-budget --account-id "${ACCOUNT}" --budget-name monthly-5usd --profile espoem --region eu-north-1
 ```
 
-Activate the `project` tag for cost allocation (Billing console, Cost allocation tags) so the budget sees the spend; it takes a day to appear. Check the budget at any time:
-
-```sh
-aws budgets describe-budget --account-id "${ACCOUNT}" --budget-name teleward-monthly --profile espoem --region us-east-1
-```
+Cost allocation tags are what let Cost Explorer split spend by `project`: activate the `project` tag once in the Billing console (Cost allocation tags); it takes a day to appear.
 
 ## 7. Deploy
 
@@ -123,7 +121,7 @@ gh workflow run deploy.yml --ref main -f ttl_hours=1
 gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
-The run waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the four SSM parameters exist, bundles the Lambda functions, resolves the ADOT layer, deploys `teleward-demo-registry`, builds and pushes the three images tagged with the commit, deploys `teleward-demo` (first pass), reads the web origin, deploys again with `-c webOrigin` (second pass), and runs the smoke steps:
+GitHub lists a workflow for dispatch only once its file is on the default branch (`main`), so the first deployment of this workflow follows the merge of `mvp` into `main`; the nightly schedule also runs only from `main`, and is skipped until `AWS_TEARDOWN_ROLE_ARN` is set. The run waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the four SSM parameters exist, bundles the Lambda functions, resolves the ADOT layer, deploys `teleward-demo-registry`, builds and pushes the three images tagged with the commit, deploys `teleward-demo` (first pass), reads the web origin, deploys again with `-c webOrigin` (second pass), and runs the smoke steps:
 
 - `checks`: `/health` of the api and the media gateway, `/` of the web app, and `POST /rum/v1/traces` with a wrong content type must be refused by the api (415 problem document), which proves `/rum` is routed to the api;
 - gap G-18 item 3 and gap G-06: a snapshot of the user pool, the Cognito bootstrap against the real pool (it detaches the pre-token trigger with `UpdateUserPool`, seeds the doctor, nurse and patient with TOTP, and attaches it again), a comparison that no restated setting changed, then the Playwright subset `scopes`, `mfa` and `ws-idle` against the live hosted login (clinicians are asked for TOTP; the token scopes are the role's);
@@ -146,12 +144,12 @@ The tags show `expires-at`. Sign in at the web URL with `doctor@teleward.local`;
 
 ## 9. What it cost
 
-Cost Explorer's API is served from us-east-1 whatever the resource region, and a cost appears about a day after it is incurred:
+Cost Explorer is a global API, so the account's region still applies to the call; a cost appears about a day after it is incurred:
 
 ```sh
 aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-08 --granularity DAILY --metrics UnblendedCost \
   --filter '{"Tags":{"Key":"project","Values":["teleward"]}}' --group-by Type=DIMENSION,Key=SERVICE \
-  --profile espoem --region us-east-1
+  --profile espoem --region eu-north-1
 ```
 
 Compare it with the table above; a service that costs more than expected is the first thing to look at. Verify the unit prices again from the public price list:
@@ -218,4 +216,4 @@ docker build -f deploy/api.Dockerfile --secret id=npm_token,env=NODE_AUTH_TOKEN 
 AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test E2E_REMOTE=1 pnpm -C apps/web-e2e exec playwright test
 ```
 
-(With Podman, set `CONTAINER_ENGINE=podman` for the image script and use `podman build`.) The last command runs the Cognito subset against floci in "remote" mode. Only a real deployment can show: that RDS offers 18.7, the ADOT layer's availability, the Express endpoint and listener rule behaviour (the stack's host and priority assumptions), the shape of the `ECSManagedResourceArns` attributes the teardown reads, that the WebSocket survives the ALB, the real hosted login's TOTP prompt, and the EventBridge to SQS to Lambda pipeline. Each has a smoke step or a check above; none has run yet.
+(With Podman, set `CONTAINER_ENGINE=podman` for the image script and use `podman build`.) The last command runs the Cognito subset against floci in "remote" mode. Only a real deployment can show: the ADOT layer's availability, the Express endpoint and listener rule behaviour (the stack's host and priority assumptions), the shape of the `ECSManagedResourceArns` attributes the teardown reads, that the WebSocket survives the ALB, the real hosted login's TOTP prompt, and the EventBridge to SQS to Lambda pipeline. Each has a smoke step or a check above; none has run yet.

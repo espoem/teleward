@@ -14,8 +14,9 @@ export interface DatabaseProps {
 
 /**
  * RDS PostgreSQL 18.7 on `db.t4g.micro`, single-AZ, 20 GiB gp3 (the minimum). Deletion protection is off and the
- * deletion policy is Snapshot, so `cdk destroy` leaves a final snapshot (the teardown script takes another, named, one
- * first). The password is an `ssm-secure` dynamic reference, so there is no Secrets Manager secret.
+ * deletion policy is Delete: the one snapshot comes from `scripts/aws-teardown.ts`, which names it, waits for it and only
+ * then deletes the stack (a second, CloudFormation-made final snapshot would be untracked and billed). Deleting the
+ * stack by hand takes no snapshot. The password is an `ssm-secure` dynamic reference, so there is no Secrets Manager secret.
  *
  * Public on purpose: the notifier Lambda runs outside the VPC (a VPC Lambda has no egress without NAT or interface
  * endpoints, and ADOT needs egress). TLS is forced by the engine default (`rds.force_ssl`), the password is 32+
@@ -47,7 +48,8 @@ export class Database extends Construct {
 			databaseName: DATABASE_NAME,
 			credentials: rds.Credentials.fromPassword(DATABASE_USER, SecretValue.ssmSecure(props.passwordParameterName)),
 			deletionProtection: false,
-			removalPolicy: RemovalPolicy.SNAPSHOT,
+			removalPolicy: RemovalPolicy.DESTROY,
+			deleteAutomatedBackups: true,
 			// No point-in-time recovery for a demo that lives hours; the teardown snapshot is the backup.
 			backupRetention: Duration.days(0),
 			autoMinorVersionUpgrade: false,
