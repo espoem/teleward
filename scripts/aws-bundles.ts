@@ -26,6 +26,8 @@ await build({
 	outdir: join(outDir, 'functions'),
 	outExtension: { '.js': '.mjs' },
 	bundle: true,
+	// The workspace package's `main` is its build output, which a fresh checkout (CI, the deploy job) does not have.
+	alias: { '@teleward/monitoring-protocol': join(root, 'packages/monitoring-protocol/src/index.ts') },
 	platform: 'node',
 	format: 'esm',
 	target: 'node24',
