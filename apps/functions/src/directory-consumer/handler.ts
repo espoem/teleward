@@ -1,7 +1,8 @@
 import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { createPool } from '../database.js';
-import { createLambdaHandler, initTelemetry, parentContextOf } from '../telemetry.js';
+import { parentContextOf } from '@teleward/runtime/trace';
+import { createLambdaHandler, initTelemetry } from '../telemetry.js';
 import type { ProviderUpsertedEvent } from './contract.js';
 import { upsertProvider, type Queryable } from './store.js';
 import { createValidator } from './validate.js';

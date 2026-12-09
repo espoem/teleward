@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import type { ErrorRequestHandler, RequestHandler, Response } from 'express';
+import * as z from 'zod/mini';
 
 /** FHIR issue-type codes (https://hl7.org/fhir/R4/valueset-issue-type.html) for the HTTP statuses the api sends. */
 const ISSUE_CODES: Readonly<Record<number, string>> = {
@@ -28,11 +29,7 @@ export interface OperationOutcome {
  * One error issue. `diagnostics` is fixed text chosen by the caller, never an error message. `expression` names
  * the failing element paths of the request (taken from the schema, so no client value is echoed).
  */
-export function operationOutcome(
-	status: number,
-	diagnostics: string,
-	expression: readonly string[] = [],
-): OperationOutcome {
+function operationOutcome(status: number, diagnostics: string, expression: readonly string[] = []): OperationOutcome {
 	return {
 		resourceType: 'OperationOutcome',
 		issue: [
@@ -71,3 +68,11 @@ export const fhirErrorHandler: ErrorRequestHandler = (err: unknown, _req, res, _
 		known && status < 500 ? 'The request could not be processed.' : 'Internal Server Error',
 	);
 };
+
+/** The first and only `id` of a resource URL. A malformed id is a resource that does not exist (404). */
+export const ResourceId = z.uuid();
+
+/** The dotted element paths of a failed parse, for an OperationOutcome `expression`. No client value is included. */
+export function issuePaths(error: { issues: readonly z.core.$ZodIssue[] }): string[] {
+	return [...new Set(error.issues.map((issue) => issue.path.map(String).join('.') || '(root)'))];
+}

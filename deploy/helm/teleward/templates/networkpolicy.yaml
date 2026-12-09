@@ -252,6 +252,14 @@ spec:
         - protocol: TCP
           port: 443
     {{- end }}
+    {{- if .Values.config.otlpEndpoint }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egress.collectorCidr }}
+      ports:
+        - protocol: TCP
+          port: 4318
+    {{- end }}
 {{- if .Values.services.streamSim.enabled }}
 ---
 apiVersion: networking.k8s.io/v1

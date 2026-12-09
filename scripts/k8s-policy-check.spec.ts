@@ -66,6 +66,9 @@ function mutate(profile: Profile, name: string, change: (policy: Doc) => void): 
 describe('the rendered NetworkPolicies', () => {
 	it('admit no collector egress unless config.otlpEndpoint is set', () => {
 		expect(checkPolicies(renders.local, 'collector')).toContain(`missing: out:api->cidr:${COLLECTOR_CIDR}:TCP/4318`);
+		expect(checkPolicies(renders.local, 'collector')).toContain(
+			`missing: out:media-gateway->cidr:${COLLECTOR_CIDR}:TCP/4318`,
+		);
 		expect(checkPolicies(renders.collector, 'local')).toContain(`unexpected: out:api->cidr:${COLLECTOR_CIDR}:TCP/4318`);
 	});
 

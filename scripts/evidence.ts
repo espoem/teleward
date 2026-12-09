@@ -294,7 +294,7 @@ export function summariseRuns(runs: Run[]): { pages: z.infer<typeof LighthousePa
 }
 
 /** What a run of this script knows about the machine it measures on. */
-export function describeMachine(): string {
+function describeMachine(): string {
 	return `${type()} ${release()} ${arch()}, ${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} cores, Node ${process.version}`;
 }
 

@@ -1,14 +1,11 @@
 import { Rendition, StreamId } from '@teleward/media-protocol';
+import { isLoopbackHost } from '@teleward/runtime/loopback';
 import * as z from 'zod/mini';
-
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** `wss:` anywhere, or `ws:` to the local machine or to an in-cluster Service when explicitly enabled. */
 const GatewayUrl = z.url({ protocol: /^wss?$/ });
-/** RFC 1123 service names only: no userinfo, no IPv4 literal and no control characters. */
-const ClusterHost = z
-	.string()
-	.check(z.regex(/^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$/));
+/** A DNS host name only: no userinfo, no IPv4 literal and no control characters. */
+const ClusterHost = z.hostname();
 
 const StreamIdList = z.pipe(
 	z.pipe(
@@ -66,14 +63,14 @@ export function loadSimConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
 	const parsed = z.parse(SimEnv, env);
 	const rawUrl = env['GATEWAY_URL'] ?? 'ws://127.0.0.1:8090';
 	const url = new URL(parsed.GATEWAY_URL);
-	if (url.protocol === 'ws:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+	if (url.protocol === 'ws:' && !isLoopbackHost(url.hostname)) {
 		const rawHost = rawHostOf(rawUrl);
 		// z.url canonicalises the value, so require the raw host to equal the parsed one exactly. This rejects
 		// case folds, stripped control characters, userinfo and IP literals that a cluster switch must not admit.
 		if (
 			!parsed.SIM_ALLOW_CLUSTER_WS ||
 			rawHost !== url.hostname ||
-			/^\d{1,3}(?:\.\d{1,3}){3}$/.test(rawHost ?? '') ||
+			z.ipv4().safeParse(rawHost).success ||
 			!ClusterHost.safeParse(rawHost).success
 		) {
 			throw new Error('GATEWAY_URL: plain ws:// is allowed to loopback only');

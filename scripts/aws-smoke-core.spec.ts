@@ -98,7 +98,7 @@ describe('judgeRumRouting and judgeHealth', () => {
 
 const TOTP = { MfaConfiguration: 'ON', SoftwareTokenMfaConfiguration: { Enabled: true } };
 
-describe('poolSnapshot and changedFields (gap G-18 item 3)', () => {
+describe('poolSnapshot and changedFields (the pool snapshot comparison)', () => {
 	const pool: UserPoolType = {
 		Id: 'eu-north-1_x',
 		Name: 'teleward-demo',
@@ -136,7 +136,7 @@ describe('poolSnapshot and changedFields (gap G-18 item 3)', () => {
 	});
 });
 
-describe('the MFA the hosted login needs (gap G-06)', () => {
+describe('the MFA the hosted login needs (MFA on the pool)', () => {
 	it('accepts MFA required with TOTP on', () => expect(judgeMfa(TOTP)).toEqual([]));
 
 	it.each([
@@ -154,7 +154,7 @@ describe('the MFA the hosted login needs (gap G-06)', () => {
 	});
 });
 
-describe('the notifier log line (gap G-17, positive proof)', () => {
+describe('the notifier log line (positive proof of the alert pipeline)', () => {
 	const applied = `alert notification {"messageId":"m1","eventId":"${IDS.valid}","outcome":"sent"}`;
 
 	it('accepts the line of the valid event that says sent', () =>

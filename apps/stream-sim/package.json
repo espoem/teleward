@@ -21,6 +21,7 @@
 	"dependencies": {
 		"@teleward/ffmpeg": "workspace:*",
 		"@teleward/media-protocol": "workspace:*",
+		"@teleward/runtime": "workspace:*",
 		"cockatiel": "4.0.0",
 		"pino": "10.4.0",
 		"tslib": "2.9.1",

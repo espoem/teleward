@@ -209,7 +209,7 @@ pod runs. That is the reason there is no automatic EKS job. Prices below are est
 3. Create the TLS Secret, then install Envoy Gateway and the chart with the EKS profile. The chart's
    `gateway.tls.secretName` is `teleward-tls`, and the Gateway fails to render if TLS is enabled
    without a Secret name. Replace the placeholder issuer, client id and image digests in
-   `deploy/helm/teleward/values-eks.yaml` first (ticket 17 fills the digests; the chart refuses to render while a `REPLACE` placeholder remains); the chart itself
+   `deploy/helm/teleward/values-eks.yaml` first (the AWS deploy (ADR 0016) fills the digests; the chart refuses to render while a `REPLACE` placeholder remains); the chart itself
    contains no credentials and creates no database.
 
    With cert-manager and a `letsencrypt-prod` ClusterIssuer already in the cluster:

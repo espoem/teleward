@@ -6,7 +6,7 @@ Accepted.
 
 ## Context
 
-Ticket 11 adds the live part of Monitoring: Observations of a Station stream to the browser, a Threshold turns an out-of-range Observation into an Alert, a clinician acknowledges it, and every Alert reaches a notification Lambda through EventBridge and SQS. Three needs shape the design. A browser that reconnects must get what it missed, in order and once. An Alert and the message announcing it must never exist without each other. A notification must happen once for each Alert although every hop of the pipeline delivers at least once.
+This slice adds the live part of Monitoring: Observations of a Station stream to the browser, a Threshold turns an out-of-range Observation into an Alert, a clinician acknowledges it, and every Alert reaches a notification Lambda through EventBridge and SQS. Three needs shape the design. A browser that reconnects must get what it missed, in order and once. An Alert and the message announcing it must never exist without each other. A notification must happen once for each Alert although every hop of the pipeline delivers at least once.
 
 ## Decision
 
@@ -73,7 +73,7 @@ Ticket 11 adds the live part of Monitoring: Observations of a Station stream to 
 - A breach that repeats raises a new Alert each time. De-duplication belongs with the clinical rules for Alert fatigue and is not decided here.
 - Updating an Observation (`PUT`) does not re-evaluate Thresholds.
 - The acknowledger shown to users is the opaque Cognito `sub` until the directory can resolve names.
-- Floci does not run the Lambda event source mapping without a container socket, so the pipeline test plays the mapping (receive, call the real handler, delete or leave). The gap is real: a wrong mapping would not fail that test. The CDK synthesis test therefore asserts the whole wiring: this queue to this function, batch size 10, `ReportBatchItemFailures`, the redrive to the dead-letter queue after 3 receives, and a function role that may only read and delete from the queue, plus the rule's own permission to send. The deploy slice (ticket 17) must verify the mapping on real AWS: send a poison message and a good one in one batch and see the good one consumed and the poison one in the dead-letter queue.
+- Floci does not run the Lambda event source mapping without a container socket, so the pipeline test plays the mapping (receive, call the real handler, delete or leave). The gap is real: a wrong mapping would not fail that test. The CDK synthesis test therefore asserts the whole wiring: this queue to this function, batch size 10, `ReportBatchItemFailures`, the redrive to the dead-letter queue after 3 receives, and a function role that may only read and delete from the queue, plus the rule's own permission to send. The deploy slice (the deploy slice, ADR 0016) must verify the mapping on real AWS: send a poison message and a good one in one batch and see the good one consumed and the poison one in the dead-letter queue.
 - The Alerts page speaks announcements from a first-in first-out queue, one at a time: the live region is cleared, set 50 ms later and held for 500 ms before the next message starts. Two Alerts in one tick or one SSE chunk are both spoken; the cost is a delay of about half a second per queued Alert.
 - A `valueString` Observation has no unit and so raises no Alert. Devices send vitals as `valueQuantity`.
 - A parked row stops its aggregate. That is deliberate (order must not break), and the metric and log say when it happens.

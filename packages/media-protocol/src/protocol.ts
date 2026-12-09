@@ -12,6 +12,13 @@ export const VIEWER_SUBPROTOCOL = 'teleward.media.v1';
  */
 export const BEARER_SUBPROTOCOL_PREFIX = 'teleward.bearer.';
 
+/**
+ * A viewer or an uploader that is part of a trace offers its W3C `traceparent` the same way, as
+ * `teleward.traceparent.<traceparent>` (the value is made of token characters only). The gateway never selects it and
+ * continues the trace from it with a span of its own.
+ */
+export const TRACEPARENT_SUBPROTOCOL_PREFIX = 'teleward.traceparent.';
+
 /** Stream ids are lowercase slugs, for example `bed-1`. Anchored, with one quantified class: linear on any input. */
 export const StreamId = z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,62}$/));
 export type StreamId = z.infer<typeof StreamId>;
@@ -25,7 +32,7 @@ export type StreamRole = 'ingest' | 'viewer';
 export const Rendition = z.enum(['360p', '720p']);
 export type Rendition = z.infer<typeof Rendition>;
 
-/** The Rendition a path without a rendition segment names, so the ticket 10 paths keep working. */
+/** The Rendition a path without a rendition segment names, so the paths without a rendition keep working. */
 export const DEFAULT_RENDITION: Rendition = '360p';
 
 const PATH_PREFIX: Record<StreamRole, string> = { ingest: '/ingest/', viewer: '/streams/' };
@@ -87,7 +94,7 @@ export function decodeViewerMessage(text: string): ViewerMessage | undefined {
 /** The MIME type for `MediaSource.isTypeSupported` and `addSourceBuffer`. */
 export const mimeTypeOf = (codec: AvcCodec): string => `video/mp4; codecs="${codec}"`;
 
-// The patient webcam path (ticket 21). A consultation's Stream is not a Bed: its producer is the patient's browser, so it
+// The patient webcam path (ADR 0015). A consultation's Stream is not a Bed: its producer is the patient's browser, so it
 // has its own paths, its own map in the gateway and its own authorization (the api decides who may touch an Encounter).
 
 /** The WebSocket subprotocol a patient's browser offers on `/upload/<encounterId>`; the gateway selects it. */

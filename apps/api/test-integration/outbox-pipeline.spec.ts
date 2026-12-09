@@ -14,7 +14,7 @@ import {
 	createRelayClient,
 	relayOnce,
 	startOutboxRelay,
-} from '../src/monitoring/outbox-relay.js';
+} from '../src/infrastructure/messaging/outbox-relay.js';
 import { createDatabase } from '../src/infrastructure/persistence/database.js';
 import { createAlertNotifier, notify } from '../../functions/src/alert-notifier/handler.js';
 import { type ClinicalStack, CLINICIAN, startClinicalStack } from './support/clinical-stack.js';
@@ -290,6 +290,28 @@ describe('alert pipeline on floci', () => {
 			expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent });
 		});
 
+		it('keeps a valid traceparent when the stored tracestate is not a string', async () => {
+			propagation.disable();
+			await observe('Heart rate', '158');
+			await stack.pool.query('UPDATE outbox SET trace_context = $1', [
+				JSON.stringify({ traceparent, tracestate: { not: 'a string' } }),
+			]);
+			const { sent, spy } = detailsSentBy();
+			await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+			expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent });
+		});
+
+		it('carries no traceparent when the stored one is not valid', async () => {
+			propagation.disable();
+			await observe('Heart rate', '159');
+			await stack.pool.query('UPDATE outbox SET trace_context = $1', [
+				JSON.stringify({ traceparent: `${traceparent}\n` }),
+			]);
+			const { sent, spy } = detailsSentBy();
+			await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+			expect(JSON.parse(sent[0]!)).not.toHaveProperty('traceparent');
+		});
+
 		it('records the failure on the publish span of a batch EventBridge never accepted', async () => {
 			const exporter = new InMemorySpanExporter();
 			trace.setGlobalTracerProvider(new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] }));
@@ -409,7 +431,7 @@ const eventsOfOneAlert = async () => {
 	return { raised: raised!, acknowledged: acknowledged!, alertId: id };
 };
 
-describe('order per aggregate (G-03)', () => {
+describe('order per aggregate', () => {
 	it('gives concurrent writers of one aggregate distinct, gapless versions, and each aggregate its own count', async () => {
 		await Promise.all([
 			...Array.from({ length: 20 }, (_, n) => writeOutboxRow('one', n)),
@@ -767,7 +789,7 @@ describe('relay runner', () => {
 describe('rows written before the version existed in the payload', () => {
 	it('publishes a pre-migration row with its column version, and the notifier accepts it', async () => {
 		await observe('Heart rate', '150');
-		// The shape a row had before ticket 11 added `aggregateversion` to the payload.
+		// The shape a row had before the payload carried `aggregateversion`.
 		await stack.pool.query("UPDATE outbox SET payload = payload - 'aggregateversion'");
 		const [legacy] = await rows<{ payload: object; aggregate_version: number }>('SELECT * FROM outbox');
 		expect(legacy!.payload).not.toHaveProperty('aggregateversion');

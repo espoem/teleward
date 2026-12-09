@@ -33,6 +33,7 @@ import {
 	DescribeDBSnapshotsCommand,
 	RDSClient,
 } from '@aws-sdk/client-rds';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { assertLocalEndpoint } from './endpoint-guard.ts';
 import {
@@ -341,7 +342,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 					dryRun: values['dry-run'],
 					deadlineMs: deadlineMinutes * 60_000,
 					pollMs: 15_000,
-					clock: { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
+					clock: { now: () => Date.now(), sleep: (ms) => sleep(ms) },
 					log: (line) => console.log(line),
 				}),
 			);

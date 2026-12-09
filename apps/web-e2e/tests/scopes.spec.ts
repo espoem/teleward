@@ -86,7 +86,7 @@ test.describe('a user in two role groups', () => {
 	});
 });
 
-// Gap G-06 on a deployed stack: real Cognito must hold a clinician at the hosted login until the TOTP code is given.
+// On a deployed stack: real Cognito must hold a clinician at the hosted login until the TOTP code is given.
 test.describe('the hosted login on a deployed pool', () => {
 	test.skip(!remote, 'floci never asks for a second factor (docs/adr/0003)');
 

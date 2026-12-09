@@ -160,14 +160,16 @@ describe('patient compartment (F2)', () => {
 		}
 
 		const patients = await call('GET', '/fhir/Patient', token);
-		expect(patients.body.entry.map((entry: any) => entry.resource.id)).toEqual([mine.id]);
+		expect(patients.body.entry.map((entry: { resource: { id: string } }) => entry.resource.id)).toEqual([mine.id]);
 		expect(patients.body.total).toBe(1);
 		// Asking for another patient's records through a search parameter returns nothing.
 		const stolen = await call('GET', `/fhir/Encounter?patient=${other.id}`, token);
 		expect(stolen.body.total).toBe(0);
 		expect(stolen.body.entry).toBeUndefined();
 		const own = await call('GET', '/fhir/Observation', token);
-		expect(own.body.entry.map((entry: any) => entry.resource.id)).toEqual([myObservation.body.id]);
+		expect(own.body.entry.map((entry: { resource: { id: string } }) => entry.resource.id)).toEqual([
+			myObservation.body.id,
+		]);
 	});
 
 	it('gives a patient token with no linked Patient a 403 on every read', async () => {
@@ -491,8 +493,8 @@ describe('search, Bundle and paging (F7, F10)', () => {
 			const response: any = await fetch(url, { headers: { authorization: `Bearer ${doctor}` } }).then((r) => r.json());
 			expect(response.total).toBe(5);
 			sizes.push(response.entry.length);
-			seen.push(...response.entry.map((entry: any) => entry.resource.id));
-			url = response.link.find((link: any) => link.relation === 'next')?.url;
+			seen.push(...response.entry.map((entry: { resource: { id: string } }) => entry.resource.id));
+			url = response.link.find((link: { relation: string; url: string }) => link.relation === 'next')?.url;
 		}
 		expect(sizes).toEqual([2, 2, 1]);
 		expect(seen).toEqual(created.toReversed());
@@ -574,7 +576,7 @@ describe('search, Bundle and paging (F7, F10)', () => {
 	it('serves the CapabilityStatement with versioning and the search parameters', async () => {
 		const response = await call('GET', '/fhir/metadata', readOnly);
 		expect(response.status).toBe(200);
-		expect(response.body.rest[0].resource.map((resource: any) => resource.type)).toEqual([
+		expect(response.body.rest[0].resource.map((resource: { type: string }) => resource.type)).toEqual([
 			'Patient',
 			'Encounter',
 			'Observation',

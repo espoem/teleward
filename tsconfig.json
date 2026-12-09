@@ -22,6 +22,9 @@
 			"path": "./packages/media-protocol"
 		},
 		{
+			"path": "./packages/runtime"
+		},
+		{
 			"path": "./packages/monitoring-protocol"
 		},
 		{

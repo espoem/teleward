@@ -13,9 +13,9 @@ export interface AlertNotificationsProps {
 	code: lambda.Code;
 	/** Environment for the function, including DATABASE_URL. The deploy ticket supplies it from a secret. */
 	environment: Record<string, string>;
-	/** Lambda layers, such as the ADOT layer (ticket 17). */
+	/** Lambda layers, such as the ADOT layer (ADR 0016). */
 	layers?: lambda.ILayerVersion[];
-	/** Run in the VPC that holds the database (ticket 17). Unset, the function runs outside any VPC. */
+	/** Run in the VPC that holds the database (ADR 0016). Unset, the function runs outside any VPC. */
 	network?: FunctionNetwork;
 	/** The bus the api's outbox relay publishes to (`EVENT_BUS_NAME`). */
 	eventBus: events.IEventBus;

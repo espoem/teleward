@@ -72,7 +72,7 @@ export async function afterPassword(
  * Runs the authorization-code flow with PKCE against the hosted login without the web app, so a test can
  * craft the `scope` parameter. Returns the access token. Real Cognito answers the password with a second-factor
  * form; floci never does. Against a deployed stack (`E2E_REMOTE=1`) the form must appear for an enrolled account,
- * so a pool that skipped MFA fails here instead of passing silently (gap G-06).
+ * so a pool that skipped MFA fails here instead of passing silently.
  */
 export async function signInRequesting(
 	account: Pick<Account, 'email' | 'password' | 'totpSecret'>,

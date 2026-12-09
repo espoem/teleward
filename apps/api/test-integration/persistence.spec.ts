@@ -10,7 +10,7 @@ import {
 	TELEWARD_MIGRATIONS_ADVISORY_LOCK_KEY,
 } from '../src/infrastructure/persistence/database.js';
 import { appendToOutbox } from '../src/infrastructure/persistence/outbox.js';
-import { PatientMapper, type PatientEntity } from '../src/infrastructure/persistence/patient-mapper.js';
+import { createClinicalRepositories } from '../src/clinical/infrastructure/clinical-store.js';
 import {
 	appointments,
 	clinicalPatients,
@@ -111,24 +111,17 @@ describe('PostgreSQL 18.7 Persistence Integration', () => {
 		const db = createDatabase(pool);
 
 		try {
-			const entity: PatientEntity = {
-				id: crypto.randomUUID(),
-				name: 'Alice Springs',
-				birthDate: '1992-05-14',
-				createdAt: new Date(),
-			};
+			// The real path: the repository inserts the values and maps the row back to the domain Patient.
+			const patients = createClinicalRepositories(db).patients;
+			const stored = await patients.insert({ name: 'Alice Springs', birthDate: '1992-05-14' });
+			const found = await patients.get(stored.id, { kind: 'all' });
 
-			const rowData = PatientMapper.toPersistence(entity);
-			await db.insert(clinicalPatients).values(rowData);
-
-			const [selected] = await db.select().from(clinicalPatients).where(eq(clinicalPatients.id, entity.id));
-
-			expect(selected).toBeDefined();
-			const mappedDomain = PatientMapper.toDomain(selected!);
-			expect(mappedDomain.id).toBe(entity.id);
-			expect(mappedDomain.name).toBe(entity.name);
-			expect(mappedDomain.birthDate).toBe(entity.birthDate);
-			expect(mappedDomain.createdAt.toISOString()).toBe(entity.createdAt.toISOString());
+			expect(found).toEqual(stored);
+			expect(found).toMatchObject({ name: 'Alice Springs', birthDate: '1992-05-14', version: 1 });
+			expect(found?.createdAt).toBeInstanceOf(Date);
+			expect(Object.isFrozen(found)).toBe(true);
+			const [row] = await db.select().from(clinicalPatients).where(eq(clinicalPatients.id, stored.id));
+			expect(row?.name).toBe('Alice Springs');
 		} finally {
 			await pool.end();
 		}

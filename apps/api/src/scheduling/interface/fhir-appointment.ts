@@ -3,16 +3,10 @@ import * as z from 'zod/mini';
 import { DEFAULT_TRIAGE_URGENCY, SLOT_MINUTES, slotEnd, type AppointmentStatus } from '@teleward/domain';
 import type { AccessTokenVerifier } from '@teleward/identity';
 import { bookAppointmentRequest, fieldErrors } from '@teleward/scheduling-protocol';
-import {
-	decodeCursor,
-	DEFAULT_PAGE_SIZE,
-	encodeCursor,
-	MAX_PAGE_SIZE,
-} from '../../infrastructure/persistence/paging.js';
-import { accessTokenOf } from '../../interface/http/compartment.js';
-import { sendFhir, sendOutcome } from '../../interface/http/fhir-outcome.js';
+import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, MAX_PAGE_SIZE } from '../../shared/paging.js';
+import { accessTokenOf } from '../../interface/http/access-token.js';
+import { issuePaths, ResourceId, sendFhir, sendOutcome } from '../../interface/http/fhir-outcome.js';
 import { baseUrl, nextUrl } from '../../interface/http/fhir-bundle.js';
-import { issuePaths, ResourceId } from '../../interface/http/fhir-schemas.js';
 import { etagOf, parseIfMatch } from '../../interface/http/if-match.js';
 import { requireScope } from '../../interface/http/require-scope.js';
 import { mayRead, type Actor } from '../application/actor.js';

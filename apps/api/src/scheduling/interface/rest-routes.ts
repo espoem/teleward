@@ -10,7 +10,7 @@ import {
 	type PatientEvent,
 } from '@teleward/scheduling-protocol';
 import { slotEnd } from '@teleward/domain';
-import { accessTokenOf } from '../../interface/http/compartment.js';
+import { accessTokenOf } from '../../interface/http/access-token.js';
 import { sendProblem } from '../../interface/http/problem.js';
 import { requireScope } from '../../interface/http/require-scope.js';
 import type { LoggedEvent, StreamHub } from '../../interface/sse/stream-hub.js';
@@ -44,7 +44,7 @@ const handle =
 		}
 	};
 
-export function toBooked(record: AppointmentRecord): BookedAppointment {
+function toBooked(record: AppointmentRecord): BookedAppointment {
 	return {
 		id: record.id,
 		stationId: record.stationId,

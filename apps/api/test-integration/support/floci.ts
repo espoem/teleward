@@ -13,7 +13,7 @@ import {
 	SQSClient,
 } from '@aws-sdk/client-sqs';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
-import { EVENT_SOURCE } from '../../src/monitoring/outbox-relay.js';
+import { EVENT_SOURCE } from '../../src/infrastructure/messaging/outbox-relay.js';
 
 const REGION = 'eu-north-1';
 

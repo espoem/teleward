@@ -5,8 +5,8 @@
 
 ## Context
 
-Ticket 17 deploys teleward to ECS Express Mode in eu-north-1: web, api and media-gateway share one
-ALB, RDS PostgreSQL 18.7 holds the data, and Cognito owns identity. Ticket 18 must demonstrate the
+This slice deploys teleward to ECS Express Mode in eu-north-1: web, api and media-gateway share one
+ALB, RDS PostgreSQL 18.7 holds the data, and Cognito owns identity. The Kubernetes slice must demonstrate the
 same system on Kubernetes without paying for a cluster. Issue 16 resolved the scope: a Helm chart per
 repo, deployed to kind locally and in a CI smoke job, with EKS as a runbook only. Issue 18 proved that
 the Express ALB keeps WebSocket and SSE connections alive only while traffic is under 60 seconds of
@@ -117,11 +117,11 @@ handler without weakening authorization or embedding a token in the repository.
 
 ## Consequences
 
-- Two deployment descriptions to keep in step: the CDK stack (ticket 17) and this chart. Both are
-  intended to use the same images and ports, so drift is limited to infrastructure. Ticket 17 fills
+- Two deployment descriptions to keep in step: the CDK stack (the deploy slice, ADR 0016) and this chart. Both are
+  intended to use the same images and ports, so drift is limited to infrastructure. The deploy slice fills
   the `@sha256:REPLACE_WITH_MULTIARCH_DIGEST` placeholders in `values-eks.yaml` when it publishes the
   multi-arch images; until then the chart refuses to render that profile (`templates/guards.yaml`) and
-  the owner note in the file points to ticket 17.
+  the owner note in the file points to the deploy slice.
 - The `web` image depends on `@react-router/serve` tracking the React Router version; Renovate keeps
   both at 8.5.3.
 - The EKS path is documented, not executed. Costs in the runbook are estimates; the owner checks the
@@ -129,6 +129,6 @@ handler without weakening authorization or embedding a token in the repository.
 - kind's kindnet enforces NetworkPolicy, so the local smoke proves the default-deny and the allows,
   including web to api through `/en/directory`. EKS enforces them only with the vpc-cni setting above;
   no second CNI is installed in CI.
-- The Gateway also routes `/appointments` (the patient WaitingRoom SSE of ticket 15) with no request deadline.
+- The Gateway also routes `/appointments` (the patient WaitingRoom SSE of ADR 0011) with no request deadline.
 - The smoke issuer and dev Secrets exist only when `smoke.enabled` or `local.enabled` is true; the
   EKS profile renders neither.

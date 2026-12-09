@@ -5,12 +5,12 @@
 
 ## Context
 
-teleward requires structured persistence for its bounded contexts (Identity, Scheduling, Clinical, Monitoring, Directory) and transactional outbox event publishing. The project uses PostgreSQL 18.7 across all environments (local Podman/Docker, Testcontainers, and AWS RDS in eu-north-1) for engine parity. Ticket 28 / issue 28 raised the spike question of whether Drizzle ORM and drizzle-kit `1.0.0-rc.6` generate and apply migrations cleanly against PostgreSQL 18.7.
+teleward requires structured persistence for its bounded contexts (Identity, Scheduling, Clinical, Monitoring, Directory) and transactional outbox event publishing. The project uses PostgreSQL 18.7 across all environments (local Podman/Docker, Testcontainers, and AWS RDS in eu-north-1) for engine parity. The persistence spike raised the question of whether Drizzle ORM and drizzle-kit `1.0.0-rc.6` generate and apply migrations cleanly against PostgreSQL 18.7.
 
 ## Decision
 
 - **Drizzle ORM and drizzle-kit `1.0.0-rc.6` on `pg` (node-postgres).** Exact pins are used. Drizzle schema is located in `apps/api/src/infrastructure/persistence/schema.ts` following Clean Architecture, keeping persistence concerns strictly within the infrastructure layer.
-- **PostgreSQL 18.7 verification (ticket 28 resolved).** Verified that `drizzle-kit generate` produces clean PostgreSQL DDL and Drizzle's `migrate()` applies migrations against `docker.io/library/postgres:18.7-alpine` under Testcontainers and compose. Drizzle config loads seamlessly under TypeScript 7 / Node 26.
+- **PostgreSQL 18.7 verification (spike resolved).** Verified that `drizzle-kit generate` produces clean PostgreSQL DDL and Drizzle's `migrate()` applies migrations against `docker.io/library/postgres:18.7-alpine` under Testcontainers and compose. Drizzle config loads seamlessly under TypeScript 7 / Node 26.
 - **Bounded context tables.** To prove schema design and migrations, minimal concrete tables were implemented for all five bounded contexts:
   - `identity_users` (Identity)
   - `scheduling_appointments` (Scheduling)
@@ -25,4 +25,4 @@ teleward requires structured persistence for its bounded contexts (Identity, Sch
 
 - Schema changes require generating migration SQL with `pnpm --filter ./apps/api exec drizzle-kit generate --config drizzle.config.ts` (from the repository root), and committing the migration folder.
 - Production and local start scripts can execute `runMigrations(db)` deterministically before accepting traffic or run `nx run api:migrate`.
-- Ticket 28 is fully closed with positive proof on PostgreSQL 18.7.
+- The spike is fully closed with positive proof on PostgreSQL 18.7.

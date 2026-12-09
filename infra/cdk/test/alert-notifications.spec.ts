@@ -41,7 +41,7 @@ describe('AlertNotifications synth', () => {
 	});
 
 	// F5: floci cannot run the event source mapping, so synthesis is the proof that it is wired as the notifier
-	// needs. Verifying it on real AWS belongs to the deploy slice (ticket 17); see ADR 0009.
+	// needs. Verifying it on real AWS belongs to the AWS deploy (ADR 0016); see ADR 0009.
 	it('maps this queue to this function, ten messages at a time, with ReportBatchItemFailures', () => {
 		const mappings = Object.values(template.findResources('AWS::Lambda::EventSourceMapping'));
 		expect(mappings).toHaveLength(1);

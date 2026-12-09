@@ -13,3 +13,6 @@ export {
 	type Role,
 } from './identity/scopes.js';
 export * from './scheduling/index.js';
+export * from './clinical/index.js';
+export * from './directory/index.js';
+export * from './monitoring/index.js';

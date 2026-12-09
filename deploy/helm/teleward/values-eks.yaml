@@ -3,7 +3,7 @@
 # Secrets Manager and mirrored into Kubernetes Secrets by the cluster's existing secret workflow;
 # only their names appear here. Replace the placeholders before templating.
 #
-# Owner note: ticket 17 (ECS Express) fills in the images.* digests (`@sha256:<64 hex>`) when it publishes the
+# Owner note: the AWS deploy (ECS Express, ADR 0016) fills in the images.* digests (`@sha256:<64 hex>`) when it publishes the
 # multi-arch images. Until then every REPLACE_WITH placeholder below makes `helm template` and `helm install`
 # fail (templates/guards.yaml), so this profile cannot be deployed with a placeholder by accident.
 local:

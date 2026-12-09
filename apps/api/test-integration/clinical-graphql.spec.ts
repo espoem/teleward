@@ -73,7 +73,7 @@ describe('access (F1)', () => {
 	it('gives a patient token only its own Patient and a patient token with no link an error', async () => {
 		const [mine, other] = await seedPatients(production, 2, 'Scoped');
 		const own = await persistedPage(production, await production.patientToken(PATIENT, mine!), { first: 50 });
-		expect(own.body.data.patients.edges.map((edge: any) => edge.node.id)).toEqual([mine]);
+		expect(own.body.data.patients.edges.map((edge: { node: { id: string } }) => edge.node.id)).toEqual([mine]);
 		expect(own.body.data.patients.totalCount).toBe(1);
 		expect(JSON.stringify(own.body)).not.toContain(other);
 		const unlinked = await persistedPage(production, await production.token(PATIENT), { first: 50 });
@@ -149,14 +149,16 @@ describe('Relay connections and keyset cursors (F7, F12)', () => {
 		const tag = `Relay${Date.now()}`;
 		const ids = await seedPatients(production, 5, tag);
 		const first = await persistedPage(production, doctor, { first: 2 });
-		expect(first.body.data.patients.edges.map((edge: any) => edge.node.id)).toEqual(ids.toReversed().slice(0, 2));
+		expect(first.body.data.patients.edges.map((edge: { node: { id: string } }) => edge.node.id)).toEqual(
+			ids.toReversed().slice(0, 2),
+		);
 		expect(first.body.data.patients.pageInfo.hasNextPage).toBe(true);
 
 		const seen: string[] = [];
 		let after: string | null = null;
 		for (let pages = 0; pages < 100; pages++) {
 			const page: any = await persistedPage(production, doctor, { first: 2, after });
-			seen.push(...page.body.data.patients.edges.map((edge: any) => edge.node.id));
+			seen.push(...page.body.data.patients.edges.map((edge: { node: { id: string } }) => edge.node.id));
 			if (!page.body.data.patients.pageInfo.hasNextPage) break;
 			after = page.body.data.patients.pageInfo.endCursor;
 		}

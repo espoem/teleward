@@ -5,7 +5,7 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import { RemovalPolicy } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 
-/** Express Mode's smallest task: 0.25 vCPU and 0.5 GiB, one task, no scaling out (ticket 17, cost). */
+/** Express Mode's smallest task: 0.25 vCPU and 0.5 GiB, one task, no scaling out (ADR 0016, cost). */
 const TASK_CPU = '256';
 const TASK_MEMORY = '512';
 

@@ -34,6 +34,13 @@ function synth(context: Record<string, unknown> = {}) {
 	return { app, stack, registry, template: Template.fromStack(stack), registryTemplate: Template.fromStack(registry) };
 }
 
+/** A listener-rule condition as CloudFormation renders it; each rule fills one of the two configs. */
+interface RuleCondition {
+	Field?: string;
+	PathPatternConfig?: { Values: string[] };
+	HostHeaderConfig?: { Values: string[] };
+}
+
 const values = (resources: Record<string, unknown>) =>
 	Object.values(resources) as { Type: string; Properties: Record<string, any>; DeletionPolicy?: string }[];
 
@@ -230,14 +237,14 @@ describe('ECS Express Mode: web, api and media-gateway', () => {
 		expect(rules).toHaveLength(2);
 		const paths = rules.flatMap(
 			(rule) =>
-				rule.Properties['Conditions'].find((condition: any) => condition.Field === 'path-pattern').PathPatternConfig
-					.Values,
+				rule.Properties['Conditions'].find((condition: RuleCondition) => condition.Field === 'path-pattern')
+					.PathPatternConfig.Values,
 		);
 		expect([...paths].toSorted()).toEqual(API_PATHS_ON_WEB_ORIGIN.map((path) => `${path}*`).toSorted());
 		expect(paths).toContain('/rum*');
 		for (const rule of rules) {
 			const count = rule.Properties['Conditions'].flatMap(
-				(condition: any) => condition.PathPatternConfig?.Values ?? condition.HostHeaderConfig?.Values,
+				(condition: RuleCondition) => condition.PathPatternConfig?.Values ?? condition.HostHeaderConfig?.Values,
 			).length;
 			expect(count).toBeLessThanOrEqual(5);
 			expect(rule.Properties['Actions'][0].Type).toBe('forward');
@@ -511,7 +518,7 @@ describe('log groups and the ADOT layer', () => {
 		expect(outputs).toEqual(expect.arrayContaining(['ManagedCertificateArns', 'ManagedAlarmArns']));
 	});
 
-	// The G-17 smoke reads this group for the line that proves the valid event was applied.
+	// The alert-pipeline smoke reads this group for the line that proves the valid event was applied.
 	it('outputs the notifier log group the smoke reads', () => {
 		const output = template.toJSON().Outputs['AlertNotifierLogGroup'];
 		expect(output).toBeDefined();

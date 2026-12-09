@@ -12,6 +12,9 @@
 	"include": ["*.ts", "*.mts", "../deploy/web-runtime-config.ts"],
 	"references": [
 		{
+			"path": "../packages/runtime"
+		},
+		{
 			"path": "../packages/domain"
 		},
 		{

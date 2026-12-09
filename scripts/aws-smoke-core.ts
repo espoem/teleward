@@ -117,7 +117,7 @@ export interface MfaConfig {
 	SoftwareTokenMfaConfiguration?: { Enabled?: boolean | undefined } | undefined;
 }
 
-/** The hosted login must be able to ask a clinician for TOTP: MFA required pool-wide and the software token on (G-06). */
+/** The hosted login must be able to ask a clinician for TOTP: MFA required pool-wide and the software token on. */
 export function judgeMfa(mfa: MfaConfig): string[] {
 	const problems: string[] = [];
 	if (mfa.MfaConfiguration !== 'ON')
@@ -128,7 +128,7 @@ export function judgeMfa(mfa: MfaConfig): string[] {
 
 /**
  * The pool as the update restates it: every restated field, the pre-token trigger and the MFA configuration, which
- * UpdateUserPool can reset without touching a field DescribeUserPool lists. Gap G-18 item 3.
+ * UpdateUserPool can reset without touching a field DescribeUserPool lists. The pool snapshot comparison relies on it.
  */
 export function poolSnapshot(pool: UserPoolType, mfa: MfaConfig): Record<string, unknown> {
 	const fields = Object.fromEntries(RESTATED.filter((key) => pool[key] !== undefined).map((key) => [key, pool[key]]));
