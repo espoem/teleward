@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '@teleward/runtime/loopback';
+import { isLoopbackHost } from '../packages/runtime/src/loopback.ts';
 
 /**
  * Whether a URL is the exact origin of a service on this machine: one of the given protocols, `localhost` or

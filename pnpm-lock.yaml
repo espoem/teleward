@@ -816,9 +816,6 @@ importers:
       '@aws-sdk/client-resource-groups-tagging-api':
         specifier: 3.1170.0
         version: 3.1170.0
-      '@teleward/runtime':
-        specifier: workspace:*
-        version: link:../packages/runtime
     devDependencies:
       '@aws-sdk/client-cloudformation':
         specifier: 3.1170.0

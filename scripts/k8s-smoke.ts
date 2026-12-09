@@ -9,7 +9,7 @@ import { request as httpsRequest } from 'node:https';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WS from 'ws';
-import { intFrom } from '@teleward/runtime/config';
+import { intFrom } from '../packages/runtime/src/config.ts';
 import { isLoopbackOrigin } from './endpoint-guard.ts';
 import * as z from 'zod/mini';
 

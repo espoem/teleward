@@ -1,7 +1,7 @@
 // Local-only guard for scripts that write to PostgreSQL. It checks the connection pg will really open, not the
 // URL's hostname: a query parameter such as `?host=prod-db.internal` overrides the hostname in pg.
 import type { ClientConfig } from 'pg';
-import { isLoopbackHost } from '@teleward/runtime/loopback';
+import { isLoopbackHost } from '../packages/runtime/src/loopback.ts';
 import { parse } from 'pg-connection-string';
 
 /** Query parameters that point the connection somewhere else than the URL says (libpq and pg spellings). */
