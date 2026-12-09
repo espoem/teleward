@@ -6,6 +6,7 @@ import { readRuns, summarise } from './lighthouse-summary.ts';
 const report = (url: string, lcp: number, cls: number, tbt: number) =>
 	JSON.stringify({
 		finalDisplayedUrl: `http://localhost:4173${url}`,
+		categories: { performance: { score: 0.99 } },
 		audits: {
 			'largest-contentful-paint': { numericValue: lcp },
 			'cumulative-layout-shift': { numericValue: cls },
@@ -31,7 +32,10 @@ describe('the Lighthouse summary', () => {
 
 	it('refuses a report without the three audits', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'lhci-'));
-		writeFileSync(join(dir, 'lhr-1.json'), JSON.stringify({ finalDisplayedUrl: 'http://x/', audits: {} }));
+		writeFileSync(
+			join(dir, 'lhr-1.json'),
+			JSON.stringify({ finalDisplayedUrl: 'http://x/', categories: { performance: { score: 1 } }, audits: {} }),
+		);
 		expect(() => readRuns(dir)).toThrow(/./);
 	});
 });

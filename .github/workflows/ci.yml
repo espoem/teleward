@@ -58,6 +58,11 @@ jobs:
       - run: pnpm exec nx affected -t lint typecheck test build
       - name: Linters and formatters (same as the pre-commit hook)
         run: hk check --all
+      # Unconditional: a change to the README or a doc must not skip these through a cached or unaffected test target.
+      - name: README evidence matches its data, and every relative doc link resolves
+        run: |
+          node scripts/evidence.ts check
+          node scripts/doc-links.ts
       - name: Commit messages follow Conventional Commits
         if: github.event_name == 'pull_request'
         env:
