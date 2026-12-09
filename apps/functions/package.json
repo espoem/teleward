@@ -20,6 +20,7 @@
 		"@opentelemetry/sdk-trace": "3.1.1",
 		"@teleward/domain": "workspace:*",
 		"@teleward/monitoring-protocol": "workspace:*",
+		"@teleward/runtime": "workspace:*",
 		"ajv": "8.20.0",
 		"pg": "8.23.1",
 		"zod": "4.6.7"

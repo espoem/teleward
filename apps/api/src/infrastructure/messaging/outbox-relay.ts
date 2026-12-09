@@ -17,6 +17,8 @@ import {
 import { and, asc, eq, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Traceparent } from '@teleward/monitoring-protocol';
+import * as z from 'zod/mini';
 import type { Database } from '../persistence/database.js';
 import { outbox } from '../persistence/schema.js';
 
@@ -81,8 +83,16 @@ type OutboxRow = typeof outbox.$inferSelect;
  * click continues across the outbox. Every row gets its own span, because the rows of one batch come from different
  * traces. Without an SDK the span is not recorded, but it still carries the stored context on.
  */
+const StoredTrace = z.object({ traceparent: Traceparent, tracestate: z.optional(z.string()) });
+
+/** The trace context stored with a row, or `undefined` when the column is empty or holds anything but a valid one. */
+function storedTraceOf(row: OutboxRow): z.output<typeof StoredTrace> | undefined {
+	const parsed = StoredTrace.safeParse(row.traceContext);
+	return parsed.success ? parsed.data : undefined;
+}
+
 function startPublishSpan(row: OutboxRow, eventBusName: string): Span {
-	const stored = (row.traceContext ?? {}) as Record<string, string>;
+	const stored = storedTraceOf(row) ?? {};
 	return trace.getTracer('teleward-api').startSpan(
 		'outbox.publish',
 		{
@@ -109,7 +119,7 @@ function toEntry(row: OutboxRow, eventBusName: string, now: number, publishSpan:
 	const carrier: Record<string, string> = {};
 	propagation.inject(trace.setSpan(context.active(), publishSpan), carrier);
 	// Without a registered propagator (no SDK) the inject is a no-op: the stored context then travels on unchanged.
-	const traceparent = carrier['traceparent'] ?? (row.traceContext as { traceparent?: string } | null)?.traceparent;
+	const traceparent = carrier['traceparent'] ?? storedTraceOf(row)?.traceparent;
 	return {
 		EventBusName: eventBusName,
 		Source: EVENT_SOURCE,

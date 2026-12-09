@@ -1,9 +1,9 @@
 // Local-only guard for scripts that write to PostgreSQL. It checks the connection pg will really open, not the
 // URL's hostname: a query parameter such as `?host=prod-db.internal` overrides the hostname in pg.
 import type { ClientConfig } from 'pg';
+import { isLoopbackHost } from '@teleward/runtime/loopback';
 import { parse } from 'pg-connection-string';
 
-const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
 /** Query parameters that point the connection somewhere else than the URL says (libpq and pg spellings). */
 const REDIRECTING_PARAMETERS: ReadonlySet<string> = new Set(['host', 'hostaddr', 'service', 'socket', 'db']);
 
@@ -28,7 +28,7 @@ export function localDatabaseConfig(databaseUrl: string): ClientConfig {
 		}
 	}
 	const config = parse(databaseUrl);
-	if (!config.host || !LOCAL_HOSTS.has(config.host.toLowerCase())) {
+	if (!config.host || !isLoopbackHost(config.host.toLowerCase())) {
 		throw new Error('Refusing to use a database that is not on this machine.');
 	}
 	return {

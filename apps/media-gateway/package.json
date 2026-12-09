@@ -5,15 +5,14 @@
 	"type": "module",
 	"scripts": {
 		"lint": "oxlint --deny-warnings src test-support test-integration",
-		"start": "node --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js"
+		"start": "node --import @teleward/runtime/lifecycle --import ./dist/telemetry.js dist/main.js"
 	},
 	"dependencies": {
-		"@opentelemetry/exporter-trace-otlp-http": "0.301.2",
 		"@opentelemetry/instrumentation-http": "0.301.2",
-		"@opentelemetry/sdk-node": "0.301.2",
 		"@teleward/ffmpeg": "workspace:*",
 		"@teleward/identity": "workspace:*",
 		"@teleward/media-protocol": "workspace:*",
+		"@teleward/runtime": "workspace:*",
 		"@teleward/scheduling-protocol": "workspace:*",
 		"pino": "10.4.0",
 		"rate-limiter-flexible": "11.6.1",

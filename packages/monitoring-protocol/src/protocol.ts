@@ -107,6 +107,14 @@ export const SpanId = z.string().check(z.regex(/^(?!0{16}$)[0-9a-f]{16}$/));
 /** `version-traceid-parentid-flags`: the same ids as above, and any version but `ff`. */
 const TRACEPARENT = /^(?!ff)[0-9a-f]{2}-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/;
 
+/**
+ * A W3C `traceparent`, in the shape the propagator would accept: anchored (a trailing newline fails), lower-case hex,
+ * no all-zero ids, never version `ff`. Every place that takes a trace context from outside (the CloudEvent, an outbox
+ * row, a WebSocket handshake, an SSE request) validates it with this one schema.
+ */
+export const Traceparent = z.string().check(z.regex(TRACEPARENT));
+export type Traceparent = z.infer<typeof Traceparent>;
+
 const cloudEvent = {
 	specversion: z.literal('1.0'),
 	/** The outbox row id. It stays the same however often the relay publishes the row, so consumers deduplicate on it. */
@@ -120,7 +128,7 @@ const cloudEvent = {
 	 * W3C trace context of the request that raised the event (CloudEvents distributed tracing extension). The shape is
 	 * the one the propagator would accept: version `ff`, an all-zero trace id and an all-zero parent id are invalid.
 	 */
-	traceparent: z.optional(z.string().check(z.regex(TRACEPARENT))),
+	traceparent: z.optional(Traceparent),
 };
 
 /** The CloudEvents 1.0 envelope of an Alert event, as the outbox relay publishes it and the notifier reads it. */

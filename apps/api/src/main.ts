@@ -3,7 +3,7 @@ import { httpConfigWarnings, loadHttpConfig, loadMonitoringConfig, loadRelayConf
 import { createRelayClient, startOutboxRelay, type RelayRunner } from './infrastructure/messaging/outbox-relay.js';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { createApiServer } from './server.js';
-import { onStopRequested } from './lifecycle.js';
+import { onStopRequested } from '@teleward/runtime/lifecycle';
 import { createShutdown } from './shutdown.js';
 import { loadTriageConfig } from './triage/config.js';
 
@@ -21,7 +21,7 @@ let relay: RelayRunner | undefined;
 // Aborted by the first signal: a startup migration that waits for the lock must not keep the process alive.
 const startup = new AbortController();
 
-// `dist/lifecycle.js`, the first preload, already caught any signal that came while modules loaded; a signal during
+// `@teleward/runtime/lifecycle`, the first preload, already caught any signal that came while modules loaded; a signal during
 // the startup migrations also drains, and one that came earlier is answered here at once.
 const shutdown = createShutdown(server, pool, () => process.emit('teleward:drained'), {
 	abortStartup: () => startup.abort(new Error('shutting down')),

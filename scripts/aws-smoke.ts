@@ -16,6 +16,7 @@ import {
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { DeleteMessageBatchCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import * as z from 'zod/mini';
 import { STACK_NAME } from './aws-teardown-core.ts';
@@ -33,7 +34,6 @@ import {
 } from './aws-smoke-core.ts';
 
 const REGION = 'eu-north-1';
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function outputsOf(stack: string): Promise<StackOutputs> {
 	const { Stacks } = await new CloudFormationClient({ region: REGION }).send(

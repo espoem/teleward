@@ -3,11 +3,14 @@
 // access token and asserts the public seams (page, health, the web to api Directory fetch, SSE heartbeat, WS upgrade refusal).
 // No credential is committed and no application auth code is changed.
 import { createSign, generateKeyPairSync } from 'node:crypto';
+import { text as readText } from 'node:stream/consumers';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WS from 'ws';
+import { intFrom } from '@teleward/runtime/config';
+import { isLoopbackOrigin } from './endpoint-guard.ts';
 import * as z from 'zod/mini';
 
 const root = new URL('../', import.meta.url);
@@ -22,9 +25,6 @@ const STATION = 'icu-1';
 /** The Directory page is server-rendered: its loader makes the web pod call the api in-cluster. */
 export const directoryPath = '/en/directory';
 
-// Only these exact loopback forms count as a local port-forward. No userinfo, path, query or look-alike host.
-const LOOPBACK_GATEWAY = /^https?:\/\/(localhost|127\.0\.0\.1):[0-9]+\/?$/;
-
 // A compact JWS: three base64url segments. The token comes from Cognito on EKS or from `init` locally.
 const JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
@@ -38,7 +38,7 @@ const SmokeEnv = z.object({
 		'http://127.0.0.1:8080',
 	),
 	HOST_HEADER: z.prefault(z.string().check(z.minLength(1), z.regex(/^[a-z0-9.-]+$/)), 'teleward.local'),
-	SMOKE_TIMEOUT_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(1000), z.maximum(120_000)), 30_000),
+	SMOKE_TIMEOUT_MS: intFrom(30_000, 1000, 120_000),
 	// The signed-in EKS check uses a real Cognito access token; it is never logged.
 	SMOKE_BEARER_TOKEN: z.optional(z.string().check(z.regex(JWT))),
 	// The default only talks to a port-forward on loopback. A remote Gateway needs an explicit opt-in.
@@ -47,7 +47,7 @@ const SmokeEnv = z.object({
 
 export function smokeEnv(source: NodeJS.ProcessEnv = process.env): z.output<typeof SmokeEnv> {
 	const env = z.parse(SmokeEnv, source);
-	const loopback = LOOPBACK_GATEWAY.test(env.GATEWAY_URL);
+	const loopback = isLoopbackOrigin(env.GATEWAY_URL, ['http:', 'https:']);
 	if (env.SMOKE_ALLOW_REMOTE_GATEWAY !== '1' && !loopback) {
 		throw new Error(
 			`GATEWAY_URL must point at a loopback Gateway (http://127.0.0.1:8080 or https://127.0.0.1:8443); set SMOKE_ALLOW_REMOTE_GATEWAY=1 only for a deliberate remote https:// endpoint.`,
@@ -137,15 +137,9 @@ function request(
 	});
 }
 
-async function readBody(response: IncomingMessage): Promise<string> {
-	const chunks: Buffer[] = [];
-	for await (const chunk of response) chunks.push(chunk as Buffer);
-	return Buffer.concat(chunks).toString();
-}
-
 async function checkPage(env: z.output<typeof SmokeEnv>): Promise<void> {
 	const response = await request(env, '/');
-	const body = await readBody(response);
+	const body = await readText(response);
 	if (response.statusCode !== 200 || !/<html[\s>]/i.test(body)) {
 		throw new Error(`web page: expected 200 html, got ${response.statusCode}: ${body.slice(0, 200)}`);
 	}
@@ -155,7 +149,7 @@ async function checkPage(env: z.output<typeof SmokeEnv>): Promise<void> {
 async function checkDirectory(env: z.output<typeof SmokeEnv>): Promise<void> {
 	// The web pod's loader fetches the api in-cluster; a NetworkPolicy that blocks it answers 503.
 	const response = await request(env, directoryPath);
-	const body = await readBody(response);
+	const body = await readText(response);
 	if (response.statusCode !== 200) {
 		throw new Error(
 			`directory: expected 200 from the web to api fetch, got ${response.statusCode}: ${body.slice(0, 200)}`,
@@ -166,7 +160,7 @@ async function checkDirectory(env: z.output<typeof SmokeEnv>): Promise<void> {
 
 async function checkHealth(env: z.output<typeof SmokeEnv>): Promise<void> {
 	const response = await request(env, '/health');
-	const body = JSON.parse(await readBody(response)) as { status?: string; database?: string };
+	const body = JSON.parse(await readText(response)) as { status?: string; database?: string };
 	if (response.statusCode !== 200 || body.status !== 'ok' || body.database !== 'up') {
 		throw new Error(`api health: expected 200 ok/up, got ${response.statusCode}: ${JSON.stringify(body)}`);
 	}
@@ -179,7 +173,7 @@ async function checkSse(env: z.output<typeof SmokeEnv>, token: string): Promise<
 		accept: 'text/event-stream',
 	});
 	if (response.statusCode !== 200) {
-		const body = await readBody(response);
+		const body = await readText(response);
 		throw new Error(`SSE: expected an open 200 stream, got ${response.statusCode}: ${body.slice(0, 200)}`);
 	}
 	const chunks: string[] = [];

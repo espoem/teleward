@@ -29,7 +29,7 @@ The password is `TelewardLocal1!` unless `TELEWARD_LOCAL_PASSWORD` is set. floci
 
 ```sh
 pnpm nx run api:build
-node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+node --env-file=.env.local --import ./packages/runtime/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 pnpm --filter @teleward/web dev
 ```
 

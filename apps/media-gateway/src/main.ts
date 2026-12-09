@@ -1,4 +1,4 @@
-import { onStopRequested } from './lifecycle.js';
+import { onStopRequested } from '@teleward/runtime/lifecycle';
 import { ensureImage, runFfmpeg, UPLOAD_CEILING } from '@teleward/ffmpeg';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { pino } from 'pino';
