@@ -12,10 +12,10 @@ import {
 	triagePath,
 	type QuotaCode,
 } from '@teleward/scheduling-protocol';
-import { accessTokenOf } from '../interface/http/compartment.js';
+import { accessTokenOf } from '../interface/http/access-token.js';
 import { sendProblem } from '../interface/http/problem.js';
 import { requireScope } from '../interface/http/require-scope.js';
-import { clinicalStores } from '../infrastructure/persistence/clinical-store.js';
+import type { ClinicalModule } from '../clinical/module.js';
 import type { Database } from '../infrastructure/persistence/database.js';
 import { mayWorkStation } from '../scheduling/application/actor.js';
 import { actorOf, CLINICIAN_APPOINTMENT_SCOPE } from '../scheduling/interface/actor-of-token.js';
@@ -40,6 +40,7 @@ const MAX_MESSAGES = 40;
 const MAX_USER_TEXT = 2000;
 export interface TriageDeps {
 	db: Database;
+	clinical: ClinicalModule;
 	scheduling: SchedulingModule;
 	quota: DailyQuota;
 	/** Absent when no OpenRouter key is set: the route answers 503 after the limits and the auth. */
@@ -190,7 +191,6 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 	}
 
 	const { config } = deps;
-	const observations = clinicalStores(deps.db).observations;
 	const tools = createTriageTools(
 		{ actor, subject, appointment, proposalToken },
 		{
@@ -198,7 +198,7 @@ async function converse(req: Request, res: Response, deps: TriageDeps, open: Set
 			proposals,
 			now: deps.scheduling.now,
 			recentObservations: async (patientId, limit) =>
-				(await observations.page(undefined, { kind: 'patient', patientId }, { size: limit })).rows,
+				(await deps.clinical.observations.list({}, { kind: 'patient', patientId }, { size: limit })).rows,
 		},
 	);
 	const run = await runWithFallback(

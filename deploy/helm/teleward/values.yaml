@@ -102,7 +102,7 @@ networkPolicy:
     # HTTPS egress (443 only) for the api and media-gateway: Cognito, its JWKS endpoint and the AWS APIs.
     # Their addresses are not known up front, so an external profile sets 0.0.0.0/0. Empty means none.
     httpsCidr: ""
-    # CIDR of the OTLP collector (port 4318) for the api. Required when config.otlpEndpoint is set.
+    # CIDR of the OTLP collector (port 4318) for the api and the media-gateway. Required when config.otlpEndpoint is set.
     collectorCidr: ""
 
 # Secrets are referenced by name only. The chart never renders a credential from these entries.

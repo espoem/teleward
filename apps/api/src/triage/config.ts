@@ -1,3 +1,5 @@
+import { intFrom } from '@teleward/runtime/config';
+import { isLoopbackHost } from '@teleward/runtime/loopback';
 import * as z from 'zod/mini';
 
 /**
@@ -26,13 +28,11 @@ export const DEFAULT_TRIAGE_PROPOSAL_TTL_MS = 15 * 60_000;
 /** A model id of the free tier only: a paid id in the list would spend money, so it is refused at start. */
 const FreeModelId = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,127}:free$/));
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
 /** `https` anywhere, or plain `http` to this machine (the recorded stub of the tests and the e2e run). */
 const BaseUrl = z.url({ protocol: /^https?$/ }).check(
 	z.refine((value) => {
 		const url = new URL(value);
-		return url.protocol === 'https:' || LOOPBACK_HOSTS.has(url.hostname);
+		return url.protocol === 'https:' || isLoopbackHost(url.hostname);
 	}, 'An http base URL must point to this machine.'),
 	z.refine((value) => {
 		const url = new URL(value);
@@ -50,28 +50,13 @@ const TriageEnv = z.object({
 	OPENROUTER_API_KEY: z.optional(z.string().check(z.regex(/^[\x21-\x7e]{8,256}$/))),
 	OPENROUTER_BASE_URL: z.optional(BaseUrl),
 	TRIAGE_MODELS: z.optional(z.pipe(Models, z.array(FreeModelId).check(z.minLength(1), z.maxLength(6)))),
-	TRIAGE_PER_MINUTE: z.prefault(
-		z.coerce.number().check(z.int(), z.minimum(1), z.maximum(1000)),
-		DEFAULT_TRIAGE_PER_MINUTE,
-	),
+	TRIAGE_PER_MINUTE: intFrom(DEFAULT_TRIAGE_PER_MINUTE, 1, 1000),
 	/** Signs the proposals (ADR 0014). From the environment only; required whenever the assistant is on. */
 	TRIAGE_PROPOSAL_SECRET: z.optional(z.string().check(z.regex(/^[\x21-\x7e]{32,256}$/))),
-	TRIAGE_PROPOSAL_TTL_MS: z.prefault(
-		z.coerce.number().check(z.int(), z.minimum(60_000), z.maximum(3_600_000)),
-		DEFAULT_TRIAGE_PROPOSAL_TTL_MS,
-	),
-	TRIAGE_IDLE_TIMEOUT_MS: z.prefault(
-		z.coerce.number().check(z.int(), z.minimum(1000), z.maximum(120_000)),
-		DEFAULT_TRIAGE_IDLE_TIMEOUT_MS,
-	),
-	TRIAGE_TOTAL_TIMEOUT_MS: z.prefault(
-		z.coerce.number().check(z.int(), z.minimum(5000), z.maximum(600_000)),
-		DEFAULT_TRIAGE_TOTAL_TIMEOUT_MS,
-	),
-	TRIAGE_DAILY_CAP: z.prefault(
-		z.coerce.number().check(z.int(), z.minimum(1), z.maximum(100_000)),
-		DEFAULT_TRIAGE_DAILY_CAP,
-	),
+	TRIAGE_PROPOSAL_TTL_MS: intFrom(DEFAULT_TRIAGE_PROPOSAL_TTL_MS, 60_000, 3_600_000),
+	TRIAGE_IDLE_TIMEOUT_MS: intFrom(DEFAULT_TRIAGE_IDLE_TIMEOUT_MS, 1000, 120_000),
+	TRIAGE_TOTAL_TIMEOUT_MS: intFrom(DEFAULT_TRIAGE_TOTAL_TIMEOUT_MS, 5000, 600_000),
+	TRIAGE_DAILY_CAP: intFrom(DEFAULT_TRIAGE_DAILY_CAP, 1, 100_000),
 });
 
 export interface TriageConfig {

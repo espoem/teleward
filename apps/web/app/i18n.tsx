@@ -1,4 +1,4 @@
-// The app has no i18n library yet. Every UI string lives here, in Czech and English, so ticket i18n can
+// The app has no i18n library yet. Every UI string lives here, in Czech and English, so a later i18n library can
 // replace this one module. English is the default: the locale follows `navigator.languages`, and the
 // language switch holds in memory only (docs/adr/0003: nothing is written to web storage).
 import { createContext, use, useEffect, useMemo, useState } from 'react';
@@ -86,7 +86,7 @@ const en = {
 	directoryNotFoundBody: 'This provider does not exist or is no longer listed.',
 	directoryUnavailableTitle: 'The directory is unavailable',
 	directoryUnavailableBody: 'The directory could not be loaded. Try again in a moment.',
-	// Live video tile (ticket 10)
+	// Live video tile (ADR 0006)
 	stateBuffering: 'Buffering',
 	bedName: (number: number) => `Bed ${number}`,
 	tileVideoLabel: (bed: string) => `${bed} camera, synthetic Stream`,
@@ -95,7 +95,7 @@ const en = {
 	tileNoteReconnecting: 'The connection was lost. Reconnecting.',
 	tileNoteOffline: 'No camera signal for this Bed.',
 	tileVideoFallback: 'This browser cannot play the live video. The state of the Stream is written below.',
-	// Station grid and Focus (ticket 14)
+	// Station grid and Focus (ADR 0010)
 	gridLabel: 'Station Beds',
 	gridHint: 'Arrow keys move between Beds. Enter puts a Bed in Focus. Escape leaves Focus.',
 	gridFocusOn: (bed: string) => `${bed} is in Focus at 720p.`,
@@ -107,7 +107,7 @@ const en = {
 	tileVideoLabelHd: (bed: string) => `${bed} camera, 720p`,
 	tileNoteLiveHd: 'Live, 720p.',
 	tileNoteReconnectingHd: 'Reconnecting 720p. Showing 360p.',
-	// Alerts and vitals (ticket 11)
+	// Alerts and vitals (ADR 0009)
 	alertsEmpty: 'No Alerts are active.',
 	alertsLoadFailedTitle: 'The Alert list could not be loaded',
 	alertsLoadFailedBody: 'Alerts that arrive from now on are still shown, but earlier ones may be missing.',
@@ -128,7 +128,7 @@ const en = {
 	vitalsTitle: 'Vital signs',
 	vitalsEmpty: 'No readings yet.',
 	vitalsNoThreshold: 'No Threshold',
-	// Booking and the WaitingRoom (ticket 15)
+	// Booking and the WaitingRoom (ADR 0011)
 	patientAreaTitle: 'My appointments',
 	bookTitle: 'Book an appointment',
 	bookIntro: 'Pick a Station, a time and the reason for your visit. A Slot lasts 30 minutes.',
@@ -215,7 +215,7 @@ const en = {
 	announceCalledNext: (name: string) => `Called ${name}.`,
 	announceNobody: 'Nobody is waiting.',
 	announceFailed: 'That did not work. Try again.',
-	// Triage assistant (ticket 22, ADR 0014)
+	// Triage assistant (ADR 0014)
 	triageOpen: 'Ask the triage assistant',
 	triageClose: 'Close the assistant',
 	triageTitle: (name: string) => `Triage assistant: ${name}`,
@@ -263,7 +263,7 @@ const en = {
 	triageOffBody: 'This server has no model key configured.',
 	triageFailedTitle: 'The assistant stopped',
 	triageFailedBody: 'The answer was cut off. Ask again.',
-	// Patient webcam consultation (ticket 21)
+	// Patient webcam consultation (ADR 0015)
 	consultationTitle: 'Your consultation',
 	consultationIntro: 'The doctor sees your camera while you share it. Nothing is recorded. You can stop at any time.',
 	consultationBack: 'Back to my appointment',
@@ -393,7 +393,7 @@ const cs: Messages = {
 	directoryNotFoundBody: 'Tento poskytovatel neexistuje nebo už není uveden.',
 	directoryUnavailableTitle: 'Adresář je nedostupný',
 	directoryUnavailableBody: 'Adresář se nepodařilo načíst. Zkuste to za chvíli znovu.',
-	// Live video tile (ticket 10)
+	// Live video tile (ADR 0006)
 	stateBuffering: 'Načítám obraz',
 	bedName: (number) => `Lůžko ${number}`,
 	tileVideoLabel: (bed) => `${bed}, kamera, simulovaný záznam`,
@@ -402,7 +402,7 @@ const cs: Messages = {
 	tileNoteReconnecting: 'Spojení bylo přerušeno. Obnovuji.',
 	tileNoteOffline: 'Pro toto lůžko není signál kamery.',
 	tileVideoFallback: 'Tento prohlížeč neumí přehrát živé video. Stav záznamu je napsán níže.',
-	// Mřížka stanice a Fokus (ticket 14)
+	// Mřížka stanice a Fokus (ADR 0010)
 	gridLabel: 'Lůžka stanice',
 	gridHint: 'Šipky přecházejí mezi lůžky. Enter dá lůžko do Fokusu. Escape Fokus opustí.',
 	gridFocusOn: (bed) => `${bed} je ve Fokusu v rozlišení 720p.`,
@@ -414,7 +414,7 @@ const cs: Messages = {
 	tileVideoLabelHd: (bed) => `${bed}, kamera, 720p`,
 	tileNoteLiveHd: 'Živě, 720p.',
 	tileNoteReconnectingHd: 'Obnovuji 720p. Zobrazeno 360p.',
-	// Alerts and vitals (ticket 11)
+	// Alerts and vitals (ADR 0009)
 	alertsEmpty: 'Žádná upozornění nejsou aktivní.',
 	alertsLoadFailedTitle: 'Seznam upozornění se nepodařilo načíst',
 	alertsLoadFailedBody: 'Nově příchozí upozornění se zobrazují, ale starší mohou chybět.',
@@ -435,7 +435,7 @@ const cs: Messages = {
 	vitalsTitle: 'Vitální funkce',
 	vitalsEmpty: 'Zatím žádné hodnoty.',
 	vitalsNoThreshold: 'Bez prahu',
-	// Booking and the WaitingRoom (ticket 15)
+	// Booking and the WaitingRoom (ADR 0011)
 	patientAreaTitle: 'Moje termíny',
 	bookTitle: 'Objednat se',
 	bookIntro: 'Vyberte stanici, čas a důvod návštěvy. Termín trvá 30 minut.',
@@ -522,7 +522,7 @@ const cs: Messages = {
 	announceCalledNext: (name) => `Zavolán(a) ${name}.`,
 	announceNobody: 'Nikdo nečeká.',
 	announceFailed: 'To se nepodařilo. Zkuste to znovu.',
-	// Asistent třídění (ticket 22, ADR 0014)
+	// Asistent třídění (ADR 0014)
 	triageOpen: 'Zeptat se asistenta třídění',
 	triageClose: 'Zavřít asistenta',
 	triageTitle: (name) => `Asistent třídění: ${name}`,

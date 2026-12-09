@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { text as readText } from 'node:stream/consumers';
 
 // A stand-in for OpenRouter's `/chat/completions`: it replays streams recorded from the real service (the fixtures
 // in test/fixtures/openrouter, recorded as ADR 0014 describes) and the failures a free model returns. It is the only
@@ -80,12 +81,6 @@ function appointmentIdIn(message: RecordedRequest['messages'][number]): string |
 	return /"appointmentId":\s*"([^"]+)"/.exec(message.content)?.[1] ?? UUID.exec(message.content)?.[0];
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
-	const parts: Buffer[] = [];
-	for await (const part of req) parts.push(part as Buffer);
-	return Buffer.concat(parts).toString('utf8');
-}
-
 /** Starts the stub on a free loopback port. */
 export async function startOpenRouterStub(port = 0): Promise<OpenRouterStub> {
 	const requests: RecordedRequest[] = [];
@@ -100,7 +95,7 @@ export async function startOpenRouterStub(port = 0): Promise<OpenRouterStub> {
 				res.writeHead(404).end();
 				return;
 			}
-			const body = JSON.parse(await readBody(req)) as {
+			const body = JSON.parse(await readText(req)) as {
 				model: string;
 				messages: RecordedRequest['messages'];
 				tools?: { function: { name: string } }[];

@@ -252,9 +252,6 @@ importers:
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
-      '@opentelemetry/exporter-trace-otlp-http':
-        specifier: 0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/instrumentation-express':
         specifier: 0.73.0
         version: 0.73.0(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
@@ -264,9 +261,6 @@ importers:
       '@opentelemetry/instrumentation-pg':
         specifier: 0.78.0
         version: 0.78.0(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
-      '@opentelemetry/sdk-node':
-        specifier: 0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
       '@tanstack/ai':
         specifier: 1.8.0
         version: 1.8.0(@opentelemetry/api@1.10.0)(zod@4.6.7)
@@ -282,6 +276,9 @@ importers:
       '@teleward/monitoring-protocol':
         specifier: workspace:*
         version: link:../../packages/monitoring-protocol
+      '@teleward/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       '@teleward/scheduling-protocol':
         specifier: workspace:*
         version: link:../../packages/scheduling-protocol
@@ -385,6 +382,9 @@ importers:
       '@teleward/monitoring-protocol':
         specifier: workspace:*
         version: link:../../packages/monitoring-protocol
+      '@teleward/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -419,13 +419,10 @@ importers:
 
   apps/media-gateway:
     dependencies:
-      '@opentelemetry/exporter-trace-otlp-http':
-        specifier: 0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/api':
+        specifier: 1.10.0
+        version: 1.10.0
       '@opentelemetry/instrumentation-http':
-        specifier: 0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
-      '@opentelemetry/sdk-node':
         specifier: 0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
       '@teleward/ffmpeg':
@@ -437,6 +434,9 @@ importers:
       '@teleward/media-protocol':
         specifier: workspace:*
         version: link:../../packages/media-protocol
+      '@teleward/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       '@teleward/scheduling-protocol':
         specifier: workspace:*
         version: link:../../packages/scheduling-protocol
@@ -456,6 +456,15 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@opentelemetry/context-async-hooks':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
       '@teleward/stream-sim':
         specifier: workspace:*
         version: link:../stream-sim
@@ -474,6 +483,9 @@ importers:
       '@teleward/media-protocol':
         specifier: workspace:*
         version: link:../../packages/media-protocol
+      '@teleward/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       cockatiel:
         specifier: 4.0.0
         version: 4.0.0
@@ -735,6 +747,41 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@teleward/domain':
+        specifier: workspace:*
+        version: link:../domain
+
+  packages/runtime:
+    dependencies:
+      '@opentelemetry/api':
+        specifier: 1.10.0
+        version: 1.10.0
+      '@opentelemetry/exporter-trace-otlp-http':
+        specifier: 0.301.2
+        version: 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-node':
+        specifier: 0.301.2
+        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
+      '@opentelemetry/sdk-trace':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@teleward/monitoring-protocol':
+        specifier: workspace:*
+        version: link:../monitoring-protocol
+      tslib:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@opentelemetry/context-async-hooks':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
 
   packages/scheduling-protocol:
     dependencies:
@@ -769,6 +816,9 @@ importers:
       '@aws-sdk/client-resource-groups-tagging-api':
         specifier: 3.1170.0
         version: 3.1170.0
+      '@teleward/runtime':
+        specifier: workspace:*
+        version: link:../packages/runtime
     devDependencies:
       '@aws-sdk/client-cloudformation':
         specifier: 3.1170.0

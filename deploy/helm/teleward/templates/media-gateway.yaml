@@ -38,6 +38,10 @@ spec:
               value: 0.0.0.0
             - name: PORT
               value: {{ .Values.services.mediaGateway.port | quote }}
+            {{- if .Values.config.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.config.otlpEndpoint | quote }}
+            {{- end }}
             - name: MEDIA_TRUST_PROXY
               value: {{ .Values.config.mediaTrustProxyHops | quote }}
             - name: MEDIA_PING_INTERVAL_MS

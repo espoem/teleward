@@ -1,6 +1,6 @@
 import * as z from 'zod/mini';
 
-/** The longest a deployment may live (docs/adr/0016): ticket 17 caps the cost of a forgotten demo at four hours. */
+/** The longest a deployment may live (docs/adr/0016): the AWS deploy caps the cost of a forgotten demo at four hours. */
 export const MAX_TTL_HOURS = 4;
 
 /** `ttl_hours` as the workflow passes it: a canonical whole number, no sign, no leading zero, 1 to MAX_TTL_HOURS. */

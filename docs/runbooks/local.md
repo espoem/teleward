@@ -72,14 +72,14 @@ pnpm nx run api:migrate
 ```sh
 pnpm nx run api:build
 pnpm identity:bootstrap   # the api needs COGNITO_ISSUER and COGNITO_CLIENT_ID from .env.local
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node --env-file=.env.local --import ./packages/runtime/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 ```
 
-The command loads `dist/lifecycle.js` first (it catches SIGTERM and SIGINT while the heavy modules load, so the api drains and exits 0) and `dist/telemetry.js` second; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
+The command loads `packages/runtime/dist/lifecycle.js` (`@teleward/runtime/lifecycle`) first (it catches SIGTERM and SIGINT while the heavy modules load, so the api drains and exits 0) and `dist/telemetry.js` second; without `OTEL_EXPORTER_OTLP_ENDPOINT` telemetry stays off. Set `AUTO_MIGRATE=true` to apply migrations on startup; the process exits if they fail. Traces appear in Grafana under Explore, Tempo, service `teleward-api`.
 
 ### Rate limit
 
-The `/fhir` routes allow 300 requests per client per minute (`/health` is not limited). Over the limit the api answers 429 `application/problem+json` with `RateLimit` headers. Set `API_RATE_LIMIT_PER_MINUTE` to change the limit. `API_TRUST_PROXY` is the number of proxy hops whose `X-Forwarded-For` is trusted; leave it unset locally so a client cannot spoof its address, and set it to `1` behind the ALB. The counters are in memory and per api task; the WAF and ALB add the edge limit at deploy (ticket 17).
+The `/fhir` routes allow 300 requests per client per minute (`/health` is not limited). Over the limit the api answers 429 `application/problem+json` with `RateLimit` headers. Set `API_RATE_LIMIT_PER_MINUTE` to change the limit. `API_TRUST_PROXY` is the number of proxy hops whose `X-Forwarded-For` is trusted; leave it unset locally so a client cannot spoof its address, and set it to `1` behind the ALB. The counters are in memory and per api task; the WAF and ALB add the edge limit at deploy (ADR 0016).
 
 ### Integration tests on Docker
 
@@ -189,7 +189,7 @@ podman compose up -d --wait floci
 pnpm identity:bootstrap
 pnpm nx run-many -t build -p media-gateway stream-sim
 export MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)"   # the producer secret, at least 32 characters
-node --env-file=.env.local --import ./apps/media-gateway/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js &
+node --env-file=.env.local --import ./packages/runtime/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js &
 curl -fsS http://127.0.0.1:8090/health
 node apps/stream-sim/dist/main.js &
 pnpm --filter @teleward/web dev
@@ -202,7 +202,7 @@ Open <http://localhost:5173>, sign in as `doctor@teleward.local`, and the Rack o
 - `MEDIA_PING_INTERVAL_MS` (gateway): ping every socket, default `25000`, at most `59999` because the ALB idles out at 60 s.
 - `MEDIA_MAX_VIEWERS` (gateway): default `200`; viewers beyond it get 503.
 - `MEDIA_UPGRADES_PER_MINUTE` (gateway): default `120`; upgrades one client address may attempt per minute before the gateway answers 429.
-- `MEDIA_TRUST_PROXY` (gateway): default `0`; the number of proxies in front, so the client address is read from `X-Forwarded-For`. Required: `1` behind the ALB. With `0` in production every client shares one upgrade rate limit, and the gateway logs a warning at startup when `NODE_ENV=production`. The deploy slice (ticket 17) must set it.
+- `MEDIA_TRUST_PROXY` (gateway): default `0`; the number of proxies in front, so the client address is read from `X-Forwarded-For`. Required: `1` behind the ALB. With `0` in production every client shares one upgrade rate limit, and the gateway logs a warning at startup when `NODE_ENV=production`. The AWS deploy (ADR 0016) must set it.
 - `MEDIA_MAX_VIEWER_BUFFERED_BYTES` (gateway): default `8388608`; a slower viewer is closed and reconnects at the live edge.
 - `GATEWAY_URL` (stream-sim): default `ws://127.0.0.1:8090`; `wss:` anywhere, `ws:` to loopback only.
 - `STREAM_IDS` (stream-sim): comma-separated Stream ids, one synthetic Bed each, default `bed-1`.
@@ -431,7 +431,7 @@ mise exec -- env E2E_OPENROUTER_STUB_PORT=4611 node apps/api/test-integration/su
 Then start the api against it, in a second terminal, from the repository root with the stack of section 3 up (`.env.local` holds the `COGNITO_*` settings). `TRIAGE_PROPOSAL_SECRET` is part of the line: with a key and no secret the api refuses to start. Build it first with `mise exec -- pnpm nx run api:build`.
 
 ```sh
-mise exec -- env OPENROUTER_API_KEY=placeholder-key TRIAGE_PROPOSAL_SECRET=local-development-proposal-secret-0000 OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1 PORT=3100 AUTO_MIGRATE=true node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+mise exec -- env OPENROUTER_API_KEY=placeholder-key TRIAGE_PROPOSAL_SECRET=local-development-proposal-secret-0000 OPENROUTER_BASE_URL=http://127.0.0.1:4611/api/v1 PORT=3100 AUTO_MIGRATE=true node --env-file=.env.local --import ./packages/runtime/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
 ```
 
 `AUTO_MIGRATE=true` applies the migrations to the database in `DATABASE_URL`: point it at a database of your own (add `DATABASE_URL=...` to the `env` words) when other branches share the local one.
@@ -489,7 +489,7 @@ pnpm lighthouse:summary                          # LCP, CLS and TBT of every run
 
 `lhci` needs a Chrome: set `CHROME_PATH` to one (for example the Chromium Playwright installed). To see the gate fail, lower a budget for one run: `LHCI_LCP_MS=1 pnpm lighthouse` exits 1. Reports are written to `.lighthouseci/` (git-ignored).
 
-### Real AWS (ticket 17)
+### Real AWS (ADR 0016)
 
 The steps are in ADR 0013, "Real-AWS check".
 
@@ -509,8 +509,8 @@ pnpm nx run-many -t build -p api media-gateway
 Start the api, the gateway and the web app, each in its own terminal (the api migrates the database on start):
 
 ```sh
-AUTO_MIGRATE=true node --env-file=.env.local --import ./apps/api/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
-MEDIA_API_URL=http://localhost:3000 MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)" node --env-file=.env.local --import ./apps/media-gateway/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js
+AUTO_MIGRATE=true node --env-file=.env.local --import ./packages/runtime/dist/lifecycle.js --import ./apps/api/dist/telemetry.js apps/api/dist/main.js
+MEDIA_API_URL=http://localhost:3000 MEDIA_INGEST_TOKEN="$(openssl rand -hex 24)" node --env-file=.env.local --import ./packages/runtime/dist/lifecycle.js --import ./apps/media-gateway/dist/telemetry.js apps/media-gateway/dist/main.js
 pnpm --filter @teleward/web dev
 ```
 

@@ -13,17 +13,15 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # Keyed by the artifact version: a manual rebuild of one tag never races another tag's publish.
-  group: release-${{ inputs.tag || github.ref }}
-  cancel-in-progress: false
-
 jobs:
   release-please:
     name: release-please
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     permissions:
       contents: write # create the release and upload assets
       pull-requests: write # open the release pull request
@@ -51,6 +49,12 @@ jobs:
     needs: [release-please]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Keyed by the artifact: the tag a manual rebuild names and the tag release-please just cut are the same key, so
+    # one tag is never built twice at once, while different tags do not wait for each other. A workflow-level key
+    # cannot see the tag release-please creates.
+    concurrency:
+      group: release-images-${{ matrix.image }}-${{ inputs.tag || needs.release-please.outputs.tag_name }}
+      cancel-in-progress: false
     permissions:
       contents: write # attach SBOMs to the release
       packages: write # push images to GHCR

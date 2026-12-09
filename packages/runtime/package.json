@@ -1,0 +1,64 @@
+{
+	"name": "@teleward/runtime",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./package.json": "./package.json",
+		"./lifecycle": {
+			"@teleward/source": "./src/lifecycle.ts",
+			"types": "./dist/lifecycle.d.ts",
+			"import": "./dist/lifecycle.js",
+			"default": "./dist/lifecycle.js"
+		},
+		"./otlp": {
+			"@teleward/source": "./src/otlp.ts",
+			"types": "./dist/otlp.d.ts",
+			"import": "./dist/otlp.js",
+			"default": "./dist/otlp.js"
+		},
+		"./telemetry": {
+			"@teleward/source": "./src/telemetry.ts",
+			"types": "./dist/telemetry.d.ts",
+			"import": "./dist/telemetry.js",
+			"default": "./dist/telemetry.js"
+		},
+		"./config": {
+			"@teleward/source": "./src/config.ts",
+			"types": "./dist/config.d.ts",
+			"import": "./dist/config.js",
+			"default": "./dist/config.js"
+		},
+		"./loopback": {
+			"@teleward/source": "./src/loopback.ts",
+			"types": "./dist/loopback.d.ts",
+			"import": "./dist/loopback.js",
+			"default": "./dist/loopback.js"
+		},
+		"./trace": {
+			"@teleward/source": "./src/trace.ts",
+			"types": "./dist/trace.d.ts",
+			"import": "./dist/trace.js",
+			"default": "./dist/trace.js"
+		}
+	},
+	"scripts": {
+		"lint": "oxlint --deny-warnings src"
+	},
+	"dependencies": {
+		"@opentelemetry/api": "1.10.0",
+		"@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+		"@opentelemetry/sdk-node": "0.301.2",
+		"@opentelemetry/sdk-trace": "3.1.1",
+		"@teleward/monitoring-protocol": "workspace:*",
+		"tslib": "2.9.1",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@opentelemetry/context-async-hooks": "3.1.1",
+		"@opentelemetry/core": "3.1.1"
+	},
+	"nx": {
+		"name": "runtime"
+	}
+}

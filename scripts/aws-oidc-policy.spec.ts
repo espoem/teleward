@@ -135,7 +135,7 @@ describe('the deploy role', () => {
 			expect(action).not.toMatch(/^(cloudformation:(Create|Delete|Update)|rds:|ec2:|ecs:|elasticloadbalancing:)/);
 	});
 
-	it('reads the notifier log group of the stack for the G-17 smoke, and nothing else of CloudWatch Logs', () => {
+	it('reads the notifier log group of the stack for the alert-pipeline smoke, and nothing else of CloudWatch Logs', () => {
 		const logs = statements.filter((statement) => statement.Action?.some((action) => action.startsWith('logs:')));
 		expect(logs).toHaveLength(1);
 		expect(logs[0]?.Action).toEqual(['logs:FilterLogEvents']);

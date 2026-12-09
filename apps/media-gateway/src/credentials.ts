@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { BEARER_SUBPROTOCOL_PREFIX } from '@teleward/media-protocol';
+import { BEARER_SUBPROTOCOL_PREFIX, TRACEPARENT_SUBPROTOCOL_PREFIX } from '@teleward/media-protocol';
 import * as z from 'zod/mini';
 
 /** A compact JWT: three base64url segments. The classes exclude `.`, so the pattern is linear on any input. */
@@ -21,6 +21,20 @@ export function bearerTokenOf(request: IncomingMessage, protocol: string): strin
 	if (bearers.length !== 1) return undefined;
 	const parsed = CompactJwt.safeParse(bearers[0]!.slice(BEARER_SUBPROTOCOL_PREFIX.length));
 	return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * The `traceparent` a client offered as a `teleward.traceparent.<value>` subprotocol, or undefined when it offered none
+ * or more than one. The value is not checked here: `startConnectionSpan` validates it with the `Traceparent` schema.
+ */
+export function traceparentOf(request: IncomingMessage): string | undefined {
+	const header = request.headers['sec-websocket-protocol'];
+	if (typeof header !== 'string') return undefined;
+	const offers = header
+		.split(',')
+		.map((part) => part.trim())
+		.filter((offer) => offer.startsWith(TRACEPARENT_SUBPROTOCOL_PREFIX));
+	return offers.length === 1 ? offers[0]!.slice(TRACEPARENT_SUBPROTOCOL_PREFIX.length) : undefined;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest();

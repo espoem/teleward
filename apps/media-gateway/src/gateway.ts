@@ -14,12 +14,13 @@ import {
 	type Rendition,
 	type StreamId,
 } from '@teleward/media-protocol';
+import { startConnectionSpan } from '@teleward/runtime/trace';
 import type { Logger } from 'pino';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { GatewayConfig } from './config.js';
 import type { ConsultationAuthorizer } from './consultation-access.js';
-import { bearerTokenOf, isProducer } from './credentials.js';
+import { bearerTokenOf, isProducer, traceparentOf } from './credentials.js';
 import { Fmp4FormatError, Fmp4Splitter } from './fmp4.js';
 import { LiveStream } from './stream.js';
 import { serveUpload, type SpawnTranscoder, type UploadHandle } from './upload.js';
@@ -410,6 +411,13 @@ export function createGateway({
 		} catch {
 			return rejectUpgrade(socket, 429);
 		}
+		// One span per connection, a child of the browser's span when the client offered a valid `traceparent`. It starts
+		// only after the per-client limiter, so unauthenticated floods beyond the limit cost no span. It ends with the
+		// socket, so a refused upgrade is a short span and a watched Stream lasts as long as the viewer does.
+		const span = startConnectionSpan('teleward-media-gateway', 'ws.upgrade', traceparentOf(request), {
+			'network.protocol.name': 'websocket',
+		});
+		socket.once('close', () => span.end());
 		const path = pathOf(request);
 		const consultation = path === undefined ? undefined : parseConsultationPath(path);
 		if (consultation) {

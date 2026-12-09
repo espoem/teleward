@@ -1,4 +1,4 @@
-// The consultation a called patient and the Station's clinicians share (ticket 21). An in-progress Encounter is the
+// The consultation a called patient and the Station's clinicians share (ADR 0015). An in-progress Encounter is the
 // consultation; the media-gateway asks the api who may upload or watch its webcam Stream, and a clinician's grid
 // lists the in-progress consultations of a Station.
 import { StationId } from '@teleward/monitoring-protocol';

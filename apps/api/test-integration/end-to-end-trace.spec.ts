@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { context, propagation, SpanKind, trace } from '@opentelemetry/api';
 import { createAlertNotifier } from '../../functions/src/alert-notifier/handler.js';
 import { createDatabase } from '../src/infrastructure/persistence/database.js';
-import { relayOnce } from '../src/monitoring/outbox-relay.js';
+import { relayOnce } from '../src/infrastructure/messaging/outbox-relay.js';
 import type { ClinicalStack } from './support/clinical-stack.js';
 import { observationBody } from './support/observation-body.js';
 import {

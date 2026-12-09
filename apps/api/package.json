@@ -5,22 +5,21 @@
 	"type": "module",
 	"scripts": {
 		"lint": "oxlint --deny-warnings src",
-		"start": "node --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js"
+		"start": "node --import @teleward/runtime/lifecycle --import ./dist/telemetry.js dist/main.js"
 	},
 	"dependencies": {
 		"@aws-sdk/client-eventbridge": "3.1179.0",
 		"@graphql-yoga/plugin-persisted-operations": "4.1.1",
 		"@opentelemetry/api": "1.10.0",
-		"@opentelemetry/exporter-trace-otlp-http": "0.301.2",
 		"@opentelemetry/instrumentation-express": "0.73.0",
 		"@opentelemetry/instrumentation-http": "0.301.2",
 		"@opentelemetry/instrumentation-pg": "0.78.0",
-		"@opentelemetry/sdk-node": "0.301.2",
 		"@tanstack/ai": "1.8.0",
 		"@tanstack/ai-openrouter": "1.1.2",
 		"@teleward/domain": "workspace:*",
 		"@teleward/identity": "workspace:*",
 		"@teleward/monitoring-protocol": "workspace:*",
+		"@teleward/runtime": "workspace:*",
 		"@teleward/scheduling-protocol": "workspace:*",
 		"drizzle-orm": "1.0.0-rc.6",
 		"express": "5.3.0",

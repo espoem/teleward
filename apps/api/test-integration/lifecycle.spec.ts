@@ -29,7 +29,7 @@ interface Run {
 function start(databaseUrl: string, env: Record<string, string>, slow: boolean): Run {
 	const preloads = [
 		'--import',
-		'./dist/lifecycle.js',
+		'@teleward/runtime/lifecycle',
 		...(slow ? ['--import', slowLoad] : []),
 		'--import',
 		'./dist/telemetry.js',
@@ -82,7 +82,7 @@ afterAll(async () => {
 
 describe('the api process', () => {
 	// Node needs a few tens of milliseconds to boot before any script runs, and no script can answer a signal before
-	// that. These tests count from the moment the first preload (lifecycle.js) has run, while module loading is blocked.
+	// that. These tests count from the moment the first preload (@teleward/runtime/lifecycle) has run, while module loading is blocked.
 	it.each([50, 100, 400])('drains and exits 0 when SIGTERM arrives %i ms into module loading', async (delay) => {
 		const run = await launched({}, true);
 		await waitForOutput(run, 'slow-load started');

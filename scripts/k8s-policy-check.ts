@@ -36,7 +36,7 @@ const COMPONENT = 'app.kubernetes.io/component';
 const GATEWAY_NAMESPACE = 'envoy-gateway-system';
 const EKS_DATABASE_CIDR = '192.168.0.0/16';
 const ANYWHERE = '0.0.0.0/0';
-/** The collector CIDR the validation render sets for the `collector` profile (the api reaches OTLP/HTTP on 4318). */
+/** The collector CIDR the validation render sets for the `collector` profile (the api and the media-gateway reach OTLP/HTTP on 4318). */
 export const COLLECTOR_CIDR = '10.96.0.0/12';
 
 /** One admitted flow: `in:<server><-<client>:<proto>/<port>` or `out:<client>-><server>:<proto>/<port>`. */
@@ -47,7 +47,7 @@ const pair = (client: string, server: string, port: number, ends: { client?: boo
 ];
 
 /** The client/server matrix: every in-cluster pair that must work, with its port. See ADR 0012. */
-export function expectedFlows(profile: Profile): Set<string> {
+function expectedFlows(profile: Profile): Set<string> {
 	const flows = [
 		'deny:ingress',
 		'deny:egress',
@@ -76,7 +76,11 @@ export function expectedFlows(profile: Profile): Set<string> {
 			...pair('media-gateway', 'floci', 4566, {}),
 		);
 	}
-	if (profile === 'collector') flows.push(...pair('api', `cidr:${COLLECTOR_CIDR}`, 4318, { server: false }));
+	if (profile === 'collector') {
+		for (const client of ['api', 'media-gateway']) {
+			flows.push(...pair(client, `cidr:${COLLECTOR_CIDR}`, 4318, { server: false }));
+		}
+	}
 	if (profile === 'smoke') {
 		flows.push(...pair('api', 'smoke-issuer', 8080, {}), ...pair('media-gateway', 'smoke-issuer', 8080, {}));
 	}

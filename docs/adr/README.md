@@ -21,5 +21,7 @@ Every decision that shapes teleward has an ADR here. The status is read from eac
 | [0015](0015-patient-webcam-stream.md)                  | Patient webcam stream                                             | accepted |
 | [0016](0016-aws-production-deploy.md)                  | AWS production deploy: ECS Express, no NAT, SSM, TTL and teardown | accepted |
 | [0017](0017-regenerated-evidence.md)                   | Regenerated evidence                                              | accepted |
+| [0018](0018-bounded-contexts-and-layers.md)            | Bounded contexts and their layers                                 | accepted |
+| [0019](0019-per-context-protocol-packages.md)          | Per-context protocol packages are the contracts package           | accepted |
 
 The domain terms the records use are defined in the [glossary](../../GLOSSARY.md).

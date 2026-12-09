@@ -1,20 +1,21 @@
+import { intFrom, portFrom } from '@teleward/runtime/config';
 import { StationId } from '@teleward/monitoring-protocol';
 import * as z from 'zod/mini';
-import type { MonitoringConfig } from './monitoring/observation-intake.js';
-import { thresholdsFromEnv } from './monitoring/thresholds.js';
+import type { MonitoringConfig } from './monitoring/application/ports.js';
+import { thresholdsFromEnv } from './monitoring/infrastructure/thresholds-config.js';
 
 const HttpEnv = z.object({
-	PORT: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(65535)), 3000),
+	PORT: portFrom(3000),
 	/** Requests per client per minute on the FHIR routes. */
-	API_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 300),
+	API_RATE_LIMIT_PER_MINUTE: intFrom(300, 1),
 	/** Requests per client per minute on the public Directory routes. The web tier calls them for every visitor. */
-	API_DIRECTORY_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 600),
+	API_DIRECTORY_RATE_LIMIT_PER_MINUTE: intFrom(600, 1),
 	/** Proxy hops in front of the api (for example 1 behind the ALB); 0 trusts no X-Forwarded-For header. */
-	API_TRUST_PROXY: z.prefault(z.coerce.number().check(z.int(), z.minimum(0)), 0),
+	API_TRUST_PROXY: intFrom(0, 0),
 	/** Collector the browser's telemetry is forwarded to; the api's own exporter reads the same variable. */
 	OTEL_EXPORTER_OTLP_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
 	/** Requests per client per minute on the public RUM endpoint. */
-	API_RUM_RATE_LIMIT_PER_MINUTE: z.prefault(z.coerce.number().check(z.int(), z.minimum(1)), 600),
+	API_RUM_RATE_LIMIT_PER_MINUTE: intFrom(600, 1),
 	/** `development` opens GraphQL to arbitrary operations and introspection. Anything else runs persisted operations only. */
 	NODE_ENV: z.optional(z.string()),
 });
@@ -51,7 +52,7 @@ export function httpConfigWarnings(
 const RelayEnv = z.object({
 	/** Name of the EventBridge bus the outbox relay publishes to. Unset means no relay runs (the stack has no AWS). */
 	EVENT_BUS_NAME: z.optional(z.string().check(z.regex(/^[A-Za-z0-9._/-]{1,256}$/))),
-	OUTBOX_POLL_MS: z.prefault(z.coerce.number().check(z.int(), z.minimum(50), z.maximum(60_000)), 1000),
+	OUTBOX_POLL_MS: intFrom(1000, 50, 60_000),
 });
 
 export function loadRelayConfig(env: NodeJS.ProcessEnv = process.env) {

@@ -1,0 +1,25 @@
+name: pnpm install with the GitHub Packages token
+description: Runs pnpm install --frozen-lockfile with a registry token that reaches only this one step, and none for fork pull requests.
+
+# A fork pull request's GITHUB_TOKEN is read-only but real, and `pnpm install` runs lifecycle scripts a pull request
+# controls, so the token is withheld from forks. Check out the repository before this step.
+inputs:
+  token:
+    description: The GitHub Packages token, from the caller's secrets (a composite action cannot read secrets itself).
+    required: true
+  filter:
+    description: Optional `pnpm install --filter` selector, for jobs that need only part of the workspace.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: pnpm install
+      shell: bash
+      env:
+        # pnpm 12 ignores credentials in the project .npmrc; the token reaches pnpm only through pnpm_config__auth.
+        NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && inputs.token || '' }}
+        pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        FILTER: ${{ inputs.filter }}
+      run: pnpm install --frozen-lockfile ${FILTER:+--filter "$FILTER"}

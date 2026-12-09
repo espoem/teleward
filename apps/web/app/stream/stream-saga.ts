@@ -10,6 +10,7 @@ import { ExponentialBackoff } from 'cockatiel';
 import { eventChannel, type EventChannel } from 'redux-saga';
 import { call, delay, put, race, take, takeEvery } from 'redux-saga/effects';
 import { getSession } from '~/auth';
+import { startConnectionTrace } from '~/telemetry/trace';
 import { mediaGatewayUrl } from './media-config';
 import { createMsePlayer, type CreatePlayer, type Player, type PlayerEvent } from './mse-player';
 import { feedKey, statusChanged, watchRequested, watchStopped, type FeedRef, type StreamStatus } from './stream-slice';
@@ -52,18 +53,27 @@ function connect(
 ): EventChannel<SocketEvent> {
 	return eventChannel<SocketEvent>((emit) => {
 		const url = new URL(viewerPathOf(streamId, rendition), deps.gatewayUrl());
-		const socket = new WebSocket(url, [VIEWER_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`]);
+		const connection = startConnectionTrace('stream.viewer');
+		const socket = new WebSocket(url, [
+			VIEWER_SUBPROTOCOL,
+			`${BEARER_SUBPROTOCOL_PREFIX}${token}`,
+			...connection.subprotocols,
+		]);
 		socket.binaryType = 'arraybuffer';
 		socket.addEventListener('message', ({ data }: MessageEvent<string | ArrayBuffer>) => {
 			if (typeof data !== 'string') return emit({ kind: 'media', bytes: new Uint8Array(data) });
 			const message = decodeViewerMessage(data);
 			if (message) emit({ kind: 'message', message });
 		});
-		socket.addEventListener('close', () => emit({ kind: 'closed' }));
+		socket.addEventListener('close', () => {
+			connection.end();
+			emit({ kind: 'closed' });
+		});
 		const unsubscribe = player.subscribe((event) => emit({ kind: 'player', event }));
 		return () => {
 			unsubscribe();
 			socket.close();
+			connection.end();
 		};
 	});
 }

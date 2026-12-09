@@ -14,7 +14,7 @@ export interface OutboxOptions {
 }
 
 /** The W3C trace context of the active span (`traceparent`, `tracestate`), or `null` outside a trace. */
-export function currentTraceContext(): Record<string, string> | null {
+function currentTraceContext(): Record<string, string> | null {
 	const carrier: Record<string, string> = {};
 	propagation.inject(activeContext.active(), carrier);
 	return Object.keys(carrier).length > 0 ? carrier : null;

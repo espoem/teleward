@@ -5,7 +5,7 @@
 
 ## Context
 
-Ticket 17 puts teleward on the owner's AWS account in eu-north-1 and takes it down again. The account is a personal one: nothing may run for longer than a demonstration, a forgotten deployment must clean itself up, and the bill has to be knowable before anything is created. [ADR 0012](0012-kubernetes-and-ecs-express.md) already chose ECS Express Mode as the deployed path and measured that its load balancer closes an idle connection after 60 seconds. This record fixes everything else about the deployment.
+This slice puts teleward on the owner's AWS account in eu-north-1 and takes it down again. The account is a personal one: nothing may run for longer than a demonstration, a forgotten deployment must clean itself up, and the bill has to be knowable before anything is created. [ADR 0012](0012-kubernetes-and-ecs-express.md) already chose ECS Express Mode as the deployed path and measured that its load balancer closes an idle connection after 60 seconds. This record fixes everything else about the deployment.
 
 ## Decision
 

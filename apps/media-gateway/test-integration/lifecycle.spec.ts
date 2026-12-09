@@ -28,7 +28,7 @@ const slowLoad = fileURLToPath(new URL('support/slow-load.mjs', import.meta.url)
 function start(env: Record<string, string | undefined>, slow: boolean): Run {
 	const preloads = [
 		'--import',
-		'./dist/lifecycle.js',
+		'@teleward/runtime/lifecycle',
 		...(slow ? ['--import', slowLoad] : []),
 		'--import',
 		'./dist/telemetry.js',
@@ -73,7 +73,7 @@ afterEach(() => {
 
 describe('the gateway process', () => {
 	// Node needs a few tens of milliseconds to boot before any script runs, and no script can answer a signal before
-	// that. These tests count from the moment the first preload (lifecycle.js) has run, while module loading is blocked.
+	// that. These tests count from the moment the first preload (@teleward/runtime/lifecycle) has run, while module loading is blocked.
 	it.each([50, 100, 150, 400])('drains and exits 0 when SIGTERM arrives %i ms into module loading', async (delay) => {
 		const run = launched({ PORT: String(await freePort()) }, true);
 		await waitForOutput(run, 'slow-load started');

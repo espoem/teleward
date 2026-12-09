@@ -21,7 +21,7 @@ export interface SchedulingModule {
 	now: () => Date;
 }
 
-export const DEFAULT_SCHEDULING_STATIONS = ['icu-1'] as const;
+const DEFAULT_SCHEDULING_STATIONS = ['icu-1'] as const;
 
 export function createSchedulingModule(pool: pg.Pool, options: SchedulingOptions = {}): SchedulingModule {
 	const db = createDatabase(pool);

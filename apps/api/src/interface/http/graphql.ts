@@ -1,22 +1,17 @@
 import { GraphQLError, NoSchemaIntrospectionCustomRule } from 'graphql';
 import { usePersistedOperations } from '@graphql-yoga/plugin-persisted-operations';
-import { eq, type SQL } from 'drizzle-orm';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { createSchema, createYoga, type Plugin } from 'graphql-yoga';
-import type pg from 'pg';
+import { compartmentOf, type Alert, type Compartment } from '@teleward/domain';
 import { StationId } from '@teleward/monitoring-protocol';
 import * as z from 'zod/mini';
 import type { AccessTokenVerifier } from '@teleward/identity';
-import {
-	clinicalStores,
-	type ClinicalStore,
-	type Compartment,
-} from '../../infrastructure/persistence/clinical-store.js';
-import { createDatabase } from '../../infrastructure/persistence/database.js';
-import { acknowledgeAlert, listAlerts, MAX_ALERTS, type AlertRow } from '../../monitoring/alerts.js';
-import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, PageSize } from '../../infrastructure/persistence/paging.js';
-import { clinicalEncounters, clinicalObservations } from '../../infrastructure/persistence/schema.js';
-import { accessTokenOf, compartmentOf, READ_SCOPES, WRITE_SCOPE } from './compartment.js';
+import type { Records } from '../../clinical/application/records.js';
+import type { ClinicalModule } from '../../clinical/module.js';
+import { acknowledgeAlert, listAlerts, MAX_ALERTS } from '../../monitoring/application/alerts.js';
+import type { MonitoringStore } from '../../monitoring/application/ports.js';
+import { decodeCursor, DEFAULT_PAGE_SIZE, encodeCursor, PageSize } from '../../shared/paging.js';
+import { accessTokenOf, READ_SCOPES, WRITE_SCOPE } from './access-token.js';
 import { complexityLimit } from './graphql-limits.js';
 import persistedOperations from './persisted-operations.json' with { type: 'json' };
 import { requireScope } from './require-scope.js';
@@ -129,13 +124,13 @@ function parseArgs(args: unknown): { size: number; after?: string; patientId?: s
 }
 
 /** The one connection builder for all three lists. */
-async function connection<Row extends { id: string }>(
-	store: ClinicalStore<Row>,
-	filters: SQL | undefined,
+async function connection<Row extends { id: string }, New, Filter>(
+	records: Records<Row, New, Filter>,
+	filter: Filter,
 	compartment: Compartment,
 	request: { size: number; after?: string },
 ) {
-	const page = await store.page(filters, compartment, request);
+	const page = await records.list(filter, compartment, request);
 	return {
 		edges: page.rows.map((node) => ({ node, cursor: encodeCursor(node.id) })),
 		pageInfo: {
@@ -145,7 +140,7 @@ async function connection<Row extends { id: string }>(
 			endCursor: page.endCursor ?? null,
 		},
 		// A function: graphql runs it only when a client selects totalCount, so the count query is opt-in.
-		totalCount: () => store.count(filters, compartment),
+		totalCount: () => records.count(filter, compartment),
 	};
 }
 
@@ -155,7 +150,7 @@ const AlertArgs = z.object({
 });
 const AcknowledgeArgs = z.object({ id: z.uuid() });
 
-function alertToGraphql(alert: AlertRow) {
+function alertToGraphql(alert: Alert) {
 	return {
 		...alert,
 		acknowledgedAt: alert.acknowledgedAt?.toISOString() ?? null,
@@ -194,13 +189,12 @@ const persisted = new Map<string, string>(Object.entries(persistedOperations));
 
 export function registerGraphqlRoutes(
 	app: Express,
-	pool: pg.Pool,
+	deps: { clinical: ClinicalModule; alerts: MonitoringStore },
 	accessTokens: AccessTokenVerifier,
 	preAuth: readonly RequestHandler[],
 	{ development = false }: GraphqlOptions = {},
 ): void {
-	const db = createDatabase(pool);
-	const stores = clinicalStores(db);
+	const { clinical, alerts: alertStore } = deps;
 
 	const schema = createSchema<Context>({
 		typeDefs,
@@ -208,23 +202,21 @@ export function registerGraphqlRoutes(
 			Query: {
 				patients: (_parent: unknown, args: unknown, context: Context) => {
 					const { size, after } = parseArgs(args);
-					return connection(stores.patients, undefined, compartmentFrom(context), {
+					return connection(clinical.patients, {}, compartmentFrom(context), {
 						size,
 						...(after ? { after } : {}),
 					});
 				},
 				encounters: (_parent: unknown, args: unknown, context: Context) => {
 					const { size, after, patientId } = parseArgs(args);
-					const filters = patientId ? eq(clinicalEncounters.patientId, patientId) : undefined;
-					return connection(stores.encounters, filters, compartmentFrom(context), {
+					return connection(clinical.encounters, { patientId }, compartmentFrom(context), {
 						size,
 						...(after ? { after } : {}),
 					});
 				},
 				observations: (_parent: unknown, args: unknown, context: Context) => {
 					const { size, after, patientId } = parseArgs(args);
-					const filters = patientId ? eq(clinicalObservations.patientId, patientId) : undefined;
-					return connection(stores.observations, filters, compartmentFrom(context), {
+					return connection(clinical.observations, { patientId }, compartmentFrom(context), {
 						size,
 						...(after ? { after } : {}),
 					});
@@ -240,7 +232,7 @@ export function registerGraphqlRoutes(
 							extensions: { code: 'FORBIDDEN' },
 						});
 					}
-					const alerts = await listAlerts(db, parsed.data.stationId, parsed.data.first ?? MAX_ALERTS);
+					const alerts = await listAlerts(alertStore, parsed.data.stationId, parsed.data.first ?? MAX_ALERTS);
 					return alerts.map(alertToGraphql);
 				},
 			},
@@ -253,7 +245,12 @@ export function registerGraphqlRoutes(
 					if (!token.subject) {
 						throw new GraphQLError('The access token names no user.', { extensions: { code: 'FORBIDDEN' } });
 					}
-					const result = await acknowledgeAlert(db, parsed.data.id.toLowerCase(), token.subject, token.stations);
+					const result = await acknowledgeAlert(
+						alertStore,
+						parsed.data.id.toLowerCase(),
+						token.subject,
+						token.stations,
+					);
 					if (!result) throw new GraphQLError('Alert not found.', { extensions: { code: 'NOT_FOUND' } });
 					return alertToGraphql(result.alert);
 				},

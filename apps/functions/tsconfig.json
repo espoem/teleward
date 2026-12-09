@@ -14,10 +14,13 @@
 	"include": ["src/**/*.ts"],
 	"references": [
 		{
-			"path": "../../packages/domain"
+			"path": "../../packages/runtime"
 		},
 		{
 			"path": "../../packages/monitoring-protocol"
+		},
+		{
+			"path": "../../packages/domain"
 		}
 	]
 }

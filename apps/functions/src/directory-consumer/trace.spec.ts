@@ -4,7 +4,7 @@ import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import type { SQSEvent } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parentContextOf } from '../telemetry.js';
+import { parentContextOf } from '@teleward/runtime/trace';
 import { createDirectoryConsumer, SERVICE_NAME } from './handler.js';
 import { exampleEvent, withoutValue, withValue } from './fixtures.js';
 import type { Queryable } from './store.js';
@@ -98,22 +98,13 @@ describe('the directory consumer continues the trace of provider.upserted', () =
 		expect(span!.spanContext().traceId).not.toBe(TRACE_ID);
 	});
 
-	// W3C: a parser accepts a version above 00 and ignores the fields it does not know. This arm of `parentContextOf` is
-	// defensive only: the published schema allows exactly four fields, so the consumer never sees these (next table).
-	const higherVersions: [string, string][] = [
-		['version 01 with an extra field', `01-${TRACE_ID}-${PARENT_ID}-01-0a0b`],
-		['version 01 with an empty extra field', `01-${TRACE_ID}-${PARENT_ID}-01-`],
-	];
-
-	it.each(higherVersions)('parentContextOf continues the trace for %s', (_name, value) => {
-		expect(trace.getSpanContext(parentContextOf(value))?.traceId).toBe(TRACE_ID);
-	});
-
 	// Hostile or malformed values. The published schema rejects every one of them (the pattern is exactly four lower-case
 	// hex fields), so the consumer reports the record in batchItemFailures for redelivery and the dead-letter queue, and
-	// no span exists. `parentContextOf` never throws and starts a new root for each, higher-version rows aside.
+	// no span exists. `parentContextOf` never throws and starts a new root for each. W3C lets a parser accept a version above
+	// 00 with extra fields, but the one `Traceparent` schema allows exactly four, so those rows belong here too.
 	const hostile: [string, unknown][] = [
-		...higherVersions,
+		['version 01 with an extra field', `01-${TRACE_ID}-${PARENT_ID}-01-0a0b`],
+		['version 01 with an empty extra field', `01-${TRACE_ID}-${PARENT_ID}-01-`],
 		['empty string', ''],
 		['whitespace only', '   '],
 		['version 00 with an extra field', `00-${TRACE_ID}-${PARENT_ID}-01-extra`],
@@ -136,10 +127,7 @@ describe('the directory consumer continues the trace of provider.upserted', () =
 		['an array', [TRACEPARENT]],
 	];
 
-	// Those the contract rejects as a higher version continue the trace in `parentContextOf` alone (table above).
-	const rootRows = hostile.filter(([name]) => !higherVersions.some(([higher]) => higher === name));
-
-	it.each(rootRows)('parentContextOf starts a new root for %s', (_name, value) => {
+	it.each(hostile)('parentContextOf starts a new root for %s', (_name, value) => {
 		expect(trace.getSpanContext(parentContextOf(value as string))).toBeUndefined();
 	});
 
