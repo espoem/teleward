@@ -216,10 +216,6 @@ describe('the committed evidence', () => {
 	const data = z.parse(Measurements, JSON.parse(readFileSync(join(root, 'docs/evidence/measurements.json'), 'utf8')));
 	const fragment = renderFragment(data);
 
-	it('is what docs/evidence/numbers.md holds', () => {
-		expect(readFileSync(join(root, 'docs/evidence/numbers.md'), 'utf8')).toBe(fragment);
-	});
-
 	it('is what the README shows: the table cannot be edited by hand', () => {
 		expect(readmeBlock(readFileSync(join(root, 'README.md'), 'utf8'))).toBe(`\n\n${fragment}\n`);
 	});

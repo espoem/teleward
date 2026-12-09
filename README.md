@@ -77,7 +77,7 @@ These technologies live in the [proxyloom repository](https://github.com/espoem/
 
 ## Measured numbers
 
-Each number comes from a command, on a dated run, in a named environment. The fragment below is generated: `node scripts/evidence.ts render` writes it from [measurements.json](docs/evidence/measurements.json) into [numbers.md](docs/evidence/numbers.md) and into this block, and `scripts/evidence.spec.ts` fails when this block differs from the rendering. [ADR 0017](docs/adr/0017-regenerated-evidence.md) records why, and the [local runbook](docs/runbooks/local.md) (section 24) says how to refresh it.
+Each number comes from a command, on a dated run, in a named environment. The fragment below is generated: `node scripts/evidence.ts render` writes this block from [measurements.json](docs/evidence/measurements.json), and `scripts/evidence.spec.ts` fails when this block differs from the rendering. [ADR 0017](docs/adr/0017-regenerated-evidence.md) records why, and the [local runbook](docs/runbooks/local.md) (section 24) says how to refresh it.
 
 <!-- evidence:start -->
 

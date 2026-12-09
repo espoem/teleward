@@ -50,9 +50,9 @@ describe('brokenLinks', () => {
 		expect(brokenLinks(dir, 'docs/bad.md')).toHaveLength(2);
 	});
 
-	it('scans 50k link-like characters in under 200 ms, and unbalanced brackets cost no more than linear time', () => {
-		expect(fastest(`[${'a'.repeat(50_000)}](${'b'.repeat(50_000)}`)).toBeLessThan(200);
-		expect(fastest('(a)'.repeat(16_000))).toBeLessThan(200);
+	it('scans 50k link-like characters in under 500 ms (about 10 ms idle; the margin is for a loaded CI worker), and unbalanced brackets cost no more than linear time', () => {
+		expect(fastest(`[${'a'.repeat(50_000)}](${'b'.repeat(50_000)}`)).toBeLessThan(500);
+		expect(fastest('(a)'.repeat(16_000))).toBeLessThan(500);
 		// Doubling the brackets must not quadruple the time (the 400 ms floor keeps a busy machine out of the ratio).
 		expect(fastest('['.repeat(40_000))).toBeLessThan(Math.max(400, 3 * fastest('['.repeat(20_000))));
 	});

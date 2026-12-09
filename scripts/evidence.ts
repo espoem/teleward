@@ -1,11 +1,11 @@
 // The measured numbers in the README, kept as data and rendered from it. `docs/evidence/measurements.json` holds what
 // the measurement commands printed (with the date, command and environment of each run); this script turns it into
-// the Markdown fragment `docs/evidence/numbers.md` and into the block of README.md between the evidence markers, and
-// `evidence.spec.ts` fails when either differs from the rendering. See docs/adr/0017 and docs/runbooks/local.md, "Evidence".
+// the Markdown fragment between the evidence markers of README.md, and `evidence.spec.ts` fails when the README
+// differs from the rendering. The fragment has no file of its own: its links are relative to the README. See docs/adr/0017 and docs/runbooks/local.md, "Evidence".
 //
 //   node scripts/evidence.ts focus <log> [--date D] [--environment E] [--note N]   record a Focus latency run
 //   node scripts/evidence.ts lighthouse <dir> --source local|ci [--date D] ...      record a Lighthouse CI run
-//   node scripts/evidence.ts render                                                 rewrite numbers.md and README.md (needs both)
+//   node scripts/evidence.ts render                                                 rewrite the README block (needs both)
 //   node scripts/evidence.ts check                                                  exit 1 when they are stale
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, arch, release, type } from 'node:os';
@@ -16,7 +16,6 @@ import { median, readRuns } from './lighthouse-summary.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const MEASUREMENTS = 'docs/evidence/measurements.json';
-const FRAGMENT = 'docs/evidence/numbers.md';
 const README = 'README.md';
 export const START_MARKER = '<!-- evidence:start -->';
 export const END_MARKER = '<!-- evidence:end -->';
@@ -228,10 +227,9 @@ function writeDraft(data: Draft) {
 	mkdirSync(join(root, 'docs/evidence'), { recursive: true });
 	writeFileSync(join(root, MEASUREMENTS), `${JSON.stringify(z.parse(Draft, data), null, '\t')}\n`);
 }
-/** Writes the fragment and the README block; refuses a record that lacks a measurement. */
+/** Writes the README block; refuses a record that lacks a measurement. */
 function render() {
 	const fragment = renderFragment(readMeasurements());
-	writeFileSync(join(root, FRAGMENT), fragment);
 	writeFileSync(join(root, README), spliceReadme(readFileSync(join(root, README), 'utf8'), fragment));
 }
 
@@ -272,12 +270,8 @@ function main(argv: string[]) {
 	} else if (command === 'render') render();
 	else if (command === 'check') {
 		const fragment = renderFragment(readMeasurements());
-		const stale = [
-			readFileSync(join(root, FRAGMENT), 'utf8') !== fragment && FRAGMENT,
-			readmeBlock(readFileSync(join(root, README), 'utf8')) !== `\n\n${fragment}\n` && README,
-		].filter(Boolean);
-		if (stale.length > 0) {
-			console.error(`stale: ${stale.join(', ')}. Run: node scripts/evidence.ts render`);
+		if (readmeBlock(readFileSync(join(root, README), 'utf8')) !== `\n\n${fragment}\n`) {
+			console.error(`stale: ${README}. Run: node scripts/evidence.ts render`);
 			process.exitCode = 1;
 		}
 	} else {
