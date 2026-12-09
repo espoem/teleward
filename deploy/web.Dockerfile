@@ -41,7 +41,8 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 # Drop this upgrade once Renovate moves the base digest to an image with 3.5.10 or newer (gap G-23).
 RUN apt-get update && \
     apt-get install -y --no-install-recommends --only-upgrade \
-        libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 && \
+        libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
+        libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 && \
     rm -rf /var/lib/apt/lists/*
 # The runtime needs neither npm nor npx, so drop them (smaller image, fewer scanner findings).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
