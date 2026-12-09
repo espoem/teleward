@@ -128,7 +128,7 @@ export default defineConfig({
 	workers: 1,
 	// The hosted-login round trip against the Vite dev server failed twice in WebKit ("Sign-in failed" on the
 	// callback) during development and has not reproduced since (96 WebKit sign-ins with full traces, no failure), so
-	// its cause is open (gap G-14). One retry in CI keeps that from failing a run that proves something else, and the
+	// its cause is open (a known open flake). One retry in CI keeps that from failing a run that proves something else, and the
 	// github reporter annotates every retried (flaky) test so a retry is never silent.
 	retries: process.env.CI ? 1 : 0,
 	forbidOnly: Boolean(process.env.CI),

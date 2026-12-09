@@ -357,7 +357,7 @@ jobs:
     name: Helm chart and Gateway seam smoke (kind, Docker)
     # The image build reads @espoem/proxyloom-contracts from GitHub Packages, and a fork pull request
     # gets no token for it, so forks skip this job (the same rule as the Trivy image job in
-    # security.yml, G-12). The filesystem scan and the other CI jobs still gate fork pull requests.
+    # security.yml). The filesystem scan and the other CI jobs still gate fork pull requests.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 40

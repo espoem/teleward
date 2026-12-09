@@ -518,7 +518,7 @@ describe('log groups and the ADOT layer', () => {
 		expect(outputs).toEqual(expect.arrayContaining(['ManagedCertificateArns', 'ManagedAlarmArns']));
 	});
 
-	// The G-17 smoke reads this group for the line that proves the valid event was applied.
+	// The alert-pipeline smoke reads this group for the line that proves the valid event was applied.
 	it('outputs the notifier log group the smoke reads', () => {
 		const output = template.toJSON().Outputs['AlertNotifierLogGroup'];
 		expect(output).toBeDefined();

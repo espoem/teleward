@@ -409,7 +409,7 @@ const eventsOfOneAlert = async () => {
 	return { raised: raised!, acknowledged: acknowledged!, alertId: id };
 };
 
-describe('order per aggregate (G-03)', () => {
+describe('order per aggregate', () => {
 	it('gives concurrent writers of one aggregate distinct, gapless versions, and each aggregate its own count', async () => {
 		await Promise.all([
 			...Array.from({ length: 20 }, (_, n) => writeOutboxRow('one', n)),

@@ -88,7 +88,7 @@ describe('Fmp4Splitter on real ffmpeg output', () => {
 
 	it('processes the fixture one byte at a time in linear time', () => {
 		// Sixteen times the media segments costs about 16x when linear and about 256x when quadratic. The ratio
-		// holds on a loaded runner, where a wall-clock limit flakes (G-19).
+		// holds on a loaded runner, where a wall-clock limit flakes.
 		const [init] = feed([fixture]);
 		const media = fixture.subarray(init!.bytes.length);
 		const once = chunked(fixture, 1);
@@ -267,7 +267,7 @@ describe('Fmp4Splitter hostile input', () => {
 	});
 
 	it('scans tiny boxes in linear time', () => {
-		// A wall-clock limit flakes on a loaded runner (G-19). The ratio between two sizes does not:
+		// A wall-clock limit flakes on a loaded runner. The ratio between two sizes does not:
 		// 16x the boxes costs about 16x when the scan is linear and about 256x when it is quadratic.
 		const smallStream = Buffer.concat([ftyp, moov, ...Array.from({ length: 5_000 }, () => box('free'))]);
 		const largeStream = Buffer.concat([ftyp, moov, ...Array.from({ length: 80_000 }, () => box('free'))]);

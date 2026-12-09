@@ -1,9 +1,9 @@
 // Post-deploy smoke steps against a live `teleward-<stage>` stack (.github/workflows/deploy.yml, docs/runbooks/production.md).
 //
 //   node scripts/aws-smoke.ts checks        --stack teleward-demo   health of the three services and the /rum route
-//   node scripts/aws-smoke.ts pipeline      --stack teleward-demo   gap G-17: EventBridge, SQS, the notifier applies the valid event, poison redrive to the DLQ
+//   node scripts/aws-smoke.ts pipeline      --stack teleward-demo   alert pipeline: EventBridge, SQS, the notifier applies the valid event, poison redrive to the DLQ
 //   node scripts/aws-smoke.ts pool-snapshot --stack teleward-demo --out pool-before.json
-//   node scripts/aws-smoke.ts pool-compare  --stack teleward-demo --before pool-before.json   gap G-18 item 3
+//   node scripts/aws-smoke.ts pool-compare  --stack teleward-demo --before pool-before.json   compares the user pool before and after
 //
 // Real AWS only (eu-north-1, the credentials of the environment). Nothing here prints a token or a password.
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';

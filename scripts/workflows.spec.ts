@@ -13,7 +13,7 @@ function job(name: string): string {
 describe('the kubernetes-smoke job', () => {
 	const smoke = job('kubernetes-smoke');
 
-	it('skips fork pull requests like the Trivy image job (G-12)', () => {
+	it('skips fork pull requests like the Trivy image job', () => {
 		expect(smoke).toContain(
 			"if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}",
 		);

@@ -210,7 +210,7 @@ jobs:
           role-session-name: teleward-deploy
       - name: Smoke - health of the three services and the /rum route
         run: node scripts/aws-smoke.ts checks --stack "${STACK}"
-      - name: Smoke - Cognito (gap G-06 TOTP at the hosted login and the api behind real tokens, G-18 item 3) and the WebSocket idle timeout
+      - name: Smoke - Cognito (TOTP at the hosted login, the api behind real tokens, the pool snapshot comparison) and the WebSocket idle timeout
         env:
           ALLOW_REMOTE_COGNITO: "1"
           E2E_REMOTE: "1"
@@ -240,7 +240,7 @@ jobs:
           aws-region: eu-north-1
           role-duration-seconds: 3600
           role-session-name: teleward-deploy
-      - name: Smoke - EventBridge to SQS to Lambda (the notifier applies the valid event) and the poison redrive (gap G-17)
+      - name: Smoke - EventBridge to SQS to Lambda (the notifier applies the valid event) and the poison redrive
         run: node scripts/aws-smoke.ts pipeline --stack "${STACK}"
       - name: Renew the AWS session (before the last pass)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
