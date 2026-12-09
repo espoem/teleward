@@ -6,7 +6,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 - **Domain event**: a fact that happened inside one bounded context, with an id, a type, the time it occurred, and its data. Published to other contexts through the outbox as a CloudEvent.
 - **Bounded context**: one of Identity, Scheduling, Clinical, Monitoring, and Directory. Each owns its model, its tables, and its events.
-- **Outbox**: a transactional table in the relational store holding domain events written atomically with aggregate state changes, polled or streamed to an event broker.
+- **Outbox**: a transactional table in the relational store. A row is written in the same transaction as the change it announces, so the change and its message never disagree. It holds the Domain events of that change and is published to the event bus by the Outbox relay.
 - **Migration**: a version-controlled SQL script that deterministically evolves the relational database schema from one revision to the next.
 
 ## Identity
@@ -23,7 +23,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 ## Scheduling
 
-- **Appointment**: a scheduled encounter between a patient and a clinician at a specific time.
+- **Appointment**: a patient's booked visit to a Station. It is a FHIR R4 Appointment with the status `proposed`, `booked`, `arrived`, `fulfilled`, `cancelled` or `noshow`; the domain allows only the moves of its transition table.
 
 ## Clinical
 
@@ -31,25 +31,20 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 
 ## Monitoring
 
-- **ICU Station**: one intensive care unit at a hospital, the group of Beds a remote clinician watches together.
-- **Bed**: a physical or virtual patient care location within an ICU Station equipped with sensors and camera streams.
-- **Alert**: a notice pushed to clinicians when a vital sign crosses a threshold or a Stream fails. It has an Alert severity and the Bed it belongs to.
+- **Bed**: a physical or virtual patient care location within a Station equipped with sensors and camera streams.
+- **Alert**: the record that a reading crossed a Threshold (or that a Stream failed), with its Observation, Severity and, once acknowledged, who and when. It is pushed to clinicians and belongs to one Bed.
 - **Focus**: the one Bed a clinician enlarges while the rest of the Station grid stays live.
 - **Rack**: the strip at the top of the Station view, one round cap per Bed. Each cap shows the Bed's worst state, and a click moves Focus to that Bed. The name comes from the specimen tube rack that gives the visual world its shape.
 - **Cap**: one Bed in the Rack. Its shape carries the worst state (a ring for a warning, a solid fill with "!" for critical, a hatch for offline).
 - **Tile**: the card of one Bed in the Station grid, with its video and its vital signs.
 - **Tile state**: the connection state of a Bed's video and vitals: live, reconnecting or offline. Always shown as a shape and a text label.
-- **Alert severity**: how urgent an Alert is: warning or critical (a reading in range is normal and raises no Alert). Always shown as a shape and a text label, never colour alone (the Not-Colour-Alone Rule).
 - **Vital series**: one measured signal (HR, SpO2, BP, RR, Temp) with a fixed marker colour wherever it is drawn. The colour marks the series; it never colours text.
 
 ## Directory
 
 - **Provider**: a registered healthcare practitioner or medical organization indexed for public search and care coordination.
-
-## Directory (ticket 16)
-
 - **Directory**: the public, server-rendered, bilingual (cs/en) search over healthcare providers.
-- **Provider read model**: the `directory_providers` table built by the consumer Lambda from `provider.upserted` events.
+- **Read model**: the `directory_providers` table built by the consumer Lambda from `provider.upserted` events.
 - **Consumer Lambda**: the Lambda that validates `provider.upserted` events and upserts the read model.
 - **NRPZS**: National Register of Healthcare Providers, the upstream CC BY 4.0 source.
 
@@ -69,20 +64,20 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **MSE**: Media Source Extensions, the browser API (`MediaSource`, or `ManagedMediaSource` on WebKit) that plays media the page appends itself.
 - **Buffering**: a Tile state shown while the first image has not arrived or playback stalled. It draws the reconnecting ring with its own label.
 
-## Clinical records and FHIR (ticket 12)
+## Clinical records and FHIR
 
-- **Encounter**: a clinical visit or consultation between a Patient and a clinician, with a status, a class, a period, and an optional reason.
+- **Encounter**: a clinical visit or consultation between a Patient and a clinician, with a status, a class, a period, and an optional reason. Scheduling opens one when "call next" fulfils an Appointment, and it links back to that Appointment.
 - **Observation**: a measurement or assertion about a Patient, such as a vital sign, recorded during or outside an Encounter.
 - **FHIR resource**: a standards-based JSON object (Patient, Encounter, Observation, ...) exchanged through the FHIR R4 REST API.
 - **Bundle**: a FHIR container holding a collection of resources; search results are returned as a `searchset` Bundle.
 - **OperationOutcome**: the FHIR resource used to report errors from the FHIR API.
 - **CapabilityStatement**: the FHIR resource published at `/fhir/metadata` that describes what the server supports.
 - **ETag / If-Match**: HTTP headers carrying a resource version so concurrent updates are detected (428 without `If-Match`, 412 on mismatch).
-- **Compartment**: the records a token may see: all of them (`user/*.read`) or only those of its own Patient (`patient/*.read`).
+- **Compartment**: the records a token may see: all of them (`user/*.read`) or only those of its own Patient (`patient/*.read`). A patient reaches only their own Appointments; a clinician those of the Stations in their token.
 - **Persisted operation**: a GraphQL document the api knows by its sha256 hash; production runs nothing else.
 - **Relay connection**: a GraphQL pagination shape (edges, nodes, pageInfo, cursors) used by the dashboard lists.
 
-## Grid and Focus (ticket 14)
+## Grid and Focus
 
 - **Station grid**: every Bed of a Station as one Tile, all live at 360p at the same time. The grid is a layout, so a Bed in Focus keeps its elements and its buffer.
 - **Warm buffer**: the 360p SourceBuffer a Bed's Tile keeps filled and playing all the time. It is what the clinician sees at the moment of a Focus request and whenever 720p is not provably on screen.
@@ -90,19 +85,17 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Focus switch**: the change from a Bed's warm 360p picture to its 720p picture. The 720p video lies over the 360p one and is shown only after it has presented a frame, so no black frame appears. It starts at a keyframe because the media-gateway sends a late joiner the last GOP.
 - **Switch latency**: the time from the key press or click that asks for Focus to the first 720p frame presented in the Focus view. It is measured in the page (`teleward:focus-switch` in the Performance timeline) and reported as p50 and p95, separately for a warm (preloaded) and a cold switch.
 - **Roving tab stop**: the grid's keyboard model. One Focus button is in the tab order; arrow keys, Home and End move it between Beds.
-- **Trim window**: the bound on a Tile's buffer. Played video is removed once more than 6 s sit behind the playhead, down to 3 s. A full buffer drops everything behind the playhead and retries, and a Tile that still cannot append restarts at the live edge.
+- **Buffer window**: the bound on a Tile's buffer. Played video is removed once more than 6 s sit behind the playhead, down to 3 s. A full buffer drops everything behind the playhead and retries, and a Tile that still cannot append restarts at the live edge.
 
-## Vitals, Alerts and outbox (ticket 11)
+## Vitals, Alerts and outbox
 
-- **Station**: the unit of ward monitoring and of event ordering. Every Observation belongs to one Station; until Beds exist, that is the Station named by `MONITORING_STATION_ID`.
+- **Station**: one intensive care unit, the group of Beds a remote clinician watches together, and the unit of ward monitoring and of event ordering. Every Observation belongs to one Station; until Beds exist, that is the Station named by `MONITORING_STATION_ID`.
 - **Threshold**: typed configuration for one Observation code with up to four strictly increasing bounds (critical low, warning low, warning high, critical high). It classifies a reading as normal, warning or critical.
-- **Severity**: normal, warning or critical. Shown as a token colour, a shape and a word, never colour alone. Only warning and critical raise an Alert.
-- **Alert**: the record that a reading crossed a Threshold, with its Observation, severity and, once acknowledged, who and when.
+- **Alert severity**: Severity for short: normal, warning or critical; a reading in range is normal and raises no Alert. Always shown as a shape and a text label as well as a token colour, never colour alone (the Not-Colour-Alone Rule).
 - **Acknowledgement**: a clinician's confirmation of an Alert. The first one wins; it is made as the signed-in user.
 - **Ward event**: a row of `monitoring_ward_events` with a gapless per-Station sequence number; the unit of SSE replay.
 - **Replay window**: the age and count limit on what a reconnecting client gets replayed. Beyond it the server sends `reset`.
 - **Reset**: the SSE event that tells a client the server cannot replay what it missed, so it reloads the Alerts and resumes from the position in the event.
-- **Outbox**: rows written in the same transaction as the change they announce, so the change and its message never disagree.
 - **Announcement queue**: the first-in first-out list of messages the Alerts page has still to speak in its live region, one at a time.
 - **Outbox relay**: the process that publishes unpublished outbox rows to EventBridge in batches of at most 10 and checks the failed entries.
 - **Notification**: the record in `monitoring_alert_notifications` that an Alert event was handled; its key is the CloudEvent id, which makes the consumer idempotent.
@@ -112,22 +105,19 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Aggregate version**: the position (1, 2, 3 ...) of an outbox event in its aggregate's history. The relay publishes the oldest unpublished version of each aggregate, and a consumer applies an event only if its version is newer than the last it applied.
 - **Parked row**: an outbox row EventBridge rejected 20 times with an error retrying cannot fix. It is no longer picked, and the later events of its aggregate wait behind it.
 
-## Scheduling: booking and the WaitingRoom (ticket 15)
+## Scheduling: booking and the WaitingRoom
 
-- **Appointment**: a patient's booked visit to a Station. It is a FHIR R4 Appointment with the status `proposed`, `booked`, `arrived`, `fulfilled`, `cancelled` or `noshow`; the domain allows only the moves of its transition table.
 - **Slot**: the 30 minutes an Appointment holds, starting on the hour or the half hour (UTC; a form lists them in the patient's own time zone). A Station's Slot has at most one active Appointment; the database enforces it.
 - **WaitingRoom**: a Station's queue: the Appointments that have arrived and are not yet called, in calling order (triage urgency, then arrival time). It is a view of those Appointments, not a table.
 - **Join**: the patient arrives and enters the WaitingRoom. It moves the Appointment from `booked` to `arrived`; joining twice changes nothing.
 - **Call next**: the clinician's one action that takes the head of the WaitingRoom, fulfils its Appointment and opens an Encounter, in one transaction. Two clinicians calling together get two different patients.
-- **Encounter** (Scheduling's use): the in-progress consultation "call next" opens. It links to the Appointment it fulfils and to the Patient.
-- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until a clinician confirms the urgency the AI triage assistant proposes (ticket 22), or sets it by hand.
+- **Triage urgency**: a number from 1 (most urgent) to 5 that orders the WaitingRoom before waiting time does. It is 3 for everyone until a clinician confirms the urgency the AI triage assistant proposes (the AI triage assistant section), or sets it by hand.
 - **Position**: where a patient stands in the WaitingRoom, 1 for the next to be called. A patient sees only their own.
 - **Patient link**: the api's own row that maps a login's `sub` to one Patient (`identity_patient_links`). The api reads who is booking from it, never from the request or from a token claim.
-- **Compartment** (Scheduling's use): a patient reaches only their own Appointments; a clinician those of the Stations in their token.
 - **Stream hub**: the one SSE engine of the api (numbered log, replay, heartbeat, `reset`). Alerts and the WaitingRoom both run on it.
-- **Queue snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.
+- **WaitingRoom snapshot**: the state a WaitingRoom client loads, with the log position `seq` it was read at, before it follows the stream from that position.
 
-## Web Vitals and the end-to-end trace (ticket 23)
+## Web Vitals and the end-to-end trace
 
 - **RUM** (real-user monitoring): measurements taken in the browsers of real users, not in a lab run. The web app reports the Web Vitals of every sampled page load through the api's `/rum` endpoint.
 - **Web Vital**: one of the browser's user-experience metrics. The web app records LCP (Largest Contentful Paint), INP (Interaction to Next Paint), CLS (Cumulative Layout Shift), TTFB (Time to First Byte) and FCP (First Contentful Paint).
@@ -136,10 +126,10 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Trace**: the tree of spans one action causes, across every process it touches, identified by one trace id.
 - **Span**: one timed step of a trace (an HTTP request, a database query, a relay publish) with a parent span, attributes and a status.
 - **Trace context**: the trace id, the parent span id and the sampled flag, carried between processes as the W3C `traceparent`. It travels in an HTTP header, in the outbox row's `trace_context`, and in the CloudEvent's `traceparent` extension.
-- **Lighthouse budget**: a limit a lab run must stay inside, here LCP under 2.5 s, CLS under 0.1 and Total Blocking Time under 200 ms. A pull request that breaks one fails.
+- **Lighthouse budget**: a limit the median of a lab run must stay inside, set from a measured run plus a margin and not from the web.dev limits: LCP 1.5 s on the signed-out shell and 0.8 s on the Directory pages, CLS 0.02, Total Blocking Time 100 ms (ADR 0013). A pull request that breaks one fails.
 - **Total Blocking Time (TBT)**: main-thread time lost to long tasks between first paint and interactivity. Lighthouse cannot measure INP (no user interacts in a lab run), so TBT is its stand-in.
 
-## AI triage assistant (ticket 22)
+## AI triage assistant
 
 - **Triage assistant**: the chat a clinician opens next to a WaitingRoom entry. It answers in a stream, reads recent Observations and proposes a triage urgency. It only suggests: the urgency is written when the clinician confirms.
 - **Proposal**: an urgency the assistant asks for, signed by the server (a token over the Appointment, the proposed urgency, the urgency in force when it was made, the rationale, the clinician, the model and an expiry). Apply sends the token back; the server writes only a call that matches it, once, and records who applied what in an audit row. It is refused as stale when the urgency has changed since, and a dismissed proposal is revoked.
@@ -147,7 +137,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Quota**: how many assistant requests are left. There are three: the per-login limit of 20 a minute, the per-login daily cap (default 50, UTC day, kept in PostgreSQL) and the free models' own quota at OpenRouter. The UI names which one is used up.
 - **Fallback list**: the ordered `:free` models the assistant tries; a model that is rate limited, down or gone before it answered hands over to the next one.
 
-## Kubernetes and the Gateway (ticket 18)
+## Kubernetes and the Gateway
 
 - **Helm chart**: the templated set of Kubernetes objects under `deploy/helm/teleward` that installs the same services as ECS Express. A **values profile** (`values.yaml`, `values-local.yaml`, `values-eks.yaml`) selects the local dependencies or the external AWS endpoints.
 - **Local profile**: `values-local.yaml`, which adds in-cluster PostgreSQL 18.7 and floci and creates dev-only Secrets from values named `local.devSecrets`. It is the only profile that embeds fake credentials; none is used outside a throwaway cluster.
@@ -156,13 +146,12 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Gateway**: the listener that accepts HTTP in the local profile and HTTPS on port 443 in the EKS profile. **HTTPRoute** resources bind paths on the HTTPS listener to the web, api and media-gateway Services; the EKS profile's HTTP listener only redirects to HTTPS.
 - **Envoy Gateway**: the Kubernetes implementation of Gateway API used as the entry point. It installs the Gateway API CRDs; v1.10.0 bundles CRDs v1.6.1.
 - **BackendTrafficPolicy**: the Envoy Gateway policy that sets connection and stream timeouts on the api and media-gateway HTTPRoutes. `requestTimeout: 0s` removes the request deadline and `streamIdleTimeout: 3600s` keeps a quiet SSE or WebSocket stream open, unlike the ECS Express ALB's fixed 60-second idle timeout.
-- **Stream idle timeout**: the time a stream may have no traffic in either direction before the proxy closes it. The application heartbeats (SSE 15 s, WebSocket 25 s) are far below the configured one hour.
 - **Migration Job**: the single Helm hook Job that applies Drizzle migrations before an install or upgrade. It replaces an initContainer so replicas do not run the same journal concurrently.
 - **Smoke issuer**: a local-only HTTP service that serves the public JWKS for a key generated by `scripts/k8s-smoke.ts init`. It lets the smoke test present a valid access token to the api's real SSE handler without weakening authorization or committing a key.
 - **Seam smoke**: the five checks in `scripts/k8s-smoke.ts` run through the Gateway on kind: the web page, api health, the web to api Directory fetch (`/en/directory`), an SSE heartbeat and the refusal of an unauthorized WebSocket upgrade. It is the test CI and the local runbook both execute; it also runs over `https://` against the EKS profile and refuses to send a bearer token over cleartext to a non-loopback host.
 - **Network matrix**: the table in ADR 0012 of every client/server pair the chart's NetworkPolicies admit, each with an egress rule on the client and an ingress rule on the server, under a default-deny of both directions. `scripts/k8s-policy-check.ts` asserts the rendered policies against it.
 
-## AWS deploy (ticket 17)
+## AWS deploy
 
 - **TTL deploy**: a deployment that expires. The deploy workflow takes `ttl_hours` (1 to 4) and writes `expires-at` on every resource of the stacks. The deployment is not removed by the deploy itself: the hourly **Teardown** removes it once the time has passed.
 - **Teardown**: the removal of an expired deployment by `scripts/aws-teardown.ts`: snapshot the database, delete the CloudFormation stacks, then remove the **Express Mode leftovers**. It is idempotent, so a rerun or a second run at once changes nothing. `--dry-run` only reports.
@@ -170,7 +159,14 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Cognito scope name**: how a SMART scope is spelled inside real Cognito. A resource-server scope name may not contain a slash, so `user/*.read` is `user.*.read` there and `teleward/user.*.read` in a token. `normalizeScope` maps it back to the SMART form; floci accepted the slash form.
 - **Smoke steps**: the checks the deploy workflow runs against the live stack: health of the three services, the `/rum` route, the Cognito scope and TOTP tests, an unchanged user pool after the pre-token trigger is reattached, a viewer WebSocket held for 75 s, and an alert event carried through EventBridge, SQS and the notifier Lambda with a poison event redriven to the dead-letter queue.
 
-## Patient webcam (ticket 21)
+## Patient webcam
 
 - **Patient webcam Stream**: the live video of a patient's camera during one in-progress Encounter. The browser records it, the gateway re-encodes it to the grid's 360p H.264 and fans it out, and the clinician's Station grid shows it as a tile marked "Patient webcam". It exists only while the consultation lasts, has no 720p Rendition and is never stored.
 - **Upload**: the patient's WebSocket to the media-gateway (`/upload/<encounter id>`) that carries the recorder's chunks. The token must belong to the Patient who owns that in-progress Encounter; a newer Upload replaces an older one, and the gateway closes it when the Encounter ends.
+
+## Documentation and evidence
+
+- **Coverage matrix**: the README table that maps each technology teleward owns to the file where it does the work, the test that proves it and the ADR that explains the choice. Technologies proxyloom owns are linked to its repository, not claimed.
+- **Evidence**: a measured number shown in the README with the date, the command and the environment of the run that produced it. It lives in `docs/evidence/measurements.json`, and `scripts/evidence.ts` renders it into the README.
+- **Lab run**: a measurement taken by a script on one machine with no real users, such as the Focus switch latency test or a Lighthouse run. It is the opposite of a RUM measurement, and its numbers are medians or percentiles of a few runs, never a p75 of real page loads.
+- **Pending production number**: an evidence row that stays marked "production: after the first deploy" until a deployed stack has produced it.

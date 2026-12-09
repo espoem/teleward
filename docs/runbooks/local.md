@@ -557,3 +557,31 @@ ls -l /tmp/webcam-fixtures
 ```
 
 The output is close to the committed files in size but not byte-identical; the gateway integration test plays the committed files. `webcam-plain.mp4` is the same picture as a non-fragmented MP4 with `moov` first.
+
+## 24. Evidence: regenerate the README numbers
+
+[ADR 0017](../adr/0017-regenerated-evidence.md). The measured numbers in the README come from `docs/evidence/measurements.json`; nothing is typed into the README by hand. Check that the README and `docs/evidence/numbers.md` still match the data, and check every relative link of the Markdown:
+
+```sh
+node scripts/evidence.ts check          # exit 1 and "stale: ..." when the README or numbers.md differs from the data
+node scripts/doc-links.ts               # exit 1 and each broken link, for every tracked Markdown file
+pnpm -C scripts exec vitest run --config vitest.config.mts evidence doc-links docs-index
+```
+
+Refresh the Focus switch latency (needs the stack of section 11 and floci, about 5 minutes; use free ports when another worktree holds the defaults):
+
+```sh
+pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency 2>&1 | tee /tmp/focus.log
+node scripts/evidence.ts focus /tmp/focus.log --note "Podman, local loopback, four Beds, dev server"
+```
+
+Refresh the Lighthouse numbers (the steps of section 22, "Lighthouse budgets", then):
+
+```sh
+pnpm lighthouse
+node scripts/evidence.ts lighthouse .lighthouseci --source local
+```
+
+The script reads the date from the clock (`--date YYYY-MM-DD` overrides it) and the machine from the operating system (`--environment` overrides it; `--note` appends). To record the CI numbers, download the `lighthouse-reports` artifact of a green `lighthouse` job and run `node scripts/evidence.ts lighthouse <dir> --source ci --environment "GitHub-hosted ubuntu-latest runner, run <id>"`. Commit `measurements.json`, `numbers.md` and `README.md` together.
+
+Production numbers stay "after the first deploy" until [production.md](production.md) step 9 has run against a real deploy. Then add the p75 per route from `pnpm rum:p75` (or the Grafana dashboard of the deployed stack) with its date, and extend the schema in `scripts/evidence.ts` so the README can show it.
