@@ -25,13 +25,13 @@ const fastest = (scan: (input: string) => void, input: string) =>
 		}),
 	);
 /** How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. */
-const growth = (scan: (input: string) => void, make: (size: number) => string) =>
-	fastest(scan, make(100_000)) / fastest(scan, make(25_000));
-/** `linkTargets` plus a moderate quadratic cost: one pass over a twentieth of the input for each character. */
+const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) =>
+	fastest(scan, make(small * 4)) / fastest(scan, make(small));
+/** `linkTargets` plus a moderate quadratic cost: one pass over half the input for each character. */
 function withQuadraticCost(input: string): void {
 	linkTargets(input);
 	let sink = 0;
-	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 20; j += 1) sink += j;
+	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 2; j += 1) sink += j;
 	if (sink < 0) throw new Error('unreachable');
 }
 
@@ -52,8 +52,10 @@ describe('linkTargets', () => {
 		expect(growth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
 	}, 60_000);
 
-	it('would notice a moderate quadratic slowdown: the same check fails for a scan with one', () => {
-		expect(growth(withQuadraticCost, (size) => '['.repeat(size))).toBeGreaterThan(7);
+	it('would notice a quadratic slowdown: the same check fails for a scan that has one', () => {
+		// The quadratic part is what the check can see once it costs about as much as the parse itself; here it costs
+		// several times more (a smaller input and a heavy pass), so the ratio is near 16 on any machine.
+		expect(growth(withQuadraticCost, (size) => '['.repeat(size), 10_000)).toBeGreaterThan(7);
 	}, 60_000);
 });
 

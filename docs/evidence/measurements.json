@@ -2,6 +2,59 @@
 	"focusLatency": [
 		{
 			"measuredOn": "2026-12-09",
+			"command": "pnpm nx run web-e2e:e2e-media",
+			"environment": "GitHub-hosted ubuntu-latest runner, CI run 48288650089 on commit e10726e, job live tile in Chromium, Firefox and WebKit (Docker), Playwright 1.65.1; one run per browser, the log of the job is the source of the samples",
+			"source": "ci",
+			"runs": [
+				{
+					"engine": "media-chromium",
+					"cold": {
+						"samples": 20,
+						"p50": 93,
+						"p95": 110,
+						"max": 114
+					},
+					"warm": {
+						"samples": 20,
+						"p50": 31,
+						"p95": 63,
+						"max": 64
+					}
+				},
+				{
+					"engine": "media-firefox",
+					"cold": {
+						"samples": 20,
+						"p50": 89,
+						"p95": 96,
+						"max": 107
+					},
+					"warm": {
+						"samples": 20,
+						"p50": 29,
+						"p95": 46,
+						"max": 47
+					}
+				},
+				{
+					"engine": "media-webkit",
+					"cold": {
+						"samples": 20,
+						"p50": 154,
+						"p95": 232,
+						"max": 245
+					},
+					"warm": {
+						"samples": 20,
+						"p50": 26,
+						"p95": 42,
+						"max": 46
+					}
+				}
+			]
+		},
+		{
+			"measuredOn": "2026-12-09",
 			"command": "pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency",
 			"environment": "Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; Podman, local loopback, four Beds, dev server, Playwright 1.65.1, one run of all three browsers in one command at a load average of 6 to 7 (other applications running), every browser passed on its first attempt",
 			"source": "local",

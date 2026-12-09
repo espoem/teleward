@@ -85,6 +85,14 @@ Each number comes from a command, on a dated run, in a named environment. The fr
 
 A switch runs from the click to the first 720p frame presented; cold means nothing was preloaded, warm means the pointer rested on the Bed first. Each cell is the p50 or p95 of one run of 20 samples per mode, so it is one run and not an average of several. Method: [local runbook, section 11](docs/runbooks/local.md) and [ADR 0010](docs/adr/0010-grid-and-focus-switching.md).
 
+**CI run (GitHub-hosted runner)**, measured on 2026-12-09 with `pnpm nx run web-e2e:e2e-media`. Environment: GitHub-hosted ubuntu-latest runner, CI run 48288650089 on commit e10726e, job live tile in Chromium, Firefox and WebKit (Docker), Playwright 1.65.1; one run per browser, the log of the job is the source of the samples.
+
+| Browser  | Cold p50 | Cold p95 | Warm p50 | Warm p95 |
+| -------- | -------- | -------- | -------- | -------- |
+| Chromium | 93 ms    | 110 ms   | 31 ms    | 63 ms    |
+| Firefox  | 89 ms    | 96 ms    | 29 ms    | 46 ms    |
+| WebKit   | 154 ms   | 232 ms   | 26 ms    | 42 ms    |
+
 **Local run**, measured on 2026-12-09 with `pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency`. Environment: Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; Podman, local loopback, four Beds, dev server, Playwright 1.65.1, one run of all three browsers in one command at a load average of 6 to 7 (other applications running), every browser passed on its first attempt.
 
 | Browser  | Cold p50 | Cold p95 | Warm p50 | Warm p95 |
