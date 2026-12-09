@@ -41,7 +41,7 @@ export interface DirectoryRoutesOptions {
 
 /**
  * Public Directory read API. Every route sits behind one in-memory limiter (the edge limit is added at
- * deploy, ticket 17) and validates its input before it touches the database.
+ * deploy, ADR 0016) and validates its input before it touches the database.
  */
 export function createDirectoryRouter({ reads, rateLimitPerMinute }: DirectoryRoutesOptions): Router {
 	const router = express.Router();

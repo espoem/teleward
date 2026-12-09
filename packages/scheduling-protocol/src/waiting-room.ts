@@ -19,7 +19,7 @@ export const QueueEntry = z.object({
 	appointmentId: Id,
 	patientId: Id,
 	patientName: z.string().check(z.minLength(1), z.maxLength(200), NoControls),
-	/** 1 is the most urgent. Triage urgency is the default (3) until the AI triage of ticket 22 assigns one. */
+	/** 1 is the most urgent. Triage urgency is the default (3) until the AI triage (ADR 0014) assigns one. */
 	urgency: Urgency,
 	arrivedAt: Instant,
 });

@@ -1,11 +1,10 @@
-import { context, propagation, ROOT_CONTEXT, trace, type Context } from '@opentelemetry/api';
+import { context, propagation, trace } from '@opentelemetry/api';
 import type { SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
-import { Traceparent } from '@teleward/monitoring-protocol';
 import { otlpTracesUrl } from '@teleward/runtime/otlp';
 
 export interface FunctionTelemetry {
@@ -50,20 +49,6 @@ export function initTelemetry(
 			propagation.disable();
 		},
 	};
-}
-
-/**
- * The context a consumer span continues: the CloudEvent's `traceparent`, read with the propagator and never parsed by
- * hand after a strict shape check. A missing, malformed or hostile value (an unknown version, an all-zero id, trailing text) yields the root
- * context, so the span starts a trace of its own. It never throws.
- */
-export function parentContextOf(traceparent: string | null | undefined): Context {
-	if (!Traceparent.safeParse(traceparent).success) return ROOT_CONTEXT;
-	try {
-		return propagation.extract(ROOT_CONTEXT, { traceparent });
-	} catch {
-		return ROOT_CONTEXT;
-	}
 }
 
 /**

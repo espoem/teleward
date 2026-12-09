@@ -34,6 +34,10 @@ Two choices follow from this:
 
 Domain package rules: files import only each other and `tslib`. Value objects and events are copied and deeply frozen, and each has a test that mutates the caller's input after creation.
 
+### The shared runtime package
+
+`packages/runtime` (`@teleward/runtime`) holds what the api, the media gateway, the stream simulator, the Lambdas and the scripts used to copy: the process lifecycle preload (`lifecycle`), the OpenTelemetry bootstrap of a Node service (`telemetry`, with each service passing its own instrumentations), the OTLP URL rule (`otlp`), the loopback host rule (`loopback`, one owner of what "this machine" means), the shared zod shapes for a port and a bounded integer setting (`config`), and the connection span and `traceparent` check (`trace`, ADR 0013). It uses subpath exports so the lifecycle preload, which must run before anything heavy loads, imports no OpenTelemetry and no zod: `node --import @teleward/runtime/lifecycle --import ./dist/telemetry.js dist/main.js`. The Lambda bundle aliases `otlp` and `trace` to their source, as it does for the monitoring protocol, because a fresh checkout has no build output.
+
 ## Consequences
 
 - A rule that used to hide in a route or a SQL statement (a reading's meaning, who may see a record, who acknowledged first) has a unit test at the domain seam and no database.

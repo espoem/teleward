@@ -47,7 +47,7 @@ const pair = (client: string, server: string, port: number, ends: { client?: boo
 ];
 
 /** The client/server matrix: every in-cluster pair that must work, with its port. See ADR 0012. */
-export function expectedFlows(profile: Profile): Set<string> {
+function expectedFlows(profile: Profile): Set<string> {
 	const flows = [
 		'deny:ingress',
 		'deny:egress',

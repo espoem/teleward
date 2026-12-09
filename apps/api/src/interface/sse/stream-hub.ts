@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Request, Response } from 'express';
 import * as z from 'zod/mini';
 import { parseEventId, RESET_EVENT } from '@teleward/monitoring-protocol';
+import { startConnectionSpan } from '@teleward/runtime/trace';
 import { sendProblem } from '../http/problem.js';
 
 /**
@@ -95,6 +96,12 @@ export function createStreamHub(options: SseOptions = {}): StreamHub {
 		group.add(controller);
 		open.set(target.group, group);
 		res.on('close', () => controller.abort());
+		// One span for the life of the stream, in the trace of the browser action that opened it when the request
+		// carries a valid `traceparent` (otherwise a trace of its own).
+		const span = startConnectionSpan('teleward-api', 'sse.stream', req.get('traceparent'), {
+			'teleward.sse.group': target.group,
+			'teleward.sse.resumed': after !== undefined,
+		});
 		const timeout = setTimeout(() => controller.abort(), config.maxStreamMs);
 		try {
 			// A first connection starts at the newest event. That event is read before the headers go out, so a client
@@ -113,6 +120,7 @@ export function createStreamHub(options: SseOptions = {}): StreamHub {
 			if (!res.headersSent) sendProblem(res, 503, 'The stream is unavailable. Retry shortly.');
 		} finally {
 			clearTimeout(timeout);
+			span.end();
 			group.delete(controller);
 			if (group.size === 0) open.delete(target.group);
 			res.end();

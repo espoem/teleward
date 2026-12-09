@@ -29,11 +29,7 @@ export interface OperationOutcome {
  * One error issue. `diagnostics` is fixed text chosen by the caller, never an error message. `expression` names
  * the failing element paths of the request (taken from the schema, so no client value is echoed).
  */
-export function operationOutcome(
-	status: number,
-	diagnostics: string,
-	expression: readonly string[] = [],
-): OperationOutcome {
+function operationOutcome(status: number, diagnostics: string, expression: readonly string[] = []): OperationOutcome {
 	return {
 		resourceType: 'OperationOutcome',
 		issue: [

@@ -2,7 +2,11 @@
 import { once } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { propagation, trace } from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import { encodeViewerMessage, type AvcCodec } from '@teleward/media-protocol';
+import { Traceparent } from '@teleward/monitoring-protocol';
 import { WebSocketServer, type WebSocket as ServerSocket } from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '~/store';
@@ -112,6 +116,29 @@ describe('the stream saga', () => {
 		expect(requests[0]!.headers['sec-websocket-protocol']).toBe(`teleward.media.v1, teleward.bearer.${TOKEN}`);
 		expect(JSON.stringify(requests[0]!.headers)).not.toContain('authorization');
 		expect(status()).toEqual({ status: 'buffering', attempt: 0 });
+	});
+
+	it('offers the trace of the connection as a traceparent subprotocol, and ends its span when the socket closes', async () => {
+		const exporter = new InMemorySpanExporter();
+		trace.setGlobalTracerProvider(new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] }));
+		propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+		try {
+			await watch();
+			const offered = String(requests[0]!.headers['sec-websocket-protocol']).split(', ');
+			expect(offered).toHaveLength(3);
+			const traceparent = offered[2]!.slice('teleward.traceparent.'.length);
+			expect(offered[2]).toMatch(/^teleward\.traceparent\./);
+			expect(Traceparent.safeParse(traceparent).success).toBe(true);
+
+			sockets[0]!.close();
+			await until(() => exporter.getFinishedSpans().length === 1, 'the connection span to end');
+			const [span] = exporter.getFinishedSpans();
+			expect(span!.name).toBe('stream.viewer');
+			expect(traceparent).toBe(`00-${span!.spanContext().traceId}-${span!.spanContext().spanId}-01`);
+		} finally {
+			trace.disable();
+			propagation.disable();
+		}
 	});
 
 	it('resets the player on a stream message, appends media in order, and goes live when the player plays', async () => {

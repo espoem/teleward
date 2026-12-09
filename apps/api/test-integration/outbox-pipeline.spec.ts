@@ -767,7 +767,7 @@ describe('relay runner', () => {
 describe('rows written before the version existed in the payload', () => {
 	it('publishes a pre-migration row with its column version, and the notifier accepts it', async () => {
 		await observe('Heart rate', '150');
-		// The shape a row had before ticket 11 added `aggregateversion` to the payload.
+		// The shape a row had before the payload carried `aggregateversion`.
 		await stack.pool.query("UPDATE outbox SET payload = payload - 'aggregateversion'");
 		const [legacy] = await rows<{ payload: object; aggregate_version: number }>('SELECT * FROM outbox');
 		expect(legacy!.payload).not.toHaveProperty('aggregateversion');

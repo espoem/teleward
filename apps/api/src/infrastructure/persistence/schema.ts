@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { APPOINTMENT_STATUSES, TRIAGE_URGENCIES } from '@teleward/domain';
+import { APPOINTMENT_STATUSES, SEVERITIES, TRIAGE_URGENCIES, WARD_EVENT_TYPES } from '@teleward/domain';
 import { REASON_PATTERN_SOURCE } from '@teleward/scheduling-protocol';
 import {
 	bigint,
@@ -62,7 +62,7 @@ const inList = (column: string, values: readonly string[]) =>
 // Station ids are short slugs: they key the Ward events and travel in SSE query strings.
 export const STATION_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,63}$';
 
-export const userRole = pgEnum('user_role', ['doctor', 'nurse', 'patient']);
+const userRole = pgEnum('user_role', ['doctor', 'nurse', 'patient']);
 
 // 1. Identity bounded context: minimal table to prove migrations
 export const users = pgTable('identity_users', {
@@ -110,7 +110,7 @@ export const appointments = pgTable(
 		scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),
 		reason: text('reason').notNull(),
 		status: text('status').notNull().default('booked'),
-		// Triage urgency, 1 (most urgent) to 5. Every Appointment carries the default (3) until the AI triage (ticket 22).
+		// Triage urgency, 1 (most urgent) to 5. Every Appointment carries the default (3) until the AI triage (ADR 0014).
 		triageUrgency: smallint('triage_urgency').notNull().default(3),
 		arrivedAt: timestamp('arrived_at', { withTimezone: true }),
 		calledBy: text('called_by'),
@@ -289,9 +289,6 @@ export const monitoringBeds = pgTable('monitoring_beds', {
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const ALERT_SEVERITIES = ['normal', 'warning', 'critical'] as const;
-export const WARD_EVENT_TYPES = ['observation', 'alert.raised', 'alert.acknowledged'] as const;
-
 // 4. Monitoring bounded context: threshold Alerts raised from an Observation
 export const monitoringAlerts = pgTable(
 	'monitoring_alerts',
@@ -320,7 +317,7 @@ export const monitoringAlerts = pgTable(
 		check('monitoring_alerts_code_length', sql`char_length(${table.code}) BETWEEN 1 AND 200`),
 		check('monitoring_alerts_value_length', sql`char_length(${table.value}) BETWEEN 1 AND 32`),
 		check('monitoring_alerts_unit_length', sql`${table.unit} IS NULL OR char_length(${table.unit}) BETWEEN 1 AND 50`),
-		check('monitoring_alerts_severity_value_set', inList('severity', ALERT_SEVERITIES)),
+		check('monitoring_alerts_severity_value_set', inList('severity', SEVERITIES)),
 		// An Alert is acknowledged by someone at some time, or by no one at no time.
 		check(
 			'monitoring_alerts_acknowledged_pair',

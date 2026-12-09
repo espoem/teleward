@@ -11,6 +11,7 @@ import { ExponentialBackoff } from 'cockatiel';
 import { eventChannel, type EventChannel } from 'redux-saga';
 import { call, delay, put, race, take, takeLatest } from 'redux-saga/effects';
 import { getSession } from '~/auth';
+import { startConnectionTrace } from '~/telemetry/trace';
 import { mediaGatewayUrl, webcamReconnect } from '~/stream/media-config';
 import { setPreviewStream } from './webcam-preview';
 import { phaseChanged, startRequested, stopRequested, type StopReason } from './webcam-slice';
@@ -130,7 +131,12 @@ function connect(
 ): EventChannel<ConnectionEvent> {
 	return eventChannel<ConnectionEvent>((emit) => {
 		const url = new URL(consultationPath('upload', encounterId), deps.gatewayUrl());
-		const socket = deps.createSocket(url, [UPLOAD_SUBPROTOCOL, `${BEARER_SUBPROTOCOL_PREFIX}${token}`]);
+		const connection = startConnectionTrace('webcam.upload');
+		const socket = deps.createSocket(url, [
+			UPLOAD_SUBPROTOCOL,
+			`${BEARER_SUBPROTOCOL_PREFIX}${token}`,
+			...connection.subprotocols,
+		]);
 		let recorder: RecorderLike | undefined;
 		let closing = false;
 
@@ -162,7 +168,10 @@ function connect(
 				emit({ kind: 'recorder-failed' });
 			}
 		});
-		socket.addEventListener('close', (event) => emit({ kind: 'closed', code: event.code }));
+		socket.addEventListener('close', (event) => {
+			connection.end();
+			emit({ kind: 'closed', code: event.code });
+		});
 
 		// `track.stop()` and a vanished device do not always fire `ended`, so the tracks are also polled.
 		const onEnded = () => emit({ kind: 'camera-ended' });
@@ -173,6 +182,7 @@ function connect(
 
 		return () => {
 			closing = true;
+			connection.end();
 			clearInterval(watchdog);
 			for (const track of stream.getTracks()) track.removeEventListener('ended', onEnded);
 			if (recorder) {

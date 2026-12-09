@@ -5,5 +5,5 @@
 export const TRIAGE_URGENCIES = [1, 2, 3, 4, 5] as const;
 export type TriageUrgency = (typeof TRIAGE_URGENCIES)[number];
 
-/** What every Appointment gets until ticket 22 assigns an urgency: routine. */
+/** What every Appointment gets until the AI triage (ADR 0014) assigns an urgency: routine. */
 export const DEFAULT_TRIAGE_URGENCY: TriageUrgency = 3;

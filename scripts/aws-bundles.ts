@@ -30,6 +30,7 @@ await build({
 	alias: {
 		'@teleward/monitoring-protocol': join(root, 'packages/monitoring-protocol/src/index.ts'),
 		'@teleward/runtime/otlp': join(root, 'packages/runtime/src/otlp.ts'),
+		'@teleward/runtime/trace': join(root, 'packages/runtime/src/trace.ts'),
 	},
 	platform: 'node',
 	format: 'esm',

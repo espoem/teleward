@@ -47,7 +47,7 @@ export function thresholdViolation(threshold: Threshold): string | undefined {
 }
 
 /** Thresholds are matched on the trimmed, lower-cased code text, so `Heart rate` and `heart rate ` agree. */
-export const codeKey = (code: string): string => code.trim().toLowerCase();
+const codeKey = (code: string): string => code.trim().toLowerCase();
 
 /** Whether every vital code appears once. */
 export const hasUniqueCodes = (thresholds: Thresholds): boolean =>

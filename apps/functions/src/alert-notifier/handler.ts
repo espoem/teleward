@@ -3,7 +3,8 @@ import { Pool } from 'pg';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { AlertCloudEvent } from '@teleward/monitoring-protocol';
 import { createPool } from '../database.js';
-import { createLambdaHandler, initTelemetry, parentContextOf } from '../telemetry.js';
+import { parentContextOf } from '@teleward/runtime/trace';
+import { createLambdaHandler, initTelemetry } from '../telemetry.js';
 import { summaryOf } from './summary.js';
 
 const SERVICE_NAME = 'teleward-alert-notifier';

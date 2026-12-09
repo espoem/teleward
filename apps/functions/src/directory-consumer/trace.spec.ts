@@ -4,7 +4,7 @@ import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import type { SQSEvent } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parentContextOf } from '../telemetry.js';
+import { parentContextOf } from '@teleward/runtime/trace';
 import { createDirectoryConsumer, SERVICE_NAME } from './handler.js';
 import { exampleEvent, withoutValue, withValue } from './fixtures.js';
 import type { Queryable } from './store.js';

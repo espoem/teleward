@@ -104,7 +104,7 @@ export function createExpressApp(options: ApiServerOptions): Express {
 	});
 
 	if (accessTokens) {
-		// In memory and per task: the WAF and ALB add the edge limit at deploy (ticket 17). It runs before auth,
+		// In memory and per task: the WAF and ALB add the edge limit at deploy (ADR 0016). It runs before auth,
 		// so a flood of bad tokens is limited too. Each surface answers 429 in its own error format.
 		const limiter = (sendError: SendError) =>
 			rateLimit({

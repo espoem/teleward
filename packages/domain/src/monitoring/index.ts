@@ -21,7 +21,6 @@ export {
 } from './severity.js';
 export {
 	BOUND_RANGE,
-	codeKey,
 	DEFAULT_THRESHOLDS,
 	defineThresholds,
 	evaluate,

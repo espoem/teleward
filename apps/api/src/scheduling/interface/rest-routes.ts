@@ -44,7 +44,7 @@ const handle =
 		}
 	};
 
-export function toBooked(record: AppointmentRecord): BookedAppointment {
+function toBooked(record: AppointmentRecord): BookedAppointment {
 	return {
 		id: record.id,
 		stationId: record.stationId,

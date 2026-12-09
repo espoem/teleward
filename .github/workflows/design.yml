@@ -1,6 +1,6 @@
 name: design
 
-# Design and web-platform scans of the web app (ticket 08, docs/adr/0005-visual-world-and-design-tokens.md).
+# Design and web-platform scans of the web app (docs/adr/0005-visual-world-and-design-tokens.md).
 #   impeccable: engine 0.1.31, pinned by .claude/skills/impeccable/scripts/VERSION and checksum-verified
 #     against engine-checksums.txt before it runs. Findings go to code scanning as SARIF.
 #   modern-web-guidance legacy-scan: 1.0.2, pinned in package.json and pnpm-lock.yaml. The tool prints JSON, not
