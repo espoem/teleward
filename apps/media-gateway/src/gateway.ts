@@ -411,6 +411,13 @@ export function createGateway({
 		} catch {
 			return rejectUpgrade(socket, 429);
 		}
+		// One span per connection, a child of the browser's span when the client offered a valid `traceparent`. It starts
+		// only after the per-client limiter, so unauthenticated floods beyond the limit cost no span. It ends with the
+		// socket, so a refused upgrade is a short span and a watched Stream lasts as long as the viewer does.
+		const span = startConnectionSpan('teleward-media-gateway', 'ws.upgrade', traceparentOf(request), {
+			'network.protocol.name': 'websocket',
+		});
+		socket.once('close', () => span.end());
 		const path = pathOf(request);
 		const consultation = path === undefined ? undefined : parseConsultationPath(path);
 		if (consultation) {
@@ -454,12 +461,6 @@ export function createGateway({
 	server.on('clientError', (_error, socket) => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'));
 	server.on('upgrade', (request, socket, head) => {
 		socket.on('error', () => undefined);
-		// One span per connection, a child of the browser's span when the client offered a valid `traceparent`. It ends
-		// with the socket, so a refused upgrade is a short span and a watched Stream lasts as long as the viewer does.
-		const span = startConnectionSpan('teleward-media-gateway', 'ws.upgrade', traceparentOf(request), {
-			'network.protocol.name': 'websocket',
-		});
-		socket.once('close', () => span.end());
 		upgrade(request, socket, head).catch((error: unknown) => {
 			logger.error({ err: error }, 'upgrade failed');
 			rejectUpgrade(socket, 500);

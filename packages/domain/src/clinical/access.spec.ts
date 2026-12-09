@@ -1,4 +1,4 @@
-import { ALL_RECORDS, compartmentOf, matchesVersion, sees } from './access.js';
+import { ALL_RECORDS, compartmentOf } from './access.js';
 
 const patientId = '0198a0f0-0000-7000-8000-000000000003';
 const token = (scopes: string[], linked?: string) => ({ scopes: new Set(scopes), patientId: linked });
@@ -30,22 +30,5 @@ describe('compartmentOf', () => {
 		const compartment = compartmentOf(token(['patient/*.read'], patientId))!;
 		expect(Object.isFrozen(compartment)).toBe(true);
 		expect(Object.isFrozen(ALL_RECORDS)).toBe(true);
-	});
-});
-
-describe('sees', () => {
-	it('shows everything to the all compartment and only its own Patient to a patient compartment', () => {
-		expect(sees(ALL_RECORDS, patientId)).toBe(true);
-		expect(sees({ kind: 'patient', patientId }, patientId)).toBe(true);
-		expect(sees({ kind: 'patient', patientId }, '0198a0f0-0000-7000-8000-0000000000ff')).toBe(false);
-	});
-});
-
-describe('matchesVersion', () => {
-	it('matches any version for *, and only the named versions otherwise', () => {
-		expect(matchesVersion({ kind: 'any' }, 7)).toBe(true);
-		expect(matchesVersion({ kind: 'versions', versions: [2, 3] }, 3)).toBe(true);
-		expect(matchesVersion({ kind: 'versions', versions: [2, 3] }, 4)).toBe(false);
-		expect(matchesVersion({ kind: 'versions', versions: [] }, 1)).toBe(false);
 	});
 });

@@ -763,6 +763,9 @@ importers:
       '@opentelemetry/sdk-node':
         specifier: 0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
+      '@opentelemetry/sdk-trace':
+        specifier: 3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
       '@teleward/monitoring-protocol':
         specifier: workspace:*
         version: link:../monitoring-protocol
@@ -777,9 +780,6 @@ importers:
         specifier: 3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
-        specifier: 3.1.1
-        version: 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-trace':
         specifier: 3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
 
@@ -816,6 +816,9 @@ importers:
       '@aws-sdk/client-resource-groups-tagging-api':
         specifier: 3.1170.0
         version: 3.1170.0
+      '@teleward/runtime':
+        specifier: workspace:*
+        version: link:../packages/runtime
     devDependencies:
       '@aws-sdk/client-cloudformation':
         specifier: 3.1170.0

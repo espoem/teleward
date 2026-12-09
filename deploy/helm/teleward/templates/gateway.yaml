@@ -131,7 +131,7 @@ spec:
         - path:
             type: PathPrefix
             value: /stations
-        # The patient's WaitingRoom stream (ticket 15) is an api SSE route as well.
+        # The patient's WaitingRoom stream (ADR 0011) is an api SSE route as well.
         - path:
             type: PathPrefix
             value: /appointments

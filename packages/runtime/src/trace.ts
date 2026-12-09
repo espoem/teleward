@@ -1,4 +1,5 @@
 import {
+	context,
 	propagation,
 	ROOT_CONTEXT,
 	SpanKind,
@@ -26,8 +27,12 @@ export function parentContextOf(traceparent: unknown): Context {
 
 /**
  * Starts the SERVER span of a connection a client opened with a `traceparent` (a WebSocket handshake or an SSE
- * request), as a child of the client's span. The caller ends it when the connection ends. Without an SDK the span is
- * not recorded and costs nothing.
+ * request). The caller ends it when the connection ends. Without an SDK the span is not recorded and costs nothing.
+ *
+ * Where the span sits in the trace: when a span is already active (the HTTP instrumentation's span of an SSE request),
+ * the connection span is its child, so it keeps the route and the `http.*` attributes of the request, and the browser's
+ * span, when the client sent a valid one, is a link. With no active span the browser's span is the parent, and a
+ * missing or invalid `traceparent` starts a trace of its own.
  */
 export function startConnectionSpan(
 	tracerName: string,
@@ -35,7 +40,15 @@ export function startConnectionSpan(
 	traceparent: unknown,
 	attributes: Attributes = {},
 ): Span {
-	return trace
-		.getTracer(tracerName)
-		.startSpan(spanName, { kind: SpanKind.SERVER, attributes }, parentContextOf(traceparent));
+	const tracer = trace.getTracer(tracerName);
+	const remote = parentContextOf(traceparent);
+	if (trace.getActiveSpan() === undefined) {
+		return tracer.startSpan(spanName, { kind: SpanKind.SERVER, attributes }, remote);
+	}
+	const clientSpan = trace.getSpanContext(remote);
+	return tracer.startSpan(
+		spanName,
+		{ kind: SpanKind.SERVER, attributes, ...(clientSpan ? { links: [{ context: clientSpan }] } : {}) },
+		context.active(),
+	);
 }

@@ -1,4 +1,4 @@
-export { ALL_RECORDS, compartmentOf, matchesVersion, sees, type Compartment, type VersionMatch } from './access.js';
+export { ALL_RECORDS, compartmentOf, type Compartment, type VersionMatch } from './access.js';
 export { observationRecorded, type ObservationRecorded, type ObservationRecordedData } from './observation-recorded.js';
 export {
 	periodEndsBeforeStart,

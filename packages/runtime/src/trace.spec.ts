@@ -60,4 +60,30 @@ describe('trace context from a client', () => {
 		expect(second!.spanContext().traceId).not.toBe(TRACE_ID);
 		expect(second!.parentSpanContext).toBeUndefined();
 	});
+
+	it('is a child of the active span and links the client span when a span is active', () => {
+		const http = trace.getTracer('test').startSpan('GET /events');
+		const connection = context.with(trace.setSpan(context.active(), http), () =>
+			startConnectionSpan('test', 'sse.stream', TRACEPARENT),
+		);
+		connection.end();
+		http.end();
+
+		const span = exporter.getFinishedSpans().find((candidate) => candidate.name === 'sse.stream');
+		expect(span!.spanContext().traceId).toBe(http.spanContext().traceId);
+		expect(span!.parentSpanContext?.spanId).toBe(http.spanContext().spanId);
+		expect(span!.links.map((link) => link.context.spanId)).toEqual([PARENT_ID]);
+	});
+
+	it('links nothing when the active span has no valid client traceparent', () => {
+		const http = trace.getTracer('test').startSpan('GET /events');
+		const connection = context.with(trace.setSpan(context.active(), http), () =>
+			startConnectionSpan('test', 'sse.stream', 'garbage'),
+		);
+		connection.end();
+		http.end();
+
+		const span = exporter.getFinishedSpans().find((candidate) => candidate.name === 'sse.stream');
+		expect(span!.links).toEqual([]);
+	});
 });

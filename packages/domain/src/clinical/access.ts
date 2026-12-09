@@ -1,4 +1,5 @@
-// Clinical: who may see which records, and which version of a record an update may replace.
+// Clinical: who may see which records, and which version of a record an update may replace. The stores apply both
+// rules in SQL (the compartment filter, the version predicate of the update), which owns them; this module names them.
 
 /** What a caller may see: every record, or only the records of one Patient. */
 export type Compartment = { readonly kind: 'all' } | { readonly kind: 'patient'; readonly patientId: string };
@@ -20,14 +21,7 @@ export function compartmentOf(token: {
 	return undefined;
 }
 
-/** Whether a record of `patientId` lies inside the compartment. */
-export const sees = (compartment: Compartment, patientId: string): boolean =>
-	compartment.kind === 'all' || compartment.patientId === patientId;
-
 /** Which versions of a record an update may replace: the versions an `If-Match` named, or any version for `*`. */
 export type VersionMatch =
 	| { readonly kind: 'any' }
 	| { readonly kind: 'versions'; readonly versions: readonly number[] };
-
-export const matchesVersion = (match: VersionMatch, version: number): boolean =>
-	match.kind === 'any' || match.versions.includes(version);

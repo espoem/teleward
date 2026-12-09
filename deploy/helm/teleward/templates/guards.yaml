@@ -1,10 +1,10 @@
 {{- /*
-Placeholders in values-eks.yaml (image digests, the Cognito issuer and the app client id) are owned by other
-tickets or by the operator. Refuse to render a manifest that still carries one instead of deploying it.
+Placeholders in values-eks.yaml (image digests, the Cognito issuer and the app client id) are owned by the AWS deploy
+(ADR 0016) or by the operator. Refuse to render a manifest that still carries one instead of deploying it.
 */ -}}
 {{- range $name, $ref := .Values.images }}
 {{- if contains "REPLACE" $ref }}
-{{- fail (printf "images.%s still holds the placeholder %q: set a real image reference (ticket 17 publishes the multi-arch digests)" $name $ref) }}
+{{- fail (printf "images.%s still holds the placeholder %q: set a real image reference (the AWS deploy, ADR 0016, publishes the multi-arch digests)" $name $ref) }}
 {{- end }}
 {{- end }}
 {{- range $name := list "cognitoIssuer" "cognitoClientId" }}
@@ -13,5 +13,5 @@ tickets or by the operator. Refuse to render a manifest that still carries one i
 {{- end }}
 {{- end }}
 {{- if and .Values.config.otlpEndpoint .Values.networkPolicy.enabled (not .Values.networkPolicy.egress.collectorCidr) }}
-{{- fail "networkPolicy.egress.collectorCidr is required when config.otlpEndpoint is set: the api needs egress to the collector on 4318" }}
+{{- fail "networkPolicy.egress.collectorCidr is required when config.otlpEndpoint is set: the api and the media-gateway need egress to the collector on 4318" }}
 {{- end }}

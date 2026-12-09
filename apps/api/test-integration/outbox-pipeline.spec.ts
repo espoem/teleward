@@ -290,6 +290,28 @@ describe('alert pipeline on floci', () => {
 			expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent });
 		});
 
+		it('keeps a valid traceparent when the stored tracestate is not a string', async () => {
+			propagation.disable();
+			await observe('Heart rate', '158');
+			await stack.pool.query('UPDATE outbox SET trace_context = $1', [
+				JSON.stringify({ traceparent, tracestate: { not: 'a string' } }),
+			]);
+			const { sent, spy } = detailsSentBy();
+			await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+			expect(JSON.parse(sent[0]!)).toMatchObject({ traceparent });
+		});
+
+		it('carries no traceparent when the stored one is not valid', async () => {
+			propagation.disable();
+			await observe('Heart rate', '159');
+			await stack.pool.query('UPDATE outbox SET trace_context = $1', [
+				JSON.stringify({ traceparent: `${traceparent}\n` }),
+			]);
+			const { sent, spy } = detailsSentBy();
+			await relayOnce(db(), { client: spy, eventBusName: pipeline.busName });
+			expect(JSON.parse(sent[0]!)).not.toHaveProperty('traceparent');
+		});
+
 		it('records the failure on the publish span of a batch EventBridge never accepted', async () => {
 			const exporter = new InMemorySpanExporter();
 			trace.setGlobalTracerProvider(new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] }));

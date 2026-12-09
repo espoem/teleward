@@ -78,19 +78,29 @@ export interface RelayResult {
 
 type OutboxRow = typeof outbox.$inferSelect;
 
+const StoredTraceparent = z.object({ traceparent: Traceparent });
+const StoredTracestate = z.object({ tracestate: z.string() });
+
+/**
+ * The trace context stored with a row: its `traceparent` when valid, and its `tracestate` when that is a string. The two
+ * are read separately, so a bad `tracestate` costs only itself and the trace of the click still continues. A row whose
+ * column is empty or holds no valid `traceparent` yields no context at all.
+ */
+function storedTraceOf(row: OutboxRow): { traceparent: string; tracestate?: string } | undefined {
+	const traceparent = StoredTraceparent.safeParse(row.traceContext);
+	if (!traceparent.success) return undefined;
+	const tracestate = StoredTracestate.safeParse(row.traceContext);
+	return {
+		traceparent: traceparent.data.traceparent,
+		...(tracestate.success ? { tracestate: tracestate.data.tracestate } : {}),
+	};
+}
+
 /**
  * The producer span of a row: a child of the request that wrote the row (its stored trace context), so the trace of a
  * click continues across the outbox. Every row gets its own span, because the rows of one batch come from different
  * traces. Without an SDK the span is not recorded, but it still carries the stored context on.
  */
-const StoredTrace = z.object({ traceparent: Traceparent, tracestate: z.optional(z.string()) });
-
-/** The trace context stored with a row, or `undefined` when the column is empty or holds anything but a valid one. */
-function storedTraceOf(row: OutboxRow): z.output<typeof StoredTrace> | undefined {
-	const parsed = StoredTrace.safeParse(row.traceContext);
-	return parsed.success ? parsed.data : undefined;
-}
-
 function startPublishSpan(row: OutboxRow, eventBusName: string): Span {
 	const stored = storedTraceOf(row) ?? {};
 	return trace.getTracer('teleward-api').startSpan(

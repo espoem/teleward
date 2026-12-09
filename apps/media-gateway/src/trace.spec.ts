@@ -11,7 +11,7 @@ import {
 } from '@teleward/media-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { startGateway, type Harness } from '../test-support/harness.js';
+import { rejectedUpgrade, startGateway, type Harness } from '../test-support/harness.js';
 import { traceparentOf } from './credentials.js';
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -88,6 +88,23 @@ describe('a WebSocket upgrade continues the trace of the browser', () => {
 
 		expect(span!.spanContext().traceId).toBe(client.spanContext().traceId);
 		expect(span!.parentSpanContext?.spanId).toBe(client.spanContext().spanId);
+	});
+
+	it('starts no span for an upgrade the per-client limiter refuses', async () => {
+		const limited = await startGateway({ upgradesPerMinute: 1 });
+		try {
+			const offer = `${TRACEPARENT_SUBPROTOCOL_PREFIX}${TRACEPARENT}`;
+			const url = `${limited.url}${streamPath('viewer', 'bed-1')}`;
+			await rejectedUpgrade(url, [VIEWER_SUBPROTOCOL, offer]);
+			const refused = await rejectedUpgrade(url, [VIEWER_SUBPROTOCOL, offer]);
+			await new Promise((resolve) => setTimeout(resolve, 100));
+
+			expect(refused.status).toBe(429);
+			// Only the first attempt (refused for its missing token) started a span.
+			expect(exporter.getFinishedSpans()).toHaveLength(1);
+		} finally {
+			await limited.close();
+		}
 	});
 
 	it('ignores a second traceparent offer rather than choosing one', () => {
