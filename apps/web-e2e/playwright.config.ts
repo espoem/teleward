@@ -46,7 +46,8 @@ const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	{
 		// `nx run web-e2e:e2e` builds the api first.
 		// --env-file gives the api the COGNITO_* settings the bootstrap wrote, the same way locally and in CI.
-		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
+		command:
+			'node --env-file=../../.env.local --import @teleward/runtime/lifecycle --import ./dist/telemetry.js dist/main.js',
 		cwd: '../api',
 		// AUTO_MIGRATE applies the migrations on start, the way a deployment does, so the first request finds its tables.
 		env: {
@@ -67,7 +68,8 @@ const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	{
 		// The gateway verifies the clinician's access token against the same pool as the api.
-		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
+		command:
+			'node --env-file=../../.env.local --import @teleward/runtime/lifecycle --import ./dist/telemetry.js dist/main.js',
 		cwd: '../media-gateway',
 		// Four tiles plus hover preloads, three browsers and the latency loops all connect from one address: the
 		// default of 120 upgrades a minute would answer 429 and the numbers would measure the limiter.
@@ -93,7 +95,8 @@ const mediaServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 const webcamServers: NonNullable<PlaywrightTestConfig['webServer']> = [
 	apiServers[1]!,
 	{
-		command: 'node --env-file=../../.env.local --import ./dist/lifecycle.js --import ./dist/telemetry.js dist/main.js',
+		command:
+			'node --env-file=../../.env.local --import @teleward/runtime/lifecycle --import ./dist/telemetry.js dist/main.js',
 		cwd: '../media-gateway',
 		env: {
 			PORT: gatewayPort,
