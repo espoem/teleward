@@ -120,8 +120,9 @@ jobs:
           cache: true
       - name: Build application images locally
         env:
-          # Reaches the builds only as a BuildKit secret.
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events
+          # Reaches the builds only as a BuildKit secret. Same fallback as every other job: GH_PACKAGES_TOKEN when
+          # set (the package's access list names a token, not this repository), otherwise GITHUB_TOKEN.
+          NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events
         run: |
           for service in api web media-gateway stream-sim; do
             docker build -f "deploy/${service}.Dockerfile" \

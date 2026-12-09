@@ -14,7 +14,7 @@ import {
 	createRelayClient,
 	relayOnce,
 	startOutboxRelay,
-} from '../src/monitoring/outbox-relay.js';
+} from '../src/infrastructure/messaging/outbox-relay.js';
 import { createDatabase } from '../src/infrastructure/persistence/database.js';
 import { createAlertNotifier, notify } from '../../functions/src/alert-notifier/handler.js';
 import { type ClinicalStack, CLINICIAN, startClinicalStack } from './support/clinical-stack.js';

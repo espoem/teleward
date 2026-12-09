@@ -1,7 +1,7 @@
 import { StationId } from '@teleward/monitoring-protocol';
 import * as z from 'zod/mini';
-import type { MonitoringConfig } from './monitoring/observation-intake.js';
-import { thresholdsFromEnv } from './monitoring/thresholds.js';
+import type { MonitoringConfig } from './monitoring/application/ports.js';
+import { thresholdsFromEnv } from './monitoring/infrastructure/thresholds-config.js';
 
 const HttpEnv = z.object({
 	PORT: z.prefault(z.coerce.number().check(z.int(), z.minimum(1), z.maximum(65535)), 3000),

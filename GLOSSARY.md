@@ -170,3 +170,15 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Evidence**: a measured number shown in the README with the date, the command and the environment of the run that produced it. It lives in `docs/evidence/measurements.json`, and `scripts/evidence.ts` renders it into the README.
 - **Lab run**: a measurement taken by a script on one machine with no real users, such as the Focus switch latency test or a Lighthouse run. It is the opposite of a RUM measurement, and its numbers are medians or percentiles of a few runs, never a p75 of real page loads.
 - **Pending production number**: an evidence row that stays marked "production: after the first deploy" until a deployed stack has produced it.
+
+## Delivery and supply chain
+
+- **release-please**: the tool that opens release pull requests, versions the product, and creates tags and GitHub Releases from Conventional Commits.
+- **Renovate**: the self-hosted dependency update bot that proposes upgrades through pull requests.
+- **BuildKit secret**: a secret mounted only during a Docker build step, never stored as an image layer or environment variable.
+- **SBOM (Software Bill of Materials)**: a machine-readable inventory of the components in a release image, here in CycloneDX JSON.
+- **Build provenance**: a signed attestation describing how an artifact was built, verified with `gh attestation verify`.
+- **CodeQL**: static analysis that scans TypeScript and GitHub Actions workflows for security issues.
+- **Trivy**: vulnerability and misconfiguration scanner used for the filesystem and the built image.
+- **gitleaks**: secret scanner that detects credentials committed to the repository.
+- **dependency review**: a pull-request check that blocks high-severity vulnerabilities and denied licences in changed dependencies.

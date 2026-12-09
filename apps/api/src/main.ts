@@ -1,6 +1,6 @@
 import { createDatabase, createDatabasePool, runMigrations } from './infrastructure/persistence/database.js';
 import { httpConfigWarnings, loadHttpConfig, loadMonitoringConfig, loadRelayConfig } from './config.js';
-import { createRelayClient, startOutboxRelay, type RelayRunner } from './monitoring/outbox-relay.js';
+import { createRelayClient, startOutboxRelay, type RelayRunner } from './infrastructure/messaging/outbox-relay.js';
 import { createAccessTokenVerifierFromEnv } from '@teleward/identity';
 import { createApiServer } from './server.js';
 import { onStopRequested } from './lifecycle.js';

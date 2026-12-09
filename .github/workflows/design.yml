@@ -72,11 +72,9 @@ jobs:
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
       - name: Install dependencies
-        # The token reaches only this step, and not at all for fork pull requests (see ci.yml).
-        env:
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN) || '' }}
-          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install # zizmor: ignore[self-repository] actionlint rejects the $/ form (no ref) until it learns the new syntax
+        with:
+          token: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the action withholds it from fork pull requests and gives it to the install step alone
       - name: Scan for legacy web platform patterns
         run: |
           pnpm exec modern-web-guidance legacy-scan apps/web/app --json | tee legacy-scan.json

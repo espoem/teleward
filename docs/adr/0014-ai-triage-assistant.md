@@ -6,7 +6,7 @@ Accepted.
 
 ## Context
 
-Ticket 22 gives a clinician a chat assistant for a waiting patient. It answers in a stream, can read recent Observations and propose a triage urgency through server tools, and says plainly when a quota is used up. The model runs on OpenRouter's `:free` tier, which allows 20 requests a minute and 50 a day under 10 USD of purchased credit, shared by the whole account. The model's output and the patient's own words are both untrusted, and the assistant touches a clinical decision.
+This slice gives a clinician a chat assistant for a waiting patient. It answers in a stream, can read recent Observations and propose a triage urgency through server tools, and says plainly when a quota is used up. The model runs on OpenRouter's `:free` tier, which allows 20 requests a minute and 50 a day under 10 USD of purchased credit, shared by the whole account. The model's output and the patient's own words are both untrusted, and the assistant touches a clinical decision.
 
 ## Decision
 

@@ -18,7 +18,7 @@ import {
 	StaleProposalError,
 } from '../scheduling/application/errors.js';
 import type { AppointmentRecord, SchedulingStore } from '../scheduling/application/ports.js';
-import type { ObservationRow } from '../infrastructure/persistence/clinical-store.js';
+import type { Observation } from '@teleward/domain';
 import type { ProposalSigner } from './proposal.js';
 
 const DEFAULT_OBSERVATIONS = 5;
@@ -57,7 +57,7 @@ export interface TriageToolPorts {
 	scheduling: SchedulingStore;
 	proposals: ProposalSigner;
 	now(): Date;
-	recentObservations(patientId: string, limit: number): Promise<ObservationRow[]>;
+	recentObservations(patientId: string, limit: number): Promise<Observation[]>;
 }
 
 const clip = (text: string): string => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}...` : text);
