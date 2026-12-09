@@ -6,6 +6,7 @@ import * as z from 'zod/mini';
 
 const Report = z.looseObject({
 	finalDisplayedUrl: z.string(),
+	categories: z.looseObject({ performance: z.looseObject({ score: z.number() }) }),
 	audits: z.looseObject({
 		'largest-contentful-paint': z.looseObject({ numericValue: z.number() }),
 		'cumulative-layout-shift': z.looseObject({ numericValue: z.number() }),
@@ -15,6 +16,8 @@ const Report = z.looseObject({
 
 export interface Run {
 	url: string;
+	/** The performance category score, 0 to 1. */
+	score: number;
 	lcp: number;
 	cls: number;
 	tbt: number;
@@ -25,9 +28,13 @@ export function readRuns(dir: string): Run[] {
 		.filter((name) => /^lhr-.*\.json$/.test(name))
 		.toSorted()
 		.map((name) => {
-			const { finalDisplayedUrl, audits } = z.parse(Report, JSON.parse(readFileSync(join(dir, name), 'utf8')));
+			const { finalDisplayedUrl, categories, audits } = z.parse(
+				Report,
+				JSON.parse(readFileSync(join(dir, name), 'utf8')),
+			);
 			return {
 				url: new URL(finalDisplayedUrl).pathname,
+				score: categories.performance.score,
 				lcp: audits['largest-contentful-paint'].numericValue,
 				cls: audits['cumulative-layout-shift'].numericValue,
 				tbt: audits['total-blocking-time'].numericValue,
@@ -35,7 +42,7 @@ export function readRuns(dir: string): Run[] {
 		});
 }
 
-const median = (values: number[]) => {
+export const median = (values: number[]) => {
 	const sorted = values.toSorted((a, b) => a - b);
 	const middle = Math.floor(sorted.length / 2);
 	return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
