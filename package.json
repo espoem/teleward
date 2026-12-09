@@ -14,7 +14,10 @@
 		"graphql:persist": "node scripts/persisted-operations.ts",
 		"rum:p75": "node scripts/web-vitals-p75.ts",
 		"lighthouse": "lhci autorun --config=lighthouse/lighthouserc.cjs",
-		"lighthouse:summary": "node scripts/lighthouse-summary.ts"
+		"lighthouse:summary": "node scripts/lighthouse-summary.ts",
+		"evidence": "node scripts/evidence.ts render",
+		"evidence:check": "node scripts/evidence.ts check",
+		"docs:links": "node scripts/doc-links.ts"
 	},
 	"dependencies": {},
 	"devDependencies": {
