@@ -564,15 +564,15 @@ The output is close to the committed files in size but not byte-identical; the g
 
 ```sh
 node scripts/evidence.ts check          # exit 1 and "stale: ..." when the README block differs from the data
-node scripts/doc-links.ts               # exit 1 and each broken link, for every tracked Markdown file
+node scripts/doc-links.ts               # exit 1 and each broken link or anchor, for every Markdown file git tracks or would add
 pnpm -C scripts exec vitest run --config vitest.config.mts evidence doc-links docs-index
 ```
 
-Refresh the Focus switch latency (needs the stack of section 11 and floci, about 5 minutes; use free ports when another worktree holds the defaults):
+Refresh the Focus switch latency (needs floci and the identity bootstrap of section 5; the Beds start by themselves. Three browsers take about 25 minutes on an idle machine; use free ports, `WEB_PORT` and the floci port of section 11, when another worktree holds the defaults). `evidence.ts focus` also writes the raw `FOCUS_SWITCH_LATENCY` lines to `docs/evidence/focus-latency-raw.json`. A browser that cannot be measured is recorded with `--missing webkit:reason`, and the README then shows "not measured (reason)" for it:
 
 ```sh
-pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency 2>&1 | tee /tmp/focus.log
-node scripts/evidence.ts focus /tmp/focus.log --note "Podman, local loopback, four Beds, dev server"
+pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency 2>&1 | tee "$TMPDIR/focus.log"
+node scripts/evidence.ts focus "$TMPDIR/focus.log" --note "Podman, local loopback, four Beds, dev server"
 ```
 
 Refresh the Lighthouse numbers (the steps of section 22, "Lighthouse budgets", then):
@@ -582,6 +582,6 @@ pnpm lighthouse
 node scripts/evidence.ts lighthouse .lighthouseci --source local
 ```
 
-The script reads the date from the clock (`--date YYYY-MM-DD` overrides it) and the machine from the operating system (`--environment` overrides it; `--note` appends). To record the CI numbers, download the `lighthouse-reports` artifact of a green `lighthouse` job and run `node scripts/evidence.ts lighthouse <dir> --source ci --environment "GitHub-hosted ubuntu-latest runner, run <id>"`. Commit `measurements.json` and `README.md` together.
+The script reads the date from the clock (`--date YYYY-MM-DD` overrides it) and the machine from the operating system (`--environment` overrides it; `--note` appends). To record the CI numbers, download the `lighthouse-reports` artifact of a green `lighthouse` job and run `node scripts/evidence.ts lighthouse <dir> --source ci --environment "GitHub-hosted ubuntu-latest runner, run <id>"`. Commit `measurements.json`, `focus-latency-raw.json` and `README.md` together.
 
 Production numbers stay "after the first deploy" until [production.md](production.md) step 9 has run against a real deploy. Then add the p75 per route from `pnpm rum:p75` (or the Grafana dashboard of the deployed stack) with its date, and extend the schema in `scripts/evidence.ts` so the README can show it.

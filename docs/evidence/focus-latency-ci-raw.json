@@ -1,0 +1,50 @@
+[
+	{
+		"engine": "media-chromium",
+		"unit": "ms",
+		"cold": {
+			"samples": 20,
+			"p50": 118,
+			"p95": 158,
+			"max": 180
+		},
+		"warm": {
+			"samples": 20,
+			"p50": 29,
+			"p95": 45,
+			"max": 62
+		}
+	},
+	{
+		"engine": "media-firefox",
+		"unit": "ms",
+		"cold": {
+			"samples": 20,
+			"p50": 131,
+			"p95": 158,
+			"max": 158
+		},
+		"warm": {
+			"samples": 20,
+			"p50": 28,
+			"p95": 46,
+			"max": 57
+		}
+	},
+	{
+		"engine": "media-webkit",
+		"unit": "ms",
+		"cold": {
+			"samples": 20,
+			"p50": 284,
+			"p95": 344,
+			"max": 368
+		},
+		"warm": {
+			"samples": 20,
+			"p50": 22,
+			"p95": 65,
+			"max": 67
+		}
+	}
+]

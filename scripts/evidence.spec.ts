@@ -6,6 +6,7 @@ import * as z from 'zod/mini';
 import {
 	Measurements,
 	parseFocusLog,
+	rawFocusLines,
 	readmeBlock,
 	renderFragment,
 	spliceReadme,
@@ -17,12 +18,15 @@ import {
 const root = resolve(import.meta.dirname, '..');
 const percentiles = (p50: number, p95: number) => ({ samples: 20, p50, p95, max: p95 + 5 });
 const fixture: Measurements = {
-	focusLatency: {
-		measuredOn: '2026-01-02',
-		command: 'cmd',
-		environment: 'a test machine',
-		runs: [{ engine: 'media-chromium', cold: percentiles(90, 100), warm: percentiles(30, 48) }],
-	},
+	focusLatency: [
+		{
+			measuredOn: '2026-01-02',
+			command: 'cmd',
+			source: 'local',
+			environment: 'a test machine',
+			runs: [{ engine: 'media-chromium', cold: percentiles(90, 100), warm: percentiles(30, 48) }],
+		},
+	],
 	lighthouse: [
 		{
 			measuredOn: '2026-01-03',
@@ -36,6 +40,8 @@ const fixture: Measurements = {
 	],
 };
 const FOCUS_LINE_START = 'FOCUS_SWITCH_LATENCY ';
+/** The fixture with the first Focus record changed. */
+const withFocus = (change: object) => ({ ...fixture, focusLatency: [{ ...fixture.focusLatency[0]!, ...change }] });
 const line = (engine: string, p50 = 90) =>
 	`FOCUS_SWITCH_LATENCY ${JSON.stringify({ engine, unit: 'ms', cold: percentiles(p50, 100), warm: percentiles(30, 48) })}`;
 
@@ -43,10 +49,20 @@ describe('renderFragment', () => {
 	const fragment = renderFragment(fixture);
 
 	it('shows every measured value with its date, command and environment', () => {
-		expect(fragment).toContain('Measured on 2026-01-02 with `cmd`. Environment: a test machine.');
+		expect(fragment).toContain('**Local run**, measured on 2026-01-02 with `cmd`. Environment: a test machine.');
 		expect(fragment).toMatch(/\| Chromium\s+\| 90 ms\s+\| 100 ms\s+\| 30 ms\s+\| 48 ms\s+\|/);
 		expect(fragment).toContain('measured on 2026-01-03 with `pnpm lighthouse` (desktop preset, 3 runs per page)');
 		expect(fragment).toMatch(/\| `\/`\s+\| 99\s+\| 640 ms\s+\| 0\.0028\s+\| 0 ms\s+\|/);
+	});
+
+	it('shows a browser that could not be measured as "not measured (reason)", never as a number', () => {
+		const data = structuredClone(fixture);
+		data.focusLatency[0]!.notMeasured = [{ engine: 'media-webkit', reason: 'the run timed out under load' }];
+		const row = renderFragment(data)
+			.split('\n')
+			.find((text) => text.startsWith('| WebKit'));
+		expect(row).toMatch(/\| WebKit\s+\| not measured \(the run timed out under load\)\s+\|/);
+		expect(row).not.toMatch(/\d+ ms/);
 	});
 
 	it('marks production as not measured and never shows a production figure', () => {
@@ -78,7 +94,7 @@ describe('the measurement schema', () => {
 		['an empty command', { command: '' }],
 		['an empty environment', { environment: '' }],
 	])('rejects %s', (_name, change) => {
-		const data = { ...fixture, focusLatency: { ...fixture.focusLatency, ...change } };
+		const data = withFocus(change);
 		expect(() => z.parse(Measurements, data)).toThrow(/./);
 	});
 
@@ -96,7 +112,7 @@ describe('the measurement schema', () => {
 		['an HTML comment, which could close the evidence block', 'a <!-- evidence:end -->'],
 	])('rejects %s in the environment and in the command', (_name, text) => {
 		for (const field of ['environment', 'command'] as const) {
-			const data = { ...fixture, focusLatency: { ...fixture.focusLatency, [field]: text } };
+			const data = withFocus({ [field]: text });
 			expect(() => z.parse(Measurements, data)).toThrow(/./);
 		}
 	});
@@ -109,16 +125,12 @@ describe('the measurement schema', () => {
 
 	it.each(['Chromium', 'chrome mium', 'a|b', 'a\n', ''])('rejects the browser name %j', (engine) => {
 		const run = { engine, cold: percentiles(1, 2), warm: percentiles(1, 2) };
-		expect(() => z.parse(Measurements, { ...fixture, focusLatency: { ...fixture.focusLatency, runs: [run] } })).toThrow(
-			/./,
-		);
+		expect(() => z.parse(Measurements, withFocus({ runs: [run] }))).toThrow(/./);
 	});
 
 	it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])('rejects a latency of %s', (value) => {
 		const run = { engine: 'media-chromium', cold: { ...percentiles(1, 2), p95: value }, warm: percentiles(1, 2) };
-		expect(() => z.parse(Measurements, { ...fixture, focusLatency: { ...fixture.focusLatency, runs: [run] } })).toThrow(
-			/./,
-		);
+		expect(() => z.parse(Measurements, withFocus({ runs: [run] }))).toThrow(/./);
 	});
 
 	it('rejects a Lighthouse score above 100 and a run set with no page', () => {
@@ -172,6 +184,15 @@ const report = (url: string, score: number, lcp: number, cls: number, tbt: numbe
 		},
 	});
 
+describe('rawFocusLines', () => {
+	it('keeps every key of each line verbatim, including the ones the table does not use', () => {
+		const log = `noise\n${line('media-chromium')}\n`;
+		expect(rawFocusLines(log)).toEqual([
+			{ engine: 'media-chromium', unit: 'ms', cold: percentiles(90, 100), warm: percentiles(30, 48) },
+		]);
+	});
+});
+
 describe('summariseLighthouse', () => {
 	it('takes the median of the runs of each page', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
@@ -220,8 +241,22 @@ describe('the committed evidence', () => {
 		expect(readmeBlock(readFileSync(join(root, 'README.md'), 'utf8'))).toBe(`\n\n${fragment}\n`);
 	});
 
+	it.each(['local', 'ci'] as const)(
+		'has a raw %s Focus latency file that holds exactly the numbers of the table',
+		(source) => {
+			const raw = z.parse(
+				z.array(z.object({ engine: z.string(), cold: z.looseObject({}), warm: z.looseObject({}) })),
+				JSON.parse(readFileSync(join(root, `docs/evidence/focus-latency-${source}-raw.json`), 'utf8')),
+			);
+			const record = data.focusLatency.find((entry) => entry.source === source)!;
+			expect(raw.map(({ engine, cold, warm }) => ({ engine, cold, warm }))).toEqual(
+				record.runs.map(({ engine, cold, warm }) => ({ engine, cold, warm })),
+			);
+		},
+	);
+
 	it('records a measured date, command and environment for every run', () => {
-		for (const run of [data.focusLatency, ...data.lighthouse]) {
+		for (const run of [...data.focusLatency, ...data.lighthouse]) {
 			expect(run.measuredOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 			expect(run.command.length).toBeGreaterThan(0);
 			expect(run.environment.length).toBeGreaterThan(0);

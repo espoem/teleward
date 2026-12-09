@@ -1,7 +1,7 @@
 # 17. Regenerated evidence
 
 - Status: accepted
-- Date: 2026-12-04
+- Date: 2026-12-09
 
 ## Context
 
@@ -14,11 +14,11 @@ The README promises measured numbers: the Focus switch latency, the lab Web Vita
 - **A test keeps the README honest.** `scripts/evidence.spec.ts` renders the data and fails when the README block differs, so editing a number by hand fails CI and a refreshed measurement is one command.
 - **Production rows are marked, not filled.** The README shows "production: after the first deploy" with the runbook step that fills it. The record has no field for a production number until a deploy has produced one.
 - **Lab is not field.** Lighthouse medians are labelled lab. They are not called p75, and INP is not claimed, because a lab run has no interaction (ADR 0013). The real p75 per route comes from the RUM pipeline after a deploy.
-- **Links are checked offline.** `scripts/doc-links.ts` resolves every relative link in the tracked Markdown with `markdown-it` and runs as a test. lychee would add a binary and its lock entries for a check that needs only the file system. External URLs are not fetched.
+- **Links are checked offline, against the git index.** `scripts/doc-links.ts` resolves every relative link and `#anchor` in the Markdown that git tracks or would add (`git ls-files --cached --others --exclude-standard`) with `markdown-it` and `github-slugger`, and runs as a test and a CI step. It compares paths with the index, not the file system, so a link with the wrong letter case fails on macOS as it does on Linux, and a link to an ignored or untracked file fails. `lychee --offline --include-fragments` was evaluated (it is in the mise registry as `aqua:lycheeverse/lychee`) and not used: it reads the file system, so it passes a wrong-case link on macOS and a link to a file that is not in the repository, which are the two failures that matter here. External URLs are not fetched.
 
 ## Consequences
 
-- A new measurement means running the measurement, then `node scripts/evidence.ts focus <log>` or `lighthouse <dir>`, then committing the changed JSON, fragment and README together.
+- A new measurement means running the measurement, then `node scripts/evidence.ts focus <log>` or `lighthouse <dir>`, then committing the changed JSON (and, for Focus latency, the raw lines in `docs/evidence/focus-latency-raw.json`) and the README together.
 - The numbers vary between runs and machines. The runbook (section 11) keeps the spread of three runs; the README shows one dated run and says so.
-- Anchors (`#section`) are not resolved by the link check. Links in this repository point at files.
-- `markdown-it` is a new dev dependency of `scripts`. It was already in the lockfile through markdownlint-cli2.
+- The Lighthouse record keeps the summary and names the CI run whose artifact holds the reports (7 days of retention); only the Focus latency has a raw file in the repository.
+- `markdown-it` and `github-slugger` are dev dependencies of `scripts`. `markdown-it` was already in the lockfile through markdownlint-cli2.

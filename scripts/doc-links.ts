@@ -1,22 +1,32 @@
-// Checks that every relative link in the committed Markdown points at a file or directory that exists, so the README
-// coverage matrix cannot rot. Offline by design: absolute URLs are listed, never fetched.
-// `node scripts/doc-links.ts` exits 1 and prints each broken link. Anchors (`#section`) are not resolved.
+// Checks that every relative link in the tracked Markdown points at a file or directory the repository holds, and that
+// a `#fragment` names a heading of the target. Offline by design: absolute URLs are never fetched.
+// A path is matched against `git ls-files` (tracked files plus new, not-ignored ones), not the file system, so a link
+// with the wrong letter case fails on macOS as it would on Linux, and a link to an ignored file fails too.
+// `node scripts/doc-links.ts` exits 1 and prints each broken link.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix } from 'node:path';
+import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
 
 export interface BrokenLink {
 	file: string;
 	href: string;
+	reason: 'missing' | 'no such heading';
+}
+
+export interface RepoIndex {
+	files: ReadonlySet<string>;
+	directories: ReadonlySet<string>;
 }
 
 const markdown = new MarkdownIt();
+type Tokens = ReturnType<typeof markdown.parse>;
 
 /** Every link target in one Markdown text, from inline links, images and reference definitions. */
 export function linkTargets(text: string): string[] {
 	const targets: string[] = [];
-	const visit = (tokens: ReturnType<typeof markdown.parse>) => {
+	const visit = (tokens: Tokens) => {
 		for (const token of tokens) {
 			const href = token.attrGet('href') ?? token.attrGet('src');
 			if (typeof href === 'string') targets.push(href);
@@ -27,9 +37,44 @@ export function linkTargets(text: string): string[] {
 	return targets;
 }
 
-/** A target that names a path in the repository: not a URL, not a bare anchor, not a mail link. */
+/** The anchors GitHub gives the headings of a Markdown text (`## A b` is `a-b`, a repeated one gets `-1`). */
+export function headingAnchors(text: string): Set<string> {
+	const slugger = new GithubSlugger();
+	const tokens = markdown.parse(text, {});
+	const anchors = new Set<string>();
+	tokens.forEach((token, at) => {
+		if (token.type !== 'heading_open') return;
+		const inline = tokens[at + 1];
+		const plain = (inline?.children ?? [])
+			.map((child) => (child.type === 'code_inline' || child.type === 'text' ? child.content : ''))
+			.join('');
+		anchors.add(slugger.slug(plain));
+	});
+	return anchors;
+}
+
+/** A target that names a path in the repository: not a URL, not a mail link. A bare `#anchor` names its own file. */
 export function isRelativePath(href: string): boolean {
-	return !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('//') && !href.startsWith('#') && href !== '';
+	return !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('//') && href !== '';
+}
+
+/** The index of a list of repository-relative file paths. */
+export function indexOf(paths: readonly string[]): RepoIndex {
+	const directories = new Set<string>(['']);
+	for (const path of paths) {
+		for (let dir = posix.dirname(path); dir !== '.'; dir = posix.dirname(dir)) directories.add(dir);
+	}
+	return { files: new Set(paths), directories };
+}
+
+/** The tracked files and the new, not-ignored ones, from git. */
+export function gitFiles(root: string): string[] {
+	return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+		cwd: root,
+		encoding: 'utf8',
+	})
+		.split('\0')
+		.filter((path) => path !== '' && existsSync(join(root, path)));
 }
 
 /** The path with its percent escapes decoded, or undefined when they are malformed (`100%.md`): that link is broken. */
@@ -41,29 +86,49 @@ function decodePath(path: string): string | undefined {
 	}
 }
 
-/** The relative links of `file` (a path under `root`) whose target does not exist. */
-export function brokenLinks(root: string, file: string): BrokenLink[] {
+/** The relative links of `file` (a path under `root`) whose target or heading does not exist. */
+export function brokenLinks(root: string, file: string, index: RepoIndex): BrokenLink[] {
 	const text = readFileSync(join(root, file), 'utf8');
-	return linkTargets(text)
-		.filter(isRelativePath)
-		.filter((href) => {
-			const path = decodePath(href.split(/[?#]/, 1)[0]!);
-			return path === undefined || !existsSync(resolve(root, dirname(file), path));
-		})
-		.map((href) => ({ file, href }));
+	const own = headingAnchors(text);
+	const anchorsOf = new Map<string, Set<string>>();
+	const broken: BrokenLink[] = [];
+	for (const href of linkTargets(text).filter(isRelativePath)) {
+		const [rawPath = '', ...rest] = href.split('#');
+		const fragment = rest.join('#');
+		const path = decodePath(rawPath.split('?', 1)[0]!);
+		if (path === undefined) {
+			broken.push({ file, href, reason: 'missing' });
+			continue;
+		}
+		const target = path === '' ? file : posix.normalize(posix.join(dirname(file), path)).replace(/\/$/, '');
+		const isFile = index.files.has(target);
+		if (!isFile && !index.directories.has(target)) {
+			broken.push({ file, href, reason: 'missing' });
+			continue;
+		}
+		if (fragment === '' || !isFile || !target.endsWith('.md')) continue;
+		const anchors =
+			target === file
+				? own
+				: (anchorsOf.get(target) ??
+					anchorsOf.set(target, headingAnchors(readFileSync(join(root, target), 'utf8'))).get(target)!);
+		if (!anchors.has(decodePath(fragment) ?? fragment)) broken.push({ file, href, reason: 'no such heading' });
+	}
+	return broken;
 }
 
-/** The tracked Markdown files that are ours to check: vendored agent skills belong to third parties. */
-export function trackedMarkdown(root: string): string[] {
-	return execFileSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: root, encoding: 'utf8' })
-		.split('\0')
-		.filter((file) => file !== '' && !/^\.(agents|claude|codex)\//.test(file) && existsSync(join(root, file)));
+/** The Markdown files that are ours to check: vendored agent skills belong to third parties. */
+export function markdownFiles(paths: readonly string[]): string[] {
+	return paths.filter((file) => file.endsWith('.md') && !/^\.(agents|claude|codex)\//.test(file));
 }
 
 if (process.argv[1]?.endsWith('doc-links.ts')) {
-	const root = resolve(import.meta.dirname, '..');
-	const broken = trackedMarkdown(root).flatMap((file) => brokenLinks(root, file));
-	for (const { file, href } of broken) console.error(`${file}: broken link ${href}`);
+	const root = join(import.meta.dirname, '..');
+	const paths = gitFiles(root);
+	const index = indexOf(paths);
+	const files = markdownFiles(paths);
+	const broken = files.flatMap((file) => brokenLinks(root, file, index));
+	for (const { file, href, reason } of broken) console.error(`${file}: ${reason}: ${href}`);
 	if (broken.length > 0) process.exitCode = 1;
-	else console.log(`all relative links in ${trackedMarkdown(root).length} Markdown files resolve`);
+	else console.log(`all relative links and anchors in ${files.length} Markdown files resolve`);
 }

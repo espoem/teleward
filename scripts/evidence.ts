@@ -3,7 +3,8 @@
 // the Markdown fragment between the evidence markers of README.md, and `evidence.spec.ts` fails when the README
 // differs from the rendering. The fragment has no file of its own: its links are relative to the README. See docs/adr/0017 and docs/runbooks/local.md, "Evidence".
 //
-//   node scripts/evidence.ts focus <log> [--date D] [--environment E] [--note N]   record a Focus latency run
+//   node scripts/evidence.ts focus <log> --source local|ci [--date D] [--environment E] [--note N] [--missing engine:reason]
+//                                                                                   record a Focus latency run and its raw lines
 //   node scripts/evidence.ts lighthouse <dir> --source local|ci [--date D] ...      record a Lighthouse CI run
 //   node scripts/evidence.ts render                                                 rewrite the README block (needs both)
 //   node scripts/evidence.ts check                                                  exit 1 when they are stale
@@ -17,10 +18,14 @@ import { median, readRuns } from './lighthouse-summary.ts';
 const root = resolve(import.meta.dirname, '..');
 const MEASUREMENTS = 'docs/evidence/measurements.json';
 const README = 'README.md';
+const focusRawPath = (source: string) => `docs/evidence/focus-latency-${source}-raw.json`;
 export const START_MARKER = '<!-- evidence:start -->';
 export const END_MARKER = '<!-- evidence:end -->';
 
-const FOCUS_COMMAND = 'pnpm nx run web-e2e:e2e-media -- -g latency';
+const FOCUS_COMMANDS = {
+	local: 'pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency',
+	ci: 'pnpm nx run web-e2e:e2e-media',
+} as const;
 const LIGHTHOUSE_COMMAND = 'pnpm lighthouse';
 
 /**
@@ -60,7 +65,19 @@ const LighthouseSource = z.object({
 	pages: z.array(LighthousePage).check(z.minLength(1)),
 });
 export const Measurements = z.object({
-	focusLatency: z.object({ ...Source, runs: z.array(FocusRun).check(z.minLength(1)) }),
+	focusLatency: z
+		.array(
+			z.object({
+				...Source,
+				source: z.enum(['local', 'ci']),
+				runs: z.array(FocusRun).check(z.minLength(1)),
+				/** A browser the run could not measure, shown as "not measured (reason)". */
+				notMeasured: z.optional(
+					z.array(z.object({ engine: z.string().check(z.regex(/^[a-z]+(?:-[a-z]+)*$/)), reason: Text })),
+				),
+			}),
+		)
+		.check(z.minLength(1)),
 	lighthouse: z.array(LighthouseSource).check(z.minLength(1)),
 });
 export type Measurements = z.infer<typeof Measurements>;
@@ -76,35 +93,49 @@ function table(header: string[], rows: string[][]): string[] {
 }
 
 const ms = (value: number) => `${Math.round(value)} ms`;
-const browser = (engine: string) => {
-	const name = engine.replace(/^media-/, '');
-	return name.charAt(0).toUpperCase() + name.slice(1);
-};
+const BROWSER_NAMES: Record<string, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+const browser = (engine: string) => BROWSER_NAMES[engine.replace(/^media-/, '')] ?? engine;
 const SOURCE_TITLE = { local: 'Local run', ci: 'CI run (GitHub-hosted runner)' } as const;
 
 /** The Markdown fragment for the measurements: what was run, where, when, and what it printed. */
 export function renderFragment(data: Measurements): string {
-	const focus = data.focusLatency;
 	const lines: string[] = [
 		'### Focus switch latency',
 		'',
-		`Measured on ${focus.measuredOn} with \`${focus.command}\`. Environment: ${focus.environment}. A switch runs from the click to the first 720p frame presented; cold means nothing was preloaded, warm means the pointer rested on the Bed first. Each cell is one run of ${focus.runs[0]!.cold.samples} samples per mode. Method: [local runbook, section 11](docs/runbooks/local.md) and [ADR 0010](docs/adr/0010-grid-and-focus-switching.md).`,
-		'',
-		...table(
-			['Browser', 'Cold p50', 'Cold p95', 'Warm p50', 'Warm p95'],
-			focus.runs.map((run) => [
-				browser(run.engine),
-				ms(run.cold.p50),
-				ms(run.cold.p95),
-				ms(run.warm.p50),
-				ms(run.warm.p95),
-			]),
-		),
+		'A switch runs from the click to the first 720p frame presented; cold means nothing was preloaded, warm means the pointer rested on the Bed first. Each cell is the p50 or p95 of one run of 20 samples per mode, so it is one run and not an average of several. Method: [local runbook, section 11](docs/runbooks/local.md) and [ADR 0010](docs/adr/0010-grid-and-focus-switching.md).',
+	];
+	for (const focus of data.focusLatency) {
+		lines.push(
+			'',
+			`**${SOURCE_TITLE[focus.source]}**, measured on ${focus.measuredOn} with \`${focus.command}\`. Environment: ${focus.environment}.`,
+			'',
+			...table(
+				['Browser', 'Cold p50', 'Cold p95', 'Warm p50', 'Warm p95'],
+				[
+					...focus.runs.map((run) => [
+						browser(run.engine),
+						ms(run.cold.p50),
+						ms(run.cold.p95),
+						ms(run.warm.p50),
+						ms(run.warm.p95),
+					]),
+					...(focus.notMeasured ?? []).map(({ engine, reason }) => [
+						browser(engine),
+						`not measured (${reason})`,
+						'',
+						'',
+						'',
+					]),
+				],
+			),
+		);
+	}
+	lines.push(
 		'',
 		'### Lighthouse and lab Web Vitals',
 		'',
 		"Lab numbers, not field data: Lighthouse loads each page from a clean browser profile, so there is no user population and no interaction. It cannot measure INP; Total Blocking Time is its stand-in ([ADR 0013](docs/adr/0013-web-vitals-and-end-to-end-trace.md)). Each cell is the median of the runs per page. The performance score is Lighthouse's 0 to 100 category score; the only category run is performance.",
-	];
+	);
 	for (const run of data.lighthouse) {
 		lines.push(
 			'',
@@ -170,13 +201,18 @@ const FocusLine = z.object({ engine: z.string(), cold: Percentiles, warm: Percen
 
 const FOCUS_PREFIX = 'FOCUS_SWITCH_LATENCY ';
 
-/** The `FOCUS_SWITCH_LATENCY {...}` lines of a Playwright log: exactly one per browser. A linear scan, no regex. */
-export function parseFocusLog(log: string): z.infer<typeof FocusRun>[] {
-	const runs = log
+/** The JSON of every `FOCUS_SWITCH_LATENCY {...}` line of a Playwright log, verbatim. A linear scan, no regex. */
+export function rawFocusLines(log: string): unknown[] {
+	return log
 		.split('\n')
 		.map((line) => ({ line, at: line.indexOf(FOCUS_PREFIX) }))
 		.filter(({ at }) => at !== -1)
-		.map(({ line, at }) => z.parse(FocusLine, JSON.parse(line.slice(at + FOCUS_PREFIX.length))));
+		.map(({ line, at }) => JSON.parse(line.slice(at + FOCUS_PREFIX.length)) as unknown);
+}
+
+/** The `FOCUS_SWITCH_LATENCY {...}` lines of a Playwright log: exactly one per browser. */
+export function parseFocusLog(log: string): z.infer<typeof FocusRun>[] {
+	const runs = rawFocusLines(log).map((line) => z.parse(FocusLine, line));
 	const engines = runs.map((run) => run.engine);
 	if (runs.length === 0) throw new Error('no FOCUS_SWITCH_LATENCY line in the log');
 	if (new Set(engines).size !== engines.length) {
@@ -242,15 +278,33 @@ function main(argv: string[]) {
 			environment: { type: 'string' },
 			note: { type: 'string' },
 			source: { type: 'string' },
+			missing: { type: 'string', multiple: true, default: [] },
 		},
 	});
 	const [command, input] = positionals;
 	const environment = [values.environment ?? describeMachine(), values.note].filter(Boolean).join('; ');
 	if (command === 'focus' && input) {
+		const source = z.parse(z.enum(['local', 'ci']), values.source);
 		const current = readDraft();
-		const runs = parseFocusLog(readFileSync(input, 'utf8'));
-		writeDraft({ ...current, focusLatency: { measuredOn: values.date, command: FOCUS_COMMAND, environment, runs } });
-		console.log(`recorded the Focus latency of ${runs.length} browsers in ${MEASUREMENTS}`);
+		const log = readFileSync(input, 'utf8');
+		const runs = parseFocusLog(log);
+		const notMeasured = values.missing.map((entry) => {
+			const [engine = '', ...reason] = entry.split(':');
+			return { engine, reason: reason.join(':').trim() };
+		});
+		const entry = {
+			measuredOn: values.date,
+			command: FOCUS_COMMANDS[source],
+			environment,
+			source,
+			runs,
+			...(notMeasured.length > 0 ? { notMeasured } : {}),
+		};
+		const others = (current.focusLatency ?? []).filter((run) => run.source !== source);
+		writeDraft({ ...current, focusLatency: [...others, entry].toSorted((a, b) => a.source.localeCompare(b.source)) });
+		// The raw measurement output, so the numbers can be re-derived and compared with the table.
+		writeFileSync(join(root, focusRawPath(source)), `${JSON.stringify(rawFocusLines(log), null, '\t')}\n`);
+		console.log(`recorded the ${source} Focus latency of ${runs.length} browsers in ${MEASUREMENTS}`);
 	} else if (command === 'lighthouse' && input) {
 		const source = z.parse(z.enum(['local', 'ci']), values.source);
 		const current = readDraft();
@@ -276,7 +330,7 @@ function main(argv: string[]) {
 		}
 	} else {
 		console.error(
-			'usage: evidence.ts focus <log> | lighthouse <dir> --source local|ci | render | check (record, then render)',
+			'usage: evidence.ts focus <log> --source local|ci | lighthouse <dir> --source local|ci | render | check (record, then render)',
 		);
 		process.exitCode = 2;
 	}

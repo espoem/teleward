@@ -36,7 +36,10 @@ FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184
 WORKDIR /app
 ENV NODE_ENV=production
 # OpenSSL 3.5.10 fixes CVE-2026-107494 and CVE-2026-124709; the pinned node:26-slim and the newest one (2026-12-01) still ship 3.5.9.
-# Drop this upgrade once Renovate moves the base digest to an image with 3.5.10 or newer (gap G-23).
+# Drop the libssl3t64 and openssl-provider-legacy pins once Renovate moves the base digest to an image with 3.5.10 or newer (gap G-23).
+# glibc 2.41-12+deb13u6 fixes CVE-2026-136270 (HIGH, DSA-6693-1: OUTPUT_CHARSET is not sanitized for AT_SECURE programs); the pinned base ships
+# 2.41-12+deb13u5, and the Trivy image scan fails on libc6 and libc-bin without it.
+# Drop the libc6 and libc-bin pins once the base digest ships glibc 2.41-12+deb13u6 or newer (gap G-27).
 RUN apt-get update && \
     apt-get install -y --no-install-recommends --only-upgrade \
         libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
