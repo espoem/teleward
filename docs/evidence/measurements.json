@@ -2,106 +2,53 @@
 	"focusLatency": [
 		{
 			"measuredOn": "2026-12-09",
-			"command": "pnpm nx run web-e2e:e2e-media",
-			"environment": "GitHub-hosted ubuntu-latest runner, CI run 48274074753 on commit 03016ab, job live tile in Chromium, Firefox and WebKit (Docker), Playwright 1.65.1",
-			"source": "ci",
-			"runs": [
-				{
-					"engine": "media-chromium",
-					"cold": {
-						"samples": 20,
-						"p50": 118,
-						"p95": 158,
-						"max": 180
-					},
-					"warm": {
-						"samples": 20,
-						"p50": 29,
-						"p95": 45,
-						"max": 62
-					}
-				},
-				{
-					"engine": "media-firefox",
-					"cold": {
-						"samples": 20,
-						"p50": 131,
-						"p95": 158,
-						"max": 158
-					},
-					"warm": {
-						"samples": 20,
-						"p50": 28,
-						"p95": 46,
-						"max": 57
-					}
-				},
-				{
-					"engine": "media-webkit",
-					"cold": {
-						"samples": 20,
-						"p50": 284,
-						"p95": 344,
-						"max": 368
-					},
-					"warm": {
-						"samples": 20,
-						"p50": 22,
-						"p95": 65,
-						"max": 67
-					}
-				}
-			]
-		},
-		{
-			"measuredOn": "2026-12-09",
 			"command": "pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency",
-			"environment": "Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; Podman, local loopback, four Beds, dev server, Playwright 1.65.1. The run of all three browsers at once failed at a load average of 26 (other applications), so each browser ran alone, one run each, at a load average of 5 to 10",
+			"environment": "Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; Podman, local loopback, four Beds, dev server, Playwright 1.65.1, one run of all three browsers in one command at a load average of 6 to 7 (other applications running), every browser passed on its first attempt",
 			"source": "local",
 			"runs": [
 				{
 					"engine": "media-chromium",
 					"cold": {
 						"samples": 20,
-						"p50": 91,
-						"p95": 101,
-						"max": 102
+						"p50": 90,
+						"p95": 103,
+						"max": 103
 					},
 					"warm": {
 						"samples": 20,
-						"p50": 30,
-						"p95": 39,
-						"max": 46
+						"p50": 29,
+						"p95": 31,
+						"max": 45
 					}
 				},
 				{
 					"engine": "media-firefox",
 					"cold": {
 						"samples": 20,
-						"p50": 95,
-						"p95": 110,
-						"max": 142
+						"p50": 91,
+						"p95": 120,
+						"max": 143
 					},
 					"warm": {
 						"samples": 20,
-						"p50": 13,
-						"p95": 46,
-						"max": 47
+						"p50": 14,
+						"p95": 39,
+						"max": 45
 					}
 				},
 				{
 					"engine": "media-webkit",
 					"cold": {
 						"samples": 20,
-						"p50": 120,
-						"p95": 159,
-						"max": 203
+						"p50": 111,
+						"p95": 133,
+						"max": 134
 					},
 					"warm": {
 						"samples": 20,
-						"p50": 43,
-						"p95": 65,
-						"max": 86
+						"p50": 34,
+						"p95": 53,
+						"max": 55
 					}
 				}
 			]
@@ -111,7 +58,7 @@
 		{
 			"measuredOn": "2026-12-04",
 			"command": "pnpm lighthouse",
-			"environment": "GitHub-hosted ubuntu-latest runner (image ubuntu-26.04), Lighthouse 13.6.0, CI run 47435978553 on commit 0a01962, job Lighthouse budgets",
+			"environment": "GitHub-hosted ubuntu-latest runner (image ubuntu-26.04), Lighthouse 13.6.0, CI run 47435978553 on commit 0a01962, job Lighthouse budgets; its per-run values are in docs/evidence/lighthouse-ci-runs.json",
 			"source": "ci",
 			"preset": "desktop",
 			"runsPerPage": 3,

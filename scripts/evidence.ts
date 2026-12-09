@@ -4,7 +4,7 @@
 // differs from the rendering. The fragment has no file of its own: its links are relative to the README. See docs/adr/0017 and docs/runbooks/local.md, "Evidence".
 //
 //   node scripts/evidence.ts focus <log> --source local|ci [--date D] [--environment E] [--note N] [--missing engine:reason]
-//                                                                                   record a Focus latency run and its raw lines
+//                                                                                   record a Focus latency run and its samples
 //   node scripts/evidence.ts lighthouse <dir> --source local|ci [--date D] ...      record a Lighthouse CI run
 //   node scripts/evidence.ts render                                                 rewrite the README block (needs both)
 //   node scripts/evidence.ts check                                                  exit 1 when they are stale
@@ -13,12 +13,13 @@ import { cpus, arch, release, type } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import * as z from 'zod/mini';
-import { median, readRuns } from './lighthouse-summary.ts';
+import { median, readRuns, type Run } from './lighthouse-summary.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const MEASUREMENTS = 'docs/evidence/measurements.json';
 const README = 'README.md';
-const focusRawPath = (source: string) => `docs/evidence/focus-latency-${source}-raw.json`;
+const focusSamplesPath = (source: string) => `docs/evidence/focus-latency-${source}-samples.json`;
+const lighthouseRunsPath = (source: string) => `docs/evidence/lighthouse-${source}-runs.json`;
 export const START_MARKER = '<!-- evidence:start -->';
 export const END_MARKER = '<!-- evidence:end -->';
 
@@ -181,50 +182,101 @@ export function renderFragment(data: Measurements): string {
 	return lines.join('\n');
 }
 
-/** Replaces the block between the markers of a README text with the fragment. */
-export function spliceReadme(readme: string, fragment: string): string {
+/** Where the evidence block of a README starts and ends. */
+function markerRange(readme: string): { start: number; end: number } {
 	const start = readme.indexOf(START_MARKER);
 	const end = readme.indexOf(END_MARKER);
 	if (start === -1 || end === -1 || end < start) throw new Error(`README needs ${START_MARKER} and ${END_MARKER}`);
-	return `${readme.slice(0, start + START_MARKER.length)}\n\n${fragment}\n${readme.slice(end)}`;
+	return { start: start + START_MARKER.length, end };
+}
+
+/** Replaces the block between the markers of a README text with the fragment. */
+export function spliceReadme(readme: string, fragment: string): string {
+	const { start, end } = markerRange(readme);
+	return `${readme.slice(0, start)}\n\n${fragment}\n${readme.slice(end)}`;
 }
 
 /** The text between the markers of a README, as {@link spliceReadme} wrote it. */
 export function readmeBlock(readme: string): string {
-	const start = readme.indexOf(START_MARKER);
-	const end = readme.indexOf(END_MARKER);
-	if (start === -1 || end === -1 || end < start) throw new Error(`README needs ${START_MARKER} and ${END_MARKER}`);
-	return readme.slice(start + START_MARKER.length, end);
+	const { start, end } = markerRange(readme);
+	return readme.slice(start, end);
 }
 
+const Samples = z.array(z.number().check(z.nonnegative())).check(z.minLength(1));
+/** What the Focus test prints per browser: every sample, in ms. */
+const FocusSamples = z.object({ engine: z.string(), unit: z.literal('ms'), cold: Samples, warm: Samples });
+export type FocusSamples = z.infer<typeof FocusSamples>;
+/** What the Focus test prints per browser as its own summary; it must agree with the samples. */
 const FocusLine = z.object({ engine: z.string(), cold: Percentiles, warm: Percentiles });
 
-const FOCUS_PREFIX = 'FOCUS_SWITCH_LATENCY ';
+const FOCUS_LINE = 'FOCUS_SWITCH_LATENCY ';
+const SAMPLES_LINE = 'FOCUS_SWITCH_SAMPLES ';
 
-/** The JSON of every `FOCUS_SWITCH_LATENCY {...}` line of a Playwright log, verbatim. A linear scan, no regex. */
-export function rawFocusLines(log: string): unknown[] {
+/** The JSON after `prefix` on every line of a log that has it, parsed. A linear scan, no regex. */
+function jsonLines(log: string, prefix: string): unknown[] {
 	return log
 		.split('\n')
-		.map((line) => ({ line, at: line.indexOf(FOCUS_PREFIX) }))
+		.map((line) => ({ line, at: line.indexOf(prefix) }))
 		.filter(({ at }) => at !== -1)
-		.map(({ line, at }) => JSON.parse(line.slice(at + FOCUS_PREFIX.length)) as unknown);
+		.map(({ line, at }) => JSON.parse(line.slice(at + prefix.length)) as unknown);
 }
 
-/** The `FOCUS_SWITCH_LATENCY {...}` lines of a Playwright log: exactly one per browser. */
-export function parseFocusLog(log: string): z.infer<typeof FocusRun>[] {
-	const runs = rawFocusLines(log).map((line) => z.parse(FocusLine, line));
-	const engines = runs.map((run) => run.engine);
-	if (runs.length === 0) throw new Error('no FOCUS_SWITCH_LATENCY line in the log');
+/** The nearest-rank percentile of sorted values, the rule `focus-grid.spec.ts` uses. */
+const percentile = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)]!;
+function percentilesOf(values: number[]): z.infer<typeof Percentiles> {
+	const sorted = values.toSorted((a, b) => a - b);
+	return {
+		samples: sorted.length,
+		p50: Math.round(percentile(sorted, 50)),
+		p95: Math.round(percentile(sorted, 95)),
+		max: Math.round(sorted.at(-1)!),
+	};
+}
+
+/** The table values of each browser, computed from its samples. */
+export function focusRunsOf(samples: readonly FocusSamples[]): z.infer<typeof FocusRun>[] {
+	return samples.map(({ engine, cold, warm }) => ({ engine, cold: percentilesOf(cold), warm: percentilesOf(warm) }));
+}
+
+/**
+ * The `FOCUS_SWITCH_SAMPLES {...}` lines of a Playwright log: exactly one per browser. Each must agree with the
+ * `FOCUS_SWITCH_LATENCY` summary the test printed next to it.
+ */
+export function parseFocusLog(log: string): FocusSamples[] {
+	const samples = jsonLines(log, SAMPLES_LINE).map((line) => z.parse(FocusSamples, line));
+	const engines = samples.map((entry) => entry.engine);
+	if (samples.length === 0) throw new Error('no FOCUS_SWITCH_SAMPLES line in the log');
 	if (new Set(engines).size !== engines.length) {
-		throw new Error(`more than one FOCUS_SWITCH_LATENCY line for one browser: ${engines.join(', ')}`);
+		throw new Error(`more than one FOCUS_SWITCH_SAMPLES line for one browser: ${engines.join(', ')}`);
 	}
-	return runs;
+	const summaries = jsonLines(log, FOCUS_LINE).map((line) => z.parse(FocusLine, line));
+	const computed = focusRunsOf(samples);
+	for (const summary of summaries) {
+		const own = computed.find((run) => run.engine === summary.engine);
+		if (
+			!own ||
+			JSON.stringify(own) !== JSON.stringify({ engine: summary.engine, cold: summary.cold, warm: summary.warm })
+		) {
+			throw new Error(`the samples of ${summary.engine} do not give the summary the test printed`);
+		}
+	}
+	return samples;
 }
 
-/** The median per page of the Lighthouse reports in a directory (`.lighthouseci/`). */
-export function summariseLighthouse(dir: string): { pages: z.infer<typeof LighthousePage>[]; runsPerPage: number } {
-	const runs = readRuns(dir);
-	if (runs.length === 0) throw new Error(`no Lighthouse reports in ${dir}`);
+/** What `lighthouse-summary.ts` reads from each report: the part of it the table uses. */
+const LighthouseRuns = z.array(
+	z.object({
+		url: z.string(),
+		score: z.number(),
+		lcp: z.number(),
+		cls: z.number(),
+		tbt: z.number(),
+	}),
+);
+
+/** The median per page of the runs, and how many runs each page had. Needs at least one run. */
+export function summariseRuns(runs: Run[]): { pages: z.infer<typeof LighthousePage>[]; runsPerPage: number } {
+	if (runs.length === 0) throw new Error('no Lighthouse reports');
 	const paths = [...new Set(runs.map((run) => run.url))];
 	const counts = new Set(paths.map((path) => runs.filter((run) => run.url === path).length));
 	if (counts.size !== 1) throw new Error('every page needs the same number of runs');
@@ -263,6 +315,35 @@ function writeDraft(data: Draft) {
 	mkdirSync(join(root, 'docs/evidence'), { recursive: true });
 	writeFileSync(join(root, MEASUREMENTS), `${JSON.stringify(z.parse(Draft, data), null, '\t')}\n`);
 }
+/**
+ * What is stale in the committed evidence: the README block against the data, and every table value against the
+ * committed samples it must be computed from. Empty when nothing is stale.
+ */
+export function staleReasons(data: Measurements, readme: string, readRaw: (path: string) => string): string[] {
+	const stale: string[] = [];
+	if (readmeBlock(readme) !== `\n\n${renderFragment(data)}\n`) {
+		stale.push(`${README} differs from ${MEASUREMENTS}. Run: node scripts/evidence.ts render`);
+	}
+	for (const record of data.focusLatency) {
+		const path = focusSamplesPath(record.source);
+		const samples = z.parse(z.array(FocusSamples), JSON.parse(readRaw(path)));
+		if (JSON.stringify(focusRunsOf(samples)) !== JSON.stringify(record.runs)) {
+			stale.push(`${MEASUREMENTS} (${record.source} Focus latency) is not what ${path} gives`);
+		}
+	}
+	for (const record of data.lighthouse) {
+		const path = lighthouseRunsPath(record.source);
+		const { pages, runsPerPage } = summariseRuns(z.parse(LighthouseRuns, JSON.parse(readRaw(path))));
+		if (
+			JSON.stringify({ pages, runsPerPage }) !==
+			JSON.stringify({ pages: record.pages, runsPerPage: record.runsPerPage })
+		) {
+			stale.push(`${MEASUREMENTS} (${record.source} Lighthouse) is not what ${path} gives`);
+		}
+	}
+	return stale;
+}
+
 /** Writes the README block; refuses a record that lacks a measurement. */
 function render() {
 	const fragment = renderFragment(readMeasurements());
@@ -287,7 +368,8 @@ function main(argv: string[]) {
 		const source = z.parse(z.enum(['local', 'ci']), values.source);
 		const current = readDraft();
 		const log = readFileSync(input, 'utf8');
-		const runs = parseFocusLog(log);
+		const samples = parseFocusLog(log);
+		const runs = focusRunsOf(samples);
 		const notMeasured = values.missing.map((entry) => {
 			const [engine = '', ...reason] = entry.split(':');
 			return { engine, reason: reason.join(':').trim() };
@@ -302,13 +384,14 @@ function main(argv: string[]) {
 		};
 		const others = (current.focusLatency ?? []).filter((run) => run.source !== source);
 		writeDraft({ ...current, focusLatency: [...others, entry].toSorted((a, b) => a.source.localeCompare(b.source)) });
-		// The raw measurement output, so the numbers can be re-derived and compared with the table.
-		writeFileSync(join(root, focusRawPath(source)), `${JSON.stringify(rawFocusLines(log), null, '\t')}\n`);
+		// The samples themselves, so `check` can compute the table values again.
+		writeFileSync(join(root, focusSamplesPath(source)), `${JSON.stringify(samples)}\n`);
 		console.log(`recorded the ${source} Focus latency of ${runs.length} browsers in ${MEASUREMENTS}`);
 	} else if (command === 'lighthouse' && input) {
 		const source = z.parse(z.enum(['local', 'ci']), values.source);
 		const current = readDraft();
-		const { pages, runsPerPage } = summariseLighthouse(input);
+		const runs = readRuns(input);
+		const { pages, runsPerPage } = summariseRuns(runs);
 		const entry = {
 			measuredOn: values.date,
 			command: LIGHTHOUSE_COMMAND,
@@ -320,14 +403,15 @@ function main(argv: string[]) {
 		};
 		const others = (current.lighthouse ?? []).filter((run) => run.source !== source);
 		writeDraft({ ...current, lighthouse: [...others, entry].toSorted((a, b) => a.source.localeCompare(b.source)) });
+		writeFileSync(join(root, lighthouseRunsPath(source)), `${JSON.stringify(runs)}\n`);
 		console.log(`recorded the ${source} Lighthouse run of ${pages.length} pages in ${MEASUREMENTS}`);
 	} else if (command === 'render') render();
 	else if (command === 'check') {
-		const fragment = renderFragment(readMeasurements());
-		if (readmeBlock(readFileSync(join(root, README), 'utf8')) !== `\n\n${fragment}\n`) {
-			console.error(`stale: ${README}. Run: node scripts/evidence.ts render`);
-			process.exitCode = 1;
-		}
+		const stale = staleReasons(readMeasurements(), readFileSync(join(root, README), 'utf8'), (path) =>
+			readFileSync(join(root, path), 'utf8'),
+		);
+		for (const reason of stale) console.error(`stale: ${reason}`);
+		if (stale.length > 0) process.exitCode = 1;
 	} else {
 		console.error(
 			'usage: evidence.ts focus <log> --source local|ci | lighthouse <dir> --source local|ci | render | check (record, then render)',

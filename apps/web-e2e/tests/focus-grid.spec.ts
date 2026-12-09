@@ -236,6 +236,8 @@ test('the Focus switch latency is measured in the page and reported', async ({ p
 	);
 	const report = { engine: testInfo.project.name, unit: 'ms', ...summary };
 	console.log(`FOCUS_SWITCH_LATENCY ${JSON.stringify(report)}`);
+	// Every sample too, so the numbers can be computed again from the committed evidence (scripts/evidence.ts).
+	console.log(`FOCUS_SWITCH_SAMPLES ${JSON.stringify({ engine: report.engine, unit: report.unit, cold, warm })}`);
 	await testInfo.attach('focus-switch-latency.json', {
 		body: JSON.stringify(report, null, 2),
 		contentType: 'application/json',

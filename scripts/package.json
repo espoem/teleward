@@ -56,7 +56,9 @@
 					"default",
 					"{workspaceRoot}/**/*.md",
 					"{workspaceRoot}/docs/evidence/*",
-					"{workspaceRoot}/.github/workflows/ci.yml"
+					"{workspaceRoot}/.github/workflows/ci.yml",
+					"{workspaceRoot}/{apps,packages,infra,deploy}/**/*",
+					"{workspaceRoot}/{tsconfig.base.json,nx.json,compose.yaml,pnpm-workspace.yaml}"
 				],
 				"executor": "nx:run-commands",
 				"options": {

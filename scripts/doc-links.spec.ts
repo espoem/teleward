@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	brokenLinks,
 	gitFiles,
+	buildIndex,
+	hasHtmlLink,
 	headingAnchors,
-	indexOf,
 	isRelativePath,
 	linkTargets,
 	markdownFiles,
@@ -14,15 +15,25 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 
-/** The fastest of three scans, so a busy machine does not fail a timing test. */
-const fastest = (input: string) =>
+/** The fastest of five runs of `scan`, so a busy machine does not fail a timing test. */
+const fastest = (scan: (input: string) => void, input: string) =>
 	Math.min(
-		...Array.from({ length: 3 }, () => {
+		...Array.from({ length: 5 }, () => {
 			const started = performance.now();
-			linkTargets(input);
+			scan(input);
 			return performance.now() - started;
 		}),
 	);
+/** How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. */
+const growth = (scan: (input: string) => void, make: (size: number) => string) =>
+	fastest(scan, make(100_000)) / fastest(scan, make(25_000));
+/** `linkTargets` plus a moderate quadratic cost: one pass over a twentieth of the input for each character. */
+function withQuadraticCost(input: string): void {
+	linkTargets(input);
+	let sink = 0;
+	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 20; j += 1) sink += j;
+	if (sink < 0) throw new Error('unreachable');
+}
 
 describe('linkTargets', () => {
 	it('finds inline links, images, reference definitions and autolinks', () => {
@@ -35,13 +46,15 @@ describe('linkTargets', () => {
 	});
 
 	it('costs linear time: 4 times the unbalanced brackets take well under 16 times as long', () => {
-		// A quadratic scan would take 16 times as long for 4 times the input; a linear one 4 times. There is no wall-clock
-		// floor: the small input is measured at 5 ms at least, so timer noise cannot make the ratio large.
-		const small = Math.max(fastest('['.repeat(25_000)), 5);
-		expect(fastest('['.repeat(100_000)) / small).toBeLessThan(10);
-		const links = Math.max(fastest('(a)'.repeat(4_000)), 5);
-		expect(fastest('(a)'.repeat(16_000)) / links).toBeLessThan(10);
-	});
+		// No wall-clock bound: only the growth. Linear is about 4 and the limit is 7, so a scan that gains a quadratic
+		// part (see the next test) fails it.
+		expect(growth(linkTargets, (size) => '['.repeat(size))).toBeLessThan(7);
+		expect(growth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
+	}, 60_000);
+
+	it('would notice a moderate quadratic slowdown: the same check fails for a scan with one', () => {
+		expect(growth(withQuadraticCost, (size) => '['.repeat(size))).toBeGreaterThan(7);
+	}, 60_000);
 });
 
 describe('headingAnchors', () => {
@@ -64,7 +77,7 @@ describe('brokenLinks', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'doc-links-'));
 	mkdirSync(join(dir, 'docs'));
 	writeFileSync(join(dir, 'docs', 'real.md'), '# Real\n\n## Second part\n');
-	const index = indexOf(['docs/real.md', 'docs/page.md', 'docs/bad.md', 'docs/anchors.md', 'docs/cased.md']);
+	const index = buildIndex(['docs/real.md', 'docs/page.md', 'docs/bad.md', 'docs/anchors.md', 'docs/cased.md']);
 	const check = (name: string, text: string) => {
 		writeFileSync(join(dir, 'docs', name), text);
 		return brokenLinks(dir, `docs/${name}`, index);
@@ -101,6 +114,13 @@ describe('brokenLinks', () => {
 		]);
 	});
 
+	it('fails a document with a raw HTML link instead of skipping it', () => {
+		expect(check('bad.md', '<a href="nope.md">x</a>\n\n<img src="gone.png">\n')).toEqual([
+			{ file: 'docs/bad.md', href: '<a href> or <img src>', reason: 'raw HTML link, not checked' },
+		]);
+		expect(hasHtmlLink('<details><summary>x</summary></details>\n\n`<a href="x">`\n')).toBe(false);
+	});
+
 	it('reports a link with a malformed percent escape as broken instead of throwing', () => {
 		expect(check('bad.md', '[a](100%.md) [b](%E0%A4%A.md)\n')).toHaveLength(2);
 	});
@@ -108,7 +128,7 @@ describe('brokenLinks', () => {
 
 describe('the repository documentation', () => {
 	const paths = gitFiles(root);
-	const index = indexOf(paths);
+	const index = buildIndex(paths);
 
 	it('has no broken relative link or anchor (README coverage matrix, ADRs, runbooks, glossary)', () => {
 		const files = markdownFiles(paths);

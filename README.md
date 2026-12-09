@@ -40,7 +40,7 @@ The [local runbook](docs/runbooks/local.md) covers the details, including Linux 
 
 ## Where each technology does real work
 
-Every row names a technology teleward owns, the file where it does the work, the test that fails when the work breaks, and the ADR that explains the choice ("none" where no ADR weighed it). `scripts/doc-links.ts` fails CI when any link in this file points at a path that does not exist, and `scripts/docs-index.spec.ts` fails when a row loses its file or test link, or cites a file, test or ADR that does not mention the technology.
+Every row names a technology teleward owns, the file where it does the work, the test that fails when the work breaks, and the ADR that explains the choice ("none" where no ADR weighed it). `scripts/doc-links.ts` fails CI when any link in this file points at a path that does not exist, and `scripts/docs-index.spec.ts` fails when a row loses its file or test link, when a linked source file or test no longer uses the technology in code (an identifier or an import; a word in a comment or a string does not count), or when a cited ADR does not mention it.
 
 | Technology                     | Where it works                                                                                                                       | Test that proves it                                                                                                                    | ADR                                                                                          |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@ These technologies live in the [proxyloom repository](https://github.com/espoem/
 
 ## Measured numbers
 
-Each number comes from a command, on a dated run, in a named environment. The fragment below is generated: `node scripts/evidence.ts render` writes this block from [measurements.json](docs/evidence/measurements.json), and `scripts/evidence.spec.ts` fails when this block differs from the rendering. [ADR 0017](docs/adr/0017-regenerated-evidence.md) records why, and the [local runbook](docs/runbooks/local.md) (section 24) says how to refresh it.
+Each number comes from a command, on a dated run, in a named environment. The fragment below is generated: `node scripts/evidence.ts render` writes this block from [measurements.json](docs/evidence/measurements.json), and `node scripts/evidence.ts check` fails CI when this block differs from the rendering or a table value differs from the committed samples it is computed from (`docs/evidence/*-samples.json`, `*-runs.json`). [ADR 0017](docs/adr/0017-regenerated-evidence.md) records why, and the [local runbook](docs/runbooks/local.md) (section 24) says how to refresh it.
 
 <!-- evidence:start -->
 
@@ -85,27 +85,19 @@ Each number comes from a command, on a dated run, in a named environment. The fr
 
 A switch runs from the click to the first 720p frame presented; cold means nothing was preloaded, warm means the pointer rested on the Bed first. Each cell is the p50 or p95 of one run of 20 samples per mode, so it is one run and not an average of several. Method: [local runbook, section 11](docs/runbooks/local.md) and [ADR 0010](docs/adr/0010-grid-and-focus-switching.md).
 
-**CI run (GitHub-hosted runner)**, measured on 2026-12-09 with `pnpm nx run web-e2e:e2e-media`. Environment: GitHub-hosted ubuntu-latest runner, CI run 48274074753 on commit 03016ab, job live tile in Chromium, Firefox and WebKit (Docker), Playwright 1.65.1.
+**Local run**, measured on 2026-12-09 with `pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency`. Environment: Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; Podman, local loopback, four Beds, dev server, Playwright 1.65.1, one run of all three browsers in one command at a load average of 6 to 7 (other applications running), every browser passed on its first attempt.
 
 | Browser  | Cold p50 | Cold p95 | Warm p50 | Warm p95 |
 | -------- | -------- | -------- | -------- | -------- |
-| Chromium | 118 ms   | 158 ms   | 29 ms    | 45 ms    |
-| Firefox  | 131 ms   | 158 ms   | 28 ms    | 46 ms    |
-| WebKit   | 284 ms   | 344 ms   | 22 ms    | 65 ms    |
-
-**Local run**, measured on 2026-12-09 with `pnpm nx run web-e2e:e2e-media --output-style=static -- -g latency`. Environment: Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; Podman, local loopback, four Beds, dev server, Playwright 1.65.1. The run of all three browsers at once failed at a load average of 26 (other applications), so each browser ran alone, one run each, at a load average of 5 to 10.
-
-| Browser  | Cold p50 | Cold p95 | Warm p50 | Warm p95 |
-| -------- | -------- | -------- | -------- | -------- |
-| Chromium | 91 ms    | 101 ms   | 30 ms    | 39 ms    |
-| Firefox  | 95 ms    | 110 ms   | 13 ms    | 46 ms    |
-| WebKit   | 120 ms   | 159 ms   | 43 ms    | 65 ms    |
+| Chromium | 90 ms    | 103 ms   | 29 ms    | 31 ms    |
+| Firefox  | 91 ms    | 120 ms   | 14 ms    | 39 ms    |
+| WebKit   | 111 ms   | 133 ms   | 34 ms    | 53 ms    |
 
 ### Lighthouse and lab Web Vitals
 
 Lab numbers, not field data: Lighthouse loads each page from a clean browser profile, so there is no user population and no interaction. It cannot measure INP; Total Blocking Time is its stand-in ([ADR 0013](docs/adr/0013-web-vitals-and-end-to-end-trace.md)). Each cell is the median of the runs per page. The performance score is Lighthouse's 0 to 100 category score; the only category run is performance.
 
-**CI run (GitHub-hosted runner)**, measured on 2026-12-04 with `pnpm lighthouse` (desktop preset, 3 runs per page). Environment: GitHub-hosted ubuntu-latest runner (image ubuntu-26.04), Lighthouse 13.6.0, CI run 47435978553 on commit 0a01962, job Lighthouse budgets.
+**CI run (GitHub-hosted runner)**, measured on 2026-12-04 with `pnpm lighthouse` (desktop preset, 3 runs per page). Environment: GitHub-hosted ubuntu-latest runner (image ubuntu-26.04), Lighthouse 13.6.0, CI run 47435978553 on commit 0a01962, job Lighthouse budgets; its per-run values are in docs/evidence/lighthouse-ci-runs.json.
 
 | Page                                                 | Performance score | LCP    | CLS    | TBT  |
 | ---------------------------------------------------- | ----------------- | ------ | ------ | ---- |

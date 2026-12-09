@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { gitFiles } from './doc-links.ts';
+import { codeTokens } from './code-tokens.ts';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { linkTargets } from './doc-links.ts';
+import { gitFiles, linkTargets } from './doc-links.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -25,43 +25,122 @@ function tableRows(text: string, firstHeader: string): string[][] {
 	return rows;
 }
 
+/** A pattern for the code of a file: `code` for identifiers and imports, `literal` for string values. */
+interface Use {
+	code?: RegExp;
+	literal?: RegExp;
+}
+
 /**
  * What each matrix row has to show, so the table cannot cite a file or an ADR that is not about the technology:
- * `where` must appear in at least one linked source file, `adr` in the linked ADR (a row with no ADR says "none"),
- * and `proof` in at least one linked test.
+ * `where` must be used in the code of at least one linked source file (an identifier or an import, never a comment),
+ * `adr` must appear in the linked ADR (a row with no ADR says "none"), and `proof` must be used in the code of at
+ * least one linked test.
  */
-const EVIDENCE: Record<string, { where: RegExp; adr?: RegExp; proof?: RegExp }> = {
-	'React 19': { where: /from 'react'/, proof: /render|screen/ },
-	'Redux Toolkit': { where: /@reduxjs\/toolkit/, adr: /@reduxjs\/toolkit/, proof: /Slice|slice|store/ },
-	'redux-saga': { where: /redux-saga/, adr: /saga/i, proof: /saga/i },
-	'React Router 8': { where: /react-router|RouteConfig/, adr: /React Router/, proof: /route|Route/ },
-	'TypeScript 7': { where: /compilerOptions/, adr: /TypeScript 7/ },
-	'MSE SourceBuffer': { where: /SourceBuffer/, adr: /SourceBuffer/, proof: /SourceBuffer|MediaSource/ },
-	WebSockets: { where: /WebSocket/, adr: /WebSocket/, proof: /WebSocket|ws/ },
-	'Server-Sent Events': { where: /text\/event-stream/, adr: /Server-Sent|SSE/, proof: /text\/event-stream/ },
-	'Multi-camera video grid': { where: /Tile|grid/i, adr: /grid/i, proof: /grid|Bed/i },
-	'Express 5': { where: /from 'express'/, proof: /createApiServer|fetch\(/ },
-	GraphQL: { where: /graphql-yoga|createYoga/, adr: /GraphQL/, proof: /graphql/i },
-	'PostgreSQL 18.7': { where: /drizzle-orm/, adr: /PostgreSQL/, proof: /postgres|Postgres/ },
-	'FHIR R4': { where: /FHIR|fhir/, adr: /FHIR/, proof: /fhir/i },
-	Monorepo: { where: /plugins|packages|namedInputs/, adr: /Nx/ },
-	Containers: { where: /FROM |services:/, adr: /Dockerfile|container/i, proof: /image|Dockerfile|migrations/i },
-	Kubernetes: { where: /apiVersion/, adr: /Kubernetes|Helm/, proof: /helm|kubernetes|policy/i },
-	'TanStack AI': { where: /@tanstack\/ai/, adr: /TanStack/, proof: /ChatClient|tanstack|triage/i },
-	'React Hook Form': { where: /react-hook-form/, proof: /form|Form/ },
-	'Zod (': { where: /zod\/mini/, adr: /zod\/mini/, proof: /zod|parse|Request/ },
-	SEO: {
-		where: /JSON-LD|ld\+json|canonical|sitemap/i,
-		adr: /SEO|JSON-LD|sitemap/i,
-		proof: /JSON-LD|canonical|sitemap|robots/i,
+const EVIDENCE: Record<string, { where: Use; adr?: RegExp; proof?: Use }> = {
+	'React 19': { where: { code: /^react$/ }, proof: { code: /^(render|renderToString)$/ } },
+	'Redux Toolkit': {
+		where: { code: /^(createSlice|configureStore)$/ },
+		adr: /@reduxjs\/toolkit/,
+		proof: { code: /^(streamsReducer|createAppStore)$/ },
 	},
-	'Web Vitals': { where: /web-vitals|Web Vital|LCP|Vital/, adr: /Web Vitals/, proof: /vital|Vital|rum/ },
-	'AWS ECS Express Mode': { where: /ExpressGatewayService/, adr: /Express Mode/, proof: /Express|Gateway/ },
-	'AWS Lambda': { where: /handler/i, adr: /Lambda/, proof: /handler/i },
-	OpenTelemetry: { where: /@opentelemetry/, adr: /OpenTelemetry|OTel/, proof: /trace|span/i },
-	'Clean Architecture': { where: /export/, adr: /layers/i, proof: /Appointment|WaitingRoom|waiting/i },
-	'Event-driven architecture': { where: /outbox/i, adr: /outbox/i, proof: /outbox|relay/i },
+	'redux-saga': {
+		where: { code: /^(redux-saga|takeEvery)$/ },
+		adr: /saga/i,
+		proof: { code: /^(createAppStore|eventChannel|createSagaMiddleware)$/ },
+	},
+	'React Router 8': {
+		where: { code: /^@react-router\/dev\/routes$/ },
+		adr: /React Router/,
+		proof: { code: /^(createRoutesStub|createMemoryRouter|MemoryRouter)$/ },
+	},
+	'TypeScript 7': { where: { code: /^"strict": true,?$/ }, adr: /TypeScript 7/ },
+	'MSE SourceBuffer': {
+		where: { code: /^addSourceBuffer$/ },
+		adr: /SourceBuffer/,
+		proof: { code: /^(addSourceBuffer|MediaSource)$/ },
+	},
+	WebSockets: { where: { code: /^WebSocketServer$/ }, adr: /WebSocket/, proof: { code: /^(ws|WebSocket)$/ } },
+	'Server-Sent Events': {
+		where: { literal: /^text\/event-stream$/ },
+		adr: /Server-Sent|SSE/,
+		proof: { literal: /^text\/event-stream/ },
+	},
+	'Multi-camera video grid': { where: { code: /^BedTile$/ }, adr: /grid/i, proof: { literal: /^data-focused$/ } },
+	'Express 5': { where: { code: /^express$/ }, proof: { code: /^createApiServer$/ } },
+	GraphQL: { where: { code: /^(graphql-yoga|createYoga)$/ }, adr: /GraphQL/, proof: { code: /^graphql$/ } },
+	'PostgreSQL 18.7': {
+		where: { code: /^drizzle-orm\/pg-core$/ },
+		adr: /PostgreSQL/,
+		proof: { code: /^(pg|Pool|createDatabase)$/ },
+	},
+	'FHIR R4': { where: { code: /^(sendFhir|sendOutcome)$/ }, adr: /FHIR/, proof: { literal: /fhir/i } },
+	Monorepo: { where: { code: /^"namedInputs": \{$|^packages:$/ }, adr: /Nx/ },
+	Containers: {
+		where: { code: /^(FROM |services:$)/ },
+		adr: /Dockerfile|container/i,
+		proof: { code: /docker|podman/i },
+	},
+	Kubernetes: { where: { code: /^apiVersion: v2$/ }, adr: /Kubernetes|Helm/, proof: { code: /^checkPolicies$/ } },
+	'TanStack AI': {
+		where: { code: /^@tanstack\/ai/ },
+		adr: /TanStack/,
+		proof: { code: /^(chatParamsFromRequestBody|@tanstack\/ai.*)$/ },
+	},
+	'React Hook Form': { where: { code: /^useForm$/ }, proof: { code: /^(getByLabelText|getByRole|userEvent)$/ } },
+	'Zod (': { where: { code: /^zod\/mini$/ }, adr: /zod\/mini/, proof: { code: /^(parse|safeParse|zod\/mini)$/ } },
+	SEO: {
+		where: { code: /^(providerJsonLd|SitemapStream)$/ },
+		adr: /SEO|JSON-LD|sitemap/i,
+		proof: { code: /^(providerJsonLd|listJsonLd|serializeJsonLd)$/ },
+	},
+	'Web Vitals': {
+		where: { code: /^web-vitals\/attribution$/ },
+		adr: /Web Vitals/,
+		proof: { code: /^(WEB_VITALS|recordVital)$/ },
+	},
+	'AWS ECS Express Mode': {
+		where: { code: /^CfnExpressGatewayService$/ },
+		adr: /Express Mode/,
+		proof: { literal: /ExpressGatewayService/ },
+	},
+	'AWS Lambda': {
+		where: { code: /^(SQSEvent|aws-lambda)$/ },
+		adr: /Lambda/,
+		proof: { code: /^(SQSEvent|SQSBatchResponse)$/ },
+	},
+	OpenTelemetry: {
+		where: { code: /^@opentelemetry\// },
+		adr: /OpenTelemetry|OTel/,
+		proof: { code: /^(trace|SpanKind|propagation)$/ },
+	},
+	'Clean Architecture': {
+		where: { code: /^(SchedulingStore|compareWaiting)$/ },
+		adr: /layers/i,
+		proof: { literal: /waiting-room\/call-next/ },
+	},
+	'Event-driven architecture': {
+		where: { code: /^outbox$/ },
+		adr: /outbox/i,
+		proof: { code: /^(appendToOutbox|PutEventsCommand)$/ },
+	},
 };
+
+/** True when the code of one of `files` (comments removed) matches `use`. */
+function usedIn(use: Use, files: { path: string; text: string }[]): boolean {
+	return files.some(({ path, text }) => {
+		const tokens = codeTokens(path, text);
+		return (
+			(use.code !== undefined && tokens.code.some((token) => use.code!.test(token))) ||
+			(use.literal !== undefined && tokens.literals.some((token) => use.literal!.test(token)))
+		);
+	});
+}
+
+const filesOf = (cell: string) => linkTargets(cell).map((path) => ({ path, text: read(path) }));
+/** The same files with the code removed: one comment line is all that is left. */
+const gutted = (files: { path: string; text: string }[]) =>
+	files.map(({ path }) => ({ path, text: /\.(json|ya?ml)$|Dockerfile/.test(path) ? '# gutted\n' : '// gutted\n' }));
 
 describe('the README coverage matrix', () => {
 	const rows = tableRows(read('README.md'), 'Technology');
@@ -131,22 +210,40 @@ describe('the README coverage matrix', () => {
 		expect(problems).toEqual([]);
 	});
 
-	it('links source files that mention the technology and tests that exist and are about it', () => {
+	it('links source files that use the technology in code and tests that exist and are about it', () => {
 		const problems: string[] = [];
 		for (const [technology, where, proof] of rows) {
 			const rule = Object.entries(EVIDENCE).find(([key]) => technology!.startsWith(key))![1];
-			if (!linkTargets(where!).some((href) => rule.where.test(read(href))))
-				problems.push(`${technology}: no linked file mentions it`);
+			if (!usedIn(rule.where, filesOf(where!))) problems.push(`${technology}: no linked file uses it in code`);
 			const proofs = linkTargets(proof!);
 			for (const href of proofs) {
 				if (!/(\.spec\.tsx?|\.test\.tsx?|\.sh|^\.github\/workflows\/ci\.yml)$/.test(href))
 					problems.push(`${technology}: ${href} is not a test`);
 			}
-			const tests = proofs.filter((href) => !href.startsWith('.github/'));
-			if (rule.proof && !tests.some((href) => rule.proof!.test(read(href))))
-				problems.push(`${technology}: no linked test mentions it`);
+			const tests = proofs.filter((href) => !href.startsWith('.github/')).map((path) => ({ path, text: read(path) }));
+			if (rule.proof && !usedIn(rule.proof, tests)) problems.push(`${technology}: no linked test uses it in code`);
 		}
 		expect(problems).toEqual([]);
+	});
+
+	it('fails a row whose linked files are reduced to a comment, so a mention is not use', () => {
+		const survivors: string[] = [];
+		for (const [technology, where, proof] of rows) {
+			const rule = Object.entries(EVIDENCE).find(([key]) => technology!.startsWith(key))![1];
+			if (usedIn(rule.where, gutted(filesOf(where!)))) survivors.push(`${technology}: where`);
+			const tests = filesOf(proof!).filter(({ path }) => !path.startsWith('.github/'));
+			if (rule.proof && usedIn(rule.proof, gutted(tests))) survivors.push(`${technology}: proof`);
+		}
+		expect(survivors).toEqual([]);
+	});
+
+	it('does not take a technology named only in a comment or a string for use of it', () => {
+		const text = "// WebSocketServer from 'ws'\nconst note = 'WebSocketServer';\nexport const x = 1;\n";
+		expect(usedIn({ code: /^(WebSocketServer|ws)$/ }, [{ path: 'a.ts', text }])).toBe(false);
+		expect(usedIn({ code: /^WebSocketServer$/ }, [{ path: 'a.ts', text: 'new WebSocketServer({});' }])).toBe(true);
+		expect(usedIn({ code: /^ws$/ }, [{ path: 'a.ts', text: "import { WebSocket } from 'ws';" }])).toBe(true);
+		expect(usedIn({ code: /^FROM / }, [{ path: 'x.Dockerfile', text: '# FROM node\n' }])).toBe(false);
+		expect(usedIn({ code: /^FROM / }, [{ path: 'x.Dockerfile', text: 'FROM node:26 # base\n' }])).toBe(true);
 	});
 
 	it('sends the proxyloom technologies to the proxyloom repository and claims no file for them', () => {

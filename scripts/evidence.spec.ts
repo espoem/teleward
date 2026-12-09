@@ -2,15 +2,17 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readRuns } from './lighthouse-summary.ts';
 import * as z from 'zod/mini';
 import {
 	Measurements,
+	focusRunsOf,
 	parseFocusLog,
-	rawFocusLines,
 	readmeBlock,
 	renderFragment,
 	spliceReadme,
-	summariseLighthouse,
+	staleReasons,
+	summariseRuns,
 	START_MARKER,
 	END_MARKER,
 } from './evidence.ts';
@@ -39,11 +41,48 @@ const fixture: Measurements = {
 		},
 	],
 };
-const FOCUS_LINE_START = 'FOCUS_SWITCH_LATENCY ';
 /** The fixture with the first Focus record changed. */
 const withFocus = (change: object) => ({ ...fixture, focusLatency: [{ ...fixture.focusLatency[0]!, ...change }] });
-const line = (engine: string, p50 = 90) =>
-	`FOCUS_SWITCH_LATENCY ${JSON.stringify({ engine, unit: 'ms', cold: percentiles(p50, 100), warm: percentiles(30, 48) })}`;
+/** Twenty samples whose nearest-rank p50 is `p50` and p95 is `p95`: ten at the median, nine up to p95, one more. */
+const samplesFor = (p50: number, p95: number) =>
+	[...Array(10).fill(p50 - 1), ...Array(9).fill(p50), p95 + 5].map(Number).toSorted((a, b) => a - b);
+const samples = (engine: string, cold = samplesFor(90, 100), warm = samplesFor(30, 48)) => ({
+	engine,
+	unit: 'ms' as const,
+	cold,
+	warm,
+});
+/** The two lines the Focus test prints for one browser. */
+const logLines = (entry: ReturnType<typeof samples>) =>
+	[
+		`FOCUS_SWITCH_LATENCY ${JSON.stringify({ unit: 'ms', ...focusRunsOf([entry])[0] })}`,
+		`FOCUS_SWITCH_SAMPLES ${JSON.stringify(entry)}`,
+	].join('\n');
+
+/** The same JSON with every number raised by 1000: a change that no median or rounding hides. */
+function raiseNumbers(node: unknown): unknown {
+	if (typeof node === 'number') return node + 1000;
+	if (Array.isArray(node)) return node.map(raiseNumbers);
+	if (node !== null && typeof node === 'object') {
+		return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, raiseNumbers(child)]));
+	}
+	return node;
+}
+
+/** The fastest of three runs of `parseFocusLog` on a text, so a busy machine does not fail a timing test. */
+function fastestParse(text: string): number {
+	return Math.min(
+		...Array.from({ length: 3 }, () => {
+			const started = performance.now();
+			try {
+				parseFocusLog(text);
+			} catch {
+				// A malformed or missing line is an error; only the time matters here.
+			}
+			return performance.now() - started;
+		}),
+	);
+}
 
 describe('renderFragment', () => {
 	const fragment = renderFragment(fixture);
@@ -142,34 +181,42 @@ describe('the measurement schema', () => {
 });
 
 describe('parseFocusLog', () => {
-	it('reads one line per browser out of a noisy Playwright log', () => {
+	it('reads one samples line per browser out of a noisy Playwright log', () => {
 		const log = [
 			'> pnpm exec playwright test',
-			`[chromium] ${line('media-chromium')}`,
+			`[chromium] ${logLines(samples('media-chromium'))}`,
 			'ok 1',
-			line('media-firefox', 80),
+			logLines(samples('media-firefox', samplesFor(80, 120))),
 			'',
 		].join('\n');
 		expect(parseFocusLog(log).map((run) => run.engine)).toEqual(['media-chromium', 'media-firefox']);
 	});
 
-	it('scans a 50k-character line in under 200 ms', () => {
-		const started = performance.now();
-		for (const noise of ['a'.repeat(50_000), ' '.repeat(50_000), `${FOCUS_LINE_START}{${'} '.repeat(25_000)}`]) {
-			try {
-				parseFocusLog(noise);
-			} catch {
-				// A malformed or missing line is an error; only the time matters here.
-			}
-		}
-		expect(performance.now() - started).toBeLessThan(200);
+	it('computes the nearest-rank percentiles from the samples', () => {
+		const run = focusRunsOf([samples('media-chromium', [5, 1, 3, 2, 4], [10])])[0]!;
+		expect(run.cold).toEqual({ samples: 5, p50: 3, p95: 5, max: 5 });
+		expect(run.warm).toEqual({ samples: 1, p50: 10, p95: 10, max: 10 });
 	});
 
+	it('refuses samples that do not give the summary the test printed', () => {
+		const entry = samples('media-webkit');
+		const wrong = `FOCUS_SWITCH_LATENCY ${JSON.stringify({ ...focusRunsOf([entry])[0], cold: { samples: 20, p50: 1, p95: 2, max: 3 } })}\nFOCUS_SWITCH_SAMPLES ${JSON.stringify(entry)}`;
+		expect(() => parseFocusLog(wrong)).toThrow(/do not give the summary/);
+	});
+
+	it('scans a long line in time that grows with its length, not with its square', () => {
+		// A quadratic scan would take 16 times as long for 4 times the input; a linear one about 4 times.
+		for (const noise of [(n: number) => 'a'.repeat(n), (n: number) => `FOCUS_SWITCH_SAMPLES {${'} '.repeat(n / 2)}`]) {
+			expect(fastestParse(noise(4_000_000)) / fastestParse(noise(1_000_000))).toBeLessThan(10);
+		}
+	}, 60_000);
+
 	it('refuses a log without a line, with two lines for one browser, or with a malformed line', () => {
-		expect(() => parseFocusLog('nothing here')).toThrow(/no FOCUS_SWITCH_LATENCY/);
-		expect(() => parseFocusLog(`${line('media-webkit')}\n${line('media-webkit', 70)}`)).toThrow(/more than one/);
-		expect(() => parseFocusLog('FOCUS_SWITCH_LATENCY {"engine":"media-webkit"}')).toThrow(/./);
-		expect(() => parseFocusLog('FOCUS_SWITCH_LATENCY {not json}')).toThrow(/./);
+		expect(() => parseFocusLog('nothing here')).toThrow(/no FOCUS_SWITCH_SAMPLES/);
+		const twice = `${logLines(samples('media-webkit'))}\n${logLines(samples('media-webkit', samplesFor(70, 90)))}`;
+		expect(() => parseFocusLog(twice)).toThrow(/more than one/);
+		expect(() => parseFocusLog('FOCUS_SWITCH_SAMPLES {"engine":"media-webkit"}')).toThrow(/./);
+		expect(() => parseFocusLog('FOCUS_SWITCH_SAMPLES {not json}')).toThrow(/./);
 	});
 });
 
@@ -184,22 +231,13 @@ const report = (url: string, score: number, lcp: number, cls: number, tbt: numbe
 		},
 	});
 
-describe('rawFocusLines', () => {
-	it('keeps every key of each line verbatim, including the ones the table does not use', () => {
-		const log = `noise\n${line('media-chromium')}\n`;
-		expect(rawFocusLines(log)).toEqual([
-			{ engine: 'media-chromium', unit: 'ms', cold: percentiles(90, 100), warm: percentiles(30, 48) },
-		]);
-	});
-});
-
-describe('summariseLighthouse', () => {
+describe('summariseRuns', () => {
 	it('takes the median of the runs of each page', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
 		writeFileSync(join(dir, 'lhr-1.json'), report('/', 0.99, 600, 0.002, 0));
 		writeFileSync(join(dir, 'lhr-2.json'), report('/', 0.9, 900, 0.003, 10));
 		writeFileSync(join(dir, 'lhr-3.json'), report('/', 0.98, 640.4, 0.001, 0));
-		expect(summariseLighthouse(dir)).toEqual({
+		expect(summariseRuns(readRuns(dir))).toEqual({
 			runsPerPage: 3,
 			pages: [{ path: '/', performance: 98, lcpMs: 640, cls: 0.002, tbtMs: 0 }],
 		});
@@ -207,12 +245,12 @@ describe('summariseLighthouse', () => {
 
 	it('refuses a directory with no reports and pages with different run counts', () => {
 		const empty = mkdtempSync(join(tmpdir(), 'evidence-'));
-		expect(() => summariseLighthouse(empty)).toThrow(/no Lighthouse reports/);
+		expect(() => summariseRuns(readRuns(empty))).toThrow(/no Lighthouse reports/);
 		const uneven = mkdtempSync(join(tmpdir(), 'evidence-'));
 		writeFileSync(join(uneven, 'lhr-1.json'), report('/', 1, 1, 0, 0));
 		writeFileSync(join(uneven, 'lhr-2.json'), report('/', 1, 1, 0, 0));
 		writeFileSync(join(uneven, 'lhr-3.json'), report('/x', 1, 1, 0, 0));
-		expect(() => summariseLighthouse(uneven)).toThrow(/same number of runs/);
+		expect(() => summariseRuns(readRuns(uneven))).toThrow(/same number of runs/);
 	});
 });
 
@@ -241,19 +279,25 @@ describe('the committed evidence', () => {
 		expect(readmeBlock(readFileSync(join(root, 'README.md'), 'utf8'))).toBe(`\n\n${fragment}\n`);
 	});
 
-	it.each(['local', 'ci'] as const)(
-		'has a raw %s Focus latency file that holds exactly the numbers of the table',
-		(source) => {
-			const raw = z.parse(
-				z.array(z.object({ engine: z.string(), cold: z.looseObject({}), warm: z.looseObject({}) })),
-				JSON.parse(readFileSync(join(root, `docs/evidence/focus-latency-${source}-raw.json`), 'utf8')),
+	const readRaw = (path: string) => readFileSync(join(root, path), 'utf8');
+
+	it('has samples and runs that give every number of the tables', () => {
+		expect(staleReasons(data, readFileSync(join(root, 'README.md'), 'utf8'), readRaw)).toEqual([]);
+	});
+
+	it('is stale when the committed samples or runs change', () => {
+		const readme = readFileSync(join(root, 'README.md'), 'utf8');
+		const focusPath = `docs/evidence/focus-latency-${data.focusLatency[0]!.source}-samples.json`;
+		const lighthousePath = `docs/evidence/lighthouse-${data.lighthouse[0]!.source}-runs.json`;
+		for (const path of [focusPath, lighthousePath]) {
+			const stale = staleReasons(data, readme, (name) =>
+				name === path ? JSON.stringify(raiseNumbers(JSON.parse(readRaw(name)))) : readRaw(name),
 			);
-			const record = data.focusLatency.find((entry) => entry.source === source)!;
-			expect(raw.map(({ engine, cold, warm }) => ({ engine, cold, warm }))).toEqual(
-				record.runs.map(({ engine, cold, warm }) => ({ engine, cold, warm })),
-			);
-		},
-	);
+			expect(stale.length).toBe(1);
+			expect(stale[0]).toContain(path);
+		}
+		expect(staleReasons(data, readme.replace('| Chromium', '| Chromiun'), readRaw)).toHaveLength(1);
+	});
 
 	it('records a measured date, command and environment for every run', () => {
 		for (const run of [...data.focusLatency, ...data.lighthouse]) {
