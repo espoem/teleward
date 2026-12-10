@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/espoem/teleward/compare/v0.1.0...v0.2.0) (2026-12-10)
+
+
+### Features
+
+* **directory:** render the NRPZS acknowledgement from proxyloom contracts 0.2.0 ([e32c84a](https://github.com/espoem/teleward/commit/e32c84ababe35ffe15c83ad58e1d6b569b48d584))
+* **directory:** render the NRPZS acknowledgement from proxyloom contracts 0.2.0 ([2118407](https://github.com/espoem/teleward/commit/211840797ba5aec28615a17bc5723f34471617c7))
+
 ## 0.1.0 (2026-12-10)
 
 
