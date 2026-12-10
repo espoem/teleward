@@ -242,7 +242,13 @@ export function teardownPolicy(account: string): PolicyDocument {
 				Action: ['cloudformation:DeleteStack', 'cloudformation:DescribeStacks', 'cloudformation:ListStackResources'],
 				Resource: [arn('cloudformation', account, 'stack/teleward-*/*')],
 			},
-			{ Sid: 'ListStacks', Effect: 'Allow', Action: ['cloudformation:DescribeStacks'], Resource: '*' },
+			{
+				// DescribeStacks without a stack name is authorised as ListStacks; the teardown lists every stack of the project.
+				Sid: 'ListStacks',
+				Effect: 'Allow',
+				Action: ['cloudformation:DescribeStacks', 'cloudformation:ListStacks'],
+				Resource: '*',
+			},
 			{
 				Sid: 'PassTheCdkExecutionRole',
 				Effect: 'Allow',

@@ -97,6 +97,8 @@ jobs:
           STACK_INPUT: ${{ inputs.stack }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          # Without pipefail the step reports the exit code of tee, so a failed teardown would end green.
+          set -o pipefail
           args=()
           if [[ -n "${STACK_INPUT}" ]]; then
             if [[ ! "${STACK_INPUT}" =~ ^teleward-[a-z][a-z0-9]{0,11}(-registry)?$ ]]; then

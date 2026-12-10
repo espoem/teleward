@@ -9,6 +9,14 @@ describe('the AWS workflows', () => {
 	it('runs the teardown every hour, so a forgotten stack is bounded by the next run (ADR 0016)', () =>
 		expect(teardown).toContain('cron: "17 * * * *"'));
 
+	it.each([
+		['deploy.yml', deploy],
+		['teardown.yml', teardown],
+	])('%s keeps the exit code of a command piped into tee, so a failure cannot end green', (_name, text) => {
+		const piped = text.split('      - name: ').filter((step) => step.includes('| tee'));
+		for (const step of piped) expect(step).toMatch(/set -o pipefail|PIPESTATUS/);
+	});
+
 	it('gives the teardown its own environment, which the teardown role trusts, and not the deploy approval', () => {
 		expect(teardown).toContain('environment: production-teardown');
 		expect(teardown).not.toContain('environment: production\n');
