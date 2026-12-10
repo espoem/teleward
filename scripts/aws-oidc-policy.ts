@@ -3,6 +3,12 @@
 // validate-policy` can check each document offline (the runbook lists the command).
 export const REGION = 'eu-north-1';
 export const REPOSITORY = 'espoem/teleward';
+/**
+ * The `sub` claim prefix GitHub sends for this repository. The repository uses the immutable subject format
+ * (`gh api repos/espoem/teleward/actions/oidc/customization/sub` shows `use_immutable_subject: true`), which names the
+ * owner and the repository by name and numeric id, so a renamed or recreated repository cannot match.
+ */
+export const SUBJECT_PREFIX = 'repo:espoem@16621517/teleward@1475822009';
 const OIDC_HOST = 'token.actions.githubusercontent.com';
 export const DEPLOY_ROLE_NAME = 'teleward-github-deploy';
 export const TEARDOWN_ROLE_NAME = 'teleward-github-teardown';
@@ -84,7 +90,7 @@ export function trustPolicy(account: string, subject: string, workflow: string):
 				Condition: {
 					StringEquals: {
 						[`${OIDC_HOST}:aud`]: 'sts.amazonaws.com',
-						[`${OIDC_HOST}:sub`]: `repo:${REPOSITORY}:${subject}`,
+						[`${OIDC_HOST}:sub`]: `${SUBJECT_PREFIX}:${subject}`,
 						[`${OIDC_HOST}:ref`]: 'refs/heads/main',
 						[`${OIDC_HOST}:job_workflow_ref`]: `${REPOSITORY}/.github/workflows/${workflow}@refs/heads/main`,
 					},
