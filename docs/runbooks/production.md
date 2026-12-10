@@ -70,7 +70,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it evaluates the documents and creates nothing). The script runs 37 cases, among them: a role is created only with the boundary, never over `teleward-github-*`, and the boundary cannot be removed or changed; a stack role cannot create roles or assume the bootstrap roles; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles; the teardown role deletes only tagged resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it evaluates the documents and creates nothing). The script runs 39 cases, among them: a role is created only with the boundary, never over `teleward-github-*`, and the boundary cannot be removed or changed; a stack role cannot create roles or assume the bootstrap roles; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles; the teardown role deletes only tagged resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
