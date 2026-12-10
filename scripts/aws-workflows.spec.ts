@@ -17,6 +17,14 @@ describe('the AWS workflows', () => {
 		for (const step of piped) expect(step).toMatch(/set -o pipefail|PIPESTATUS/);
 	});
 
+	it('tears every deploy down after it ends, without waiting for the late schedule', () => {
+		expect(teardown).toMatch(/workflow_run:.*\n    workflows: \[deploy\]\n    types: \[completed\]/);
+		expect(teardown).toContain("github.event.workflow_run.head_branch == 'main'");
+		// A deploy that did not finish is removed at once; a finished one once its expires-at has passed.
+		expect(teardown).toContain("github.event.workflow_run.conclusion == 'success'");
+		expect(teardown).toContain('STACK_INPUT: ${{ inputs.stack || needs.wait.outputs.stack }}');
+	});
+
 	it('gives the teardown its own environment, which the teardown role trusts, and not the deploy approval', () => {
 		expect(teardown).toContain('environment: production-teardown');
 		expect(teardown).not.toContain('environment: production\n');
@@ -102,7 +110,7 @@ describe('the expiry counts from the end of the deploy', () => {
 	});
 
 	it('does not tear down while a deploy run is in progress or queued, but not for one waiting on the approval', () => {
-		expect(teardown).toMatch(/\n {2}teardown:\n {4}name: teardown\n {4}needs: idle/);
+		expect(teardown).toMatch(/\n {2}teardown:\n {4}name: teardown\n {4}needs: \[wait, idle\]/);
 		expect(teardown).toContain("needs.idle.outputs.busy != 'true'");
 		for (const status of ['in_progress', 'queued']) expect(teardown).toContain(status);
 		// A run waiting for approval can wait for 30 days; it would silence every hourly teardown meanwhile.

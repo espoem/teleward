@@ -227,6 +227,8 @@ curl -sS https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/curre
 
 ## 11. Tear down
 
+Every finished run of `deploy.yml` starts `teardown.yml` (`workflow_run`). It waits until the stack's `expires-at` has passed, or removes the stack at once when the deploy failed, so a deployment does not depend on the schedule. GitHub runs the schedule hours late in this account ([ADR](../adr/0016-aws-production-deploy.md), amendment of 2026-12-10).
+
 The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed, or that is older than 8 hours, and retries every stack stuck in `DELETE_FAILED`. It skips a stack a deploy is still creating or updating, and does nothing while a run of `deploy.yml` is in progress or queued. It runs in the `production-teardown` environment, which has no reviewer and is limited to `main`.
 
 The order inside a run: snapshot the database; delete the stack; if the delete ends in `DELETE_FAILED` (Express leaves its load balancer in the stack's subnets, which blocks the VPC), sweep the Express leftovers and delete the stack again, up to three times; sweep once more. The leftovers are found by tag (`project=teleward` and `stage=<stage>`, through the Resource Groups Tagging API) as well as in the stack outputs, so they are found when the stack is already gone, when a deploy failed before it wrote its outputs, and after an interrupted run. A run with `--expired` also sweeps every stage that has tagged resources and no stack. A refused delete (an untagged resource the role may not touch) is reported and the others still go. To remove one now, or to look first:
