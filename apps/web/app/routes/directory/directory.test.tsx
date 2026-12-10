@@ -83,6 +83,45 @@ describe('detail page, server-rendered', () => {
 		expect(html).toContain('V Úvalu 84');
 	});
 
+	it("links the record's own licence notice when the record carries one", async () => {
+		vi.stubGlobal('fetch', async () => json(provider));
+		const { html } = await render(
+			':lang/directory/:id',
+			`http://localhost:5173/en/directory/${provider.id}`,
+			detailRoute,
+		);
+		expect(html).toContain('This record: © ÚZIS ČR, licence');
+		expect(html).toContain(
+			'<a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener noreferrer">CC BY 4.0</a>',
+		);
+	});
+
+	it('shows no record notice for a record from contracts 0.1.0', async () => {
+		vi.stubGlobal('fetch', async () =>
+			json({ ...provider, attribution: { ...provider.attribution, acknowledgement: null } }),
+		);
+		const { html } = await render(
+			':lang/directory/:id',
+			`http://localhost:5173/en/directory/${provider.id}`,
+			detailRoute,
+		);
+		expect(html).not.toContain('This record:');
+		expect(html).toContain('CC BY 4.0');
+	});
+
+	it('refuses a notice link that is not https', async () => {
+		const hostile = { ...provider.attribution.acknowledgement, noticeUrl: 'javascript:alert(1)' };
+		vi.stubGlobal('fetch', async () =>
+			json({ ...provider, attribution: { ...provider.attribution, acknowledgement: hostile } }),
+		);
+		const { html } = await render(
+			':lang/directory/:id',
+			`http://localhost:5173/en/directory/${provider.id}`,
+			detailRoute,
+		);
+		expect(html).not.toContain('javascript:');
+	});
+
 	it('is a real 404 with no canonical for a missing provider, and still shows the attribution', async () => {
 		vi.stubGlobal('fetch', async () => json({ title: 'Not Found', status: 404 }, 404));
 		const { html, status, context } = await render(

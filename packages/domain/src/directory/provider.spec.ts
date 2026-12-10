@@ -26,7 +26,13 @@ const fields = (): Provider => ({
 	},
 	geo: { latitude: 50.08, longitude: 14.42 },
 	contacts: { phone: null, email: null, website: null },
-	attribution: { sourceName: 'NRPZS', sourceUrl: null, licence: 'CC BY 4.0', retrievedAt: '2026-12-01T00:00:00Z' },
+	attribution: {
+		sourceName: 'NRPZS',
+		sourceUrl: null,
+		licence: 'CC BY 4.0',
+		retrievedAt: '2026-12-01T00:00:00Z',
+		acknowledgement: null,
+	},
 });
 
 describe('createProvider', () => {

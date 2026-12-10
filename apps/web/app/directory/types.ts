@@ -26,6 +26,11 @@ export const DirectoryProviderSchema = z.object({
 		sourceUrl: nullableText,
 		licence: z.string(),
 		retrievedAt: z.string(),
+		// Optional so a web build that ships before its API still loads. Only an https notice link is accepted;
+		// anything else fails the page load like any other bad field.
+		acknowledgement: z.optional(
+			z.nullable(z.object({ creditedTo: z.string(), licence: z.string(), noticeUrl: z.url({ protocol: /^https$/ }) })),
+		),
 	}),
 });
 

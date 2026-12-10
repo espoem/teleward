@@ -22,7 +22,13 @@ interface ProviderRow {
 	};
 	geo: { latitude: number; longitude: number } | null;
 	contacts: { phone?: string | null; email?: string | null; website?: string | null };
-	attribution: { source_name: string; source_url?: string | null; licence: string; retrieved_at: string };
+	attribution: {
+		source_name: string;
+		source_url?: string | null;
+		licence: string;
+		retrieved_at: string;
+		acknowledgement?: { licence: string; notice_url: string; credited_to: string } | null;
+	};
 }
 
 const COLUMNS =
@@ -54,6 +60,13 @@ function mapRow(row: ProviderRow): Provider {
 			sourceUrl: attribution.source_url ?? null,
 			licence: attribution.licence,
 			retrievedAt: attribution.retrieved_at,
+			acknowledgement: attribution.acknowledgement
+				? {
+						creditedTo: attribution.acknowledgement.credited_to,
+						licence: attribution.acknowledgement.licence,
+						noticeUrl: attribution.acknowledgement.notice_url,
+					}
+				: null,
 		},
 	});
 }
