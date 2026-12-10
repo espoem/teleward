@@ -61,6 +61,10 @@ describe('provider.upserted validation', () => {
 		['email without a dot in the domain', 'data.provider.contacts', { email: 'a@b' }],
 		['latitude out of range', 'data.provider.geo', { latitude: 91, longitude: 14 }],
 		['licence not CC BY 4.0', 'data.attribution.licence', 'proprietary'],
+		['acknowledgement licence altered', 'data.acknowledgement.licence', 'CC BY-NC 4.0'],
+		['acknowledgement notice_url elsewhere', 'data.acknowledgement.notice_url', 'https://evil.example/'],
+		['acknowledgement credited to someone else', 'data.acknowledgement.credited_to', 'Someone'],
+		['acknowledgement without credited_to', 'data.acknowledgement.credited_to', undefined],
 	];
 
 	it.each(rejected)('rejects %s', (_label, path, value) => {

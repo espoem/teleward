@@ -86,6 +86,30 @@ describe('upsert ordering and idempotency against PostgreSQL', () => {
 	});
 });
 
+describe('source acknowledgement (contracts 0.2.0)', () => {
+	it('stores the CC BY 4.0 notice beside the attribution', async () => {
+		await consume()(sqs(exampleEvent('vfn-praha.json')));
+		const [row] = await rows();
+		expect(row?.attribution).toMatchObject({
+			licence: 'CC BY 4.0',
+			acknowledgement: {
+				source: 'nrpzs',
+				licence: 'CC BY 4.0',
+				notice_url: 'https://creativecommons.org/licenses/by/4.0/',
+				credited_to: 'ÚZIS ČR',
+			},
+		});
+	});
+
+	it('stores a minimal contracts 0.1.0 event, with no contacts and a null notice', async () => {
+		const result = await consume()(sqs(exampleEvent('fn-motol-minimal.json')));
+		expect(result.batchItemFailures).toEqual([]);
+		const [row] = await rows();
+		expect(row?.contacts).toEqual({});
+		expect(row?.attribution).toMatchObject({ acknowledgement: null });
+	});
+});
+
 describe('batch failure reporting', () => {
 	it('reports only the poison record and still stores the good ones around it', async () => {
 		const good1 = versioned(1, '2026-11-01T10:00:00Z', hash('a'));
@@ -128,6 +152,13 @@ describe('hostile events against the whole consumer', () => {
 	it('ignores an unknown field instead of storing it', async () => {
 		const event: Json = withValue('data.provider.surprise', 'injected');
 		await consume()(sqs(event));
+		const [row] = await rows();
+		expect(row).toBeDefined();
+		expect(JSON.stringify(row)).not.toContain('injected');
+	});
+
+	it('ignores an unknown field inside the acknowledgement instead of storing it', async () => {
+		await consume()(sqs(withValue('data.acknowledgement.surprise', 'injected')));
 		const [row] = await rows();
 		expect(row).toBeDefined();
 		expect(JSON.stringify(row)).not.toContain('injected');

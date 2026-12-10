@@ -64,6 +64,17 @@ describe('directory HTTP seam against PostgreSQL 18.7', () => {
 						source_url: null,
 						licence: 'CC BY 4.0',
 						retrieved_at: '2026-11-01T10:00:00Z',
+						// Rows from contracts 0.2.0 carry the CC BY 4.0 notice; rows stored from 0.1.0 events have none.
+						...(seed.name === 'Alpha Clinic'
+							? {
+									acknowledgement: {
+										source: 'nrpzs',
+										licence: 'CC BY 4.0',
+										notice_url: 'https://creativecommons.org/licenses/by/4.0/',
+										credited_to: 'ÚZIS ČR',
+									},
+								}
+							: {}),
 					},
 				})),
 			)
@@ -155,9 +166,23 @@ describe('directory HTTP seam against PostgreSQL 18.7', () => {
 			name: 'Alpha Clinic',
 			address: { municipality: 'Praha', postalCode: '15006', houseNumber: '84', countryCode: 'CZ' },
 			contacts: { phone: '+420 111 222 333', email: null },
-			attribution: { sourceName: 'NRPZS (ÚZIS ČR)', licence: 'CC BY 4.0' },
+			attribution: {
+				sourceName: 'NRPZS (ÚZIS ČR)',
+				licence: 'CC BY 4.0',
+				acknowledgement: {
+					creditedTo: 'ÚZIS ČR',
+					licence: 'CC BY 4.0',
+					noticeUrl: 'https://creativecommons.org/licenses/by/4.0/',
+				},
+			},
 			geo: { latitude: 50.07, longitude: 14.34 },
 		});
+	});
+
+	it('serves a null acknowledgement for a row stored from a contracts 0.1.0 event', async () => {
+		const response = await fetch(`${base}/directory/providers/${ids.get('Beta Hospital')}`);
+		const body = (await response.json()) as { attribution: { acknowledgement: unknown } };
+		expect(body.attribution.acknowledgement).toBeNull();
 	});
 
 	it('answers an unknown uuid and an invalid id with 404, never 500', async () => {

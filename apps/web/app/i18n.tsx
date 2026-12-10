@@ -75,6 +75,7 @@ const en = {
 	directoryContacts: 'Contacts',
 	directoryAttribution:
 		'Data: NRPZS (ÚZIS ČR), licensed CC BY 4.0. EMA attribution applies to medicinal product data where shown.',
+	directorySourceNotice: (creditedTo: string) => `This record: © ${creditedTo}, licence`,
 	directoryBackToList: 'Back to the directory',
 	directoryMetaDescription: 'Search healthcare providers in the Czech Republic by name, specialty or municipality.',
 	directoryDetailMetaDescription: (name: string) =>
@@ -383,6 +384,7 @@ const cs: Messages = {
 	directoryContacts: 'Kontakty',
 	directoryAttribution:
 		'Data: NRPZS (ÚZIS ČR), licence CC BY 4.0. Uvádění EMA se vztahuje na data o léčivých přípravcích, pokud jsou uvedena.',
+	directorySourceNotice: (creditedTo) => `Tento záznam: © ${creditedTo}, licence`,
 	directoryBackToList: 'Zpět do adresáře',
 	directoryMetaDescription: 'Hledejte poskytovatele zdravotní péče v České republice podle názvu, oboru nebo obce.',
 	directoryDetailMetaDescription: (name) => `${name}: adresa, kontakty a obory z registru NRPZS.`,

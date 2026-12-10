@@ -2,7 +2,7 @@ import { Link, useLoaderData } from 'react-router';
 import type { Route } from './+types/detail';
 import { fetchProvider } from '~/directory/api.server';
 import { directoryEnv } from '~/directory/env.server';
-import { Attribution, DirectoryError, JsonLd, LanguageSwitch } from '~/directory/components';
+import { Attribution, DirectoryError, JsonLd, LanguageSwitch, SourceNotice } from '~/directory/components';
 import { directoryPath, noIndexMeta, pageMeta, parseLocale, providerJsonLd } from '~/directory/seo';
 import { messages, useLocale } from '~/i18n';
 
@@ -67,6 +67,7 @@ export default function DirectoryDetail() {
 					</p>
 				) : null}
 			</section>
+			<SourceNotice acknowledgement={provider.attribution.acknowledgement} />
 			<Attribution />
 			<Link to={directoryPath(locale)}>{t.directoryBackToList}</Link>
 			<JsonLd data={providerJsonLd(provider, `${baseUrl}${directoryPath(locale, provider.id)}`)} />

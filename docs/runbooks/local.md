@@ -300,7 +300,7 @@ Local loopback has no network delay and a warm GOP cache, so these are the floor
 
 ## 17. Public directory
 
-The directory consumer Lambda validates `provider.upserted` events and upserts `directory_providers` ([ADR 0008](../adr/0008-public-directory-and-contract-consumer.md)). Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`. Tests that need PostgreSQL use Testcontainers; point it at Podman first:
+The directory consumer Lambda validates `provider.upserted` events and upserts `directory_providers` ([ADR 0008](../adr/0008-public-directory-and-contract-consumer.md)). Example events live at `apps/functions/directory-consumer/examples/provider.upserted/`. `vfn-praha.json` is a contracts 0.2.0 event with the NRPZS `acknowledgement`, which the provider detail page renders as the record's licence notice. `fn-motol-minimal.json` is a 0.1.0 event without it. Tests that need PostgreSQL use Testcontainers; point it at Podman first:
 
 ```sh
 export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')

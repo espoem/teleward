@@ -24,6 +24,11 @@ export const provider: DirectoryProvider = {
 		sourceUrl: null,
 		licence: 'CC BY 4.0',
 		retrievedAt: '2026-11-28T12:10:00+01:00',
+		acknowledgement: {
+			creditedTo: 'ÚZIS ČR',
+			licence: 'CC BY 4.0',
+			noticeUrl: 'https://creativecommons.org/licenses/by/4.0/',
+		},
 	},
 };
 

@@ -24,12 +24,21 @@ export interface Contacts {
 	readonly website: string | null;
 }
 
+/** The licence notice a record must be shown with: who is credited, under which licence, and where its text is. */
+export interface Acknowledgement {
+	readonly creditedTo: string;
+	readonly licence: string;
+	readonly noticeUrl: string;
+}
+
 /** Where the record came from and under which licence it may be shown (NRPZS is CC BY 4.0). */
 export interface Attribution {
 	readonly sourceName: string;
 	readonly sourceUrl: string | null;
 	readonly licence: string;
 	readonly retrievedAt: string;
+	/** Present on records from contracts 0.2.0 on; null on older ones. */
+	readonly acknowledgement: Acknowledgement | null;
 }
 
 export interface Provider {

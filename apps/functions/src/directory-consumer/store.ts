@@ -12,6 +12,22 @@ export type Queryable = Pick<Pool, 'query'>;
 export async function upsertProvider(db: Queryable, event: ProviderUpsertedEvent): Promise<'applied' | 'stale'> {
 	const { data } = event;
 	const provider = data.provider;
+	const { attribution, acknowledgement } = data;
+	// The CC BY 4.0 notice (contracts 0.2.0) is kept beside the provenance it belongs to. Events from 0.1.0 have none.
+	const storedAttribution = {
+		source_name: attribution.source_name,
+		source_url: attribution.source_url ?? null,
+		licence: attribution.licence,
+		retrieved_at: attribution.retrieved_at,
+		acknowledgement: acknowledgement
+			? {
+					source: acknowledgement.source,
+					licence: acknowledgement.licence,
+					notice_url: acknowledgement.notice_url,
+					credited_to: acknowledgement.credited_to,
+				}
+			: null,
+	};
 	const result = await db.query(
 		`INSERT INTO directory_providers
 		 (natural_key, version, event_id, event_time, content_hash, ico, place_of_care_id, name, legal_name,
@@ -52,8 +68,9 @@ export async function upsertProvider(db: Queryable, event: ProviderUpsertedEvent
 			provider.care_forms ?? [],
 			JSON.stringify(provider.address),
 			provider.geo ? JSON.stringify(provider.geo) : null,
-			JSON.stringify(provider.contacts),
-			JSON.stringify(data.attribution),
+			// contacts is optional in the contract but NOT NULL in the read model; no contacts is an empty object.
+			JSON.stringify(provider.contacts ?? {}),
+			JSON.stringify(storedAttribution),
 		],
 	);
 	return (result.rowCount ?? 0) > 0 ? 'applied' : 'stale';

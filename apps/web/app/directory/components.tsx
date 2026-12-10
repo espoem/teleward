@@ -1,6 +1,7 @@
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
 import { useLocale } from '~/i18n';
 import { directoryPath, serializeJsonLd } from './seo';
+import type { DirectoryProvider } from './types';
 
 /** Inline JSON-LD. Always goes through serializeJsonLd so provider text cannot close the script tag. */
 export function JsonLd({ data }: { data: unknown }) {
@@ -11,6 +12,24 @@ export function JsonLd({ data }: { data: unknown }) {
 export function Attribution() {
 	const { t } = useLocale();
 	return <p className="directory-attribution">{t.directoryAttribution}</p>;
+}
+
+/** One record's own licence notice from its Source, linking the licence text. Records from contracts 0.1.0 have none. */
+export function SourceNotice({
+	acknowledgement,
+}: {
+	acknowledgement: DirectoryProvider['attribution']['acknowledgement'];
+}) {
+	const { t } = useLocale();
+	if (!acknowledgement) return null;
+	return (
+		<p>
+			{t.directorySourceNotice(acknowledgement.creditedTo)}{' '}
+			<a href={acknowledgement.noticeUrl} rel="license noopener noreferrer">
+				{acknowledgement.licence}
+			</a>
+		</p>
+	);
 }
 
 export function LanguageSwitch({ path }: { path: (locale: 'cs' | 'en') => string }) {

@@ -357,8 +357,8 @@ importers:
         specifier: 3.1170.0
         version: 3.1170.0
       '@espoem/proxyloom-contracts':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.2.0
+        version: 0.2.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -1909,8 +1909,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@espoem/proxyloom-contracts@0.1.0':
-    resolution: {integrity: sha512-rzPwAh1ch+r/nK1RFZGn35OqfOsu6AQiknmWyIafO4c++knsKXG29mwx/apEB2ma5YzwFiEchW98JcI3l2cl9A==, tarball: https://npm.pkg.github.com/download/@espoem/proxyloom-contracts/0.1.0/8a3b8d5155978d229ee3ebae1fa8570939252957}
+  '@espoem/proxyloom-contracts@0.2.0':
+    resolution: {integrity: sha512-05VCrnnewX0RoFtkecO4hiWwUjE10kcy5Lj9sZAwc8avELTCYQtDx+G6oiVBIkRmT/0XhINpHpRUdDtzPmfhEw==, tarball: https://npm.pkg.github.com/download/@espoem/proxyloom-contracts/0.2.0/2ece1bc73fc95aa1976501cb92fb54799f67e155}
 
   '@exodus/bytes@1.16.0':
     resolution: {integrity: sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA==}
@@ -8157,7 +8157,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@espoem/proxyloom-contracts@0.1.0': {}
+  '@espoem/proxyloom-contracts@0.2.0': {}
 
   '@exodus/bytes@1.16.0(@noble/hashes@2.4.0)':
     optionalDependencies:
