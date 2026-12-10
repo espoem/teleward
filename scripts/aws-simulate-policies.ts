@@ -213,6 +213,14 @@ export const cases = (account: string): Case[] => {
 			expect: 'denied',
 		},
 		{
+			name: 'the teardown role lists the stacks',
+			policy: 'teardown',
+			action: 'cloudformation:ListStacks',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
 			name: 'delete an untagged security group',
 			policy: 'execution',
 			action: 'ec2:DeleteSecurityGroup',
