@@ -49,7 +49,10 @@
 				"options": {
 					"command": "tsc --noEmit -p tsconfig.integration.json",
 					"cwd": "apps/functions"
-				}
+				},
+				"dependsOn": [
+					"^build"
+				]
 			},
 			"test": {
 				"executor": "nx:run-commands",
