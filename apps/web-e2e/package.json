@@ -39,7 +39,10 @@
 				"options": {
 					"command": "tsc --noEmit",
 					"cwd": "apps/web-e2e"
-				}
+				},
+				"dependsOn": [
+					"domain:build"
+				]
 			},
 			"lint": {
 				"executor": "nx:run-commands",

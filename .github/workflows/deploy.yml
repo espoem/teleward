@@ -231,7 +231,7 @@ jobs:
           # The bootstrap detaches the pre-token trigger with UpdateUserPool, seeds users and TOTP, and attaches it again.
           node scripts/cognito-bootstrap.ts
           node scripts/aws-smoke.ts pool-compare --stack "${STACK}" --before pool-before.json
-          pnpm -C apps/web-e2e exec playwright install --with-deps chromium
+          scripts/install-playwright-browsers.sh chromium
           pnpm -C apps/web-e2e exec playwright test
       - name: Renew the AWS session (before the pipeline smoke)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0

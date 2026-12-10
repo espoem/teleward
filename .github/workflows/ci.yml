@@ -187,7 +187,7 @@ jobs:
       - name: Bootstrap identity
         run: pnpm identity:bootstrap
       - name: Install Playwright browser
-        run: pnpm -C apps/web-e2e exec playwright install --with-deps chromium
+        run: scripts/install-playwright-browsers.sh chromium
       # Builds the api, then Playwright starts the api and the web dev server itself.
       - name: Run e2e
         env:
@@ -262,7 +262,7 @@ jobs:
       - name: Bootstrap identity
         run: pnpm identity:bootstrap
       - name: Install Playwright browsers
-        run: pnpm -C apps/web-e2e exec playwright install --with-deps chromium firefox webkit
+        run: scripts/install-playwright-browsers.sh chromium firefox webkit
       # Builds the gateway and stream-sim, then Playwright starts them and the web dev server itself.
       - name: Run the live tile e2e
         run: pnpm nx run web-e2e:e2e-media
@@ -563,7 +563,7 @@ jobs:
       - name: Bootstrap identity
         run: pnpm identity:bootstrap
       - name: Install Playwright browsers
-        run: pnpm -C apps/web-e2e exec playwright install --with-deps chromium firefox webkit
+        run: scripts/install-playwright-browsers.sh chromium firefox webkit
       # Builds the api and the gateway, then Playwright starts them and the web dev server itself.
       - name: Run the patient webcam e2e
         env:

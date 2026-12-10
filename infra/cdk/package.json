@@ -35,7 +35,10 @@
 				"options": {
 					"command": "tsc --noEmit -p tsconfig.json",
 					"cwd": "infra/cdk"
-				}
+				},
+				"dependsOn": [
+					"domain:build"
+				]
 			},
 			"test": {
 				"executor": "nx:run-commands",
