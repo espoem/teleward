@@ -21,6 +21,8 @@
 		"@aws-sdk/client-rds": "3.1170.0",
 		"@aws-sdk/client-sqs": "3.1170.0",
 		"@aws-sdk/client-sts": "3.1170.0",
+		"@teleward/domain": "workspace:*",
+		"@teleward/monitoring-protocol": "workspace:*",
 		"@types/markdown-it": "14.2.0",
 		"@types/pg": "8.23.1",
 		"@types/ws": "8.18.2",
@@ -43,7 +45,10 @@
 				"options": {
 					"command": "tsc --noEmit",
 					"cwd": "scripts"
-				}
+				},
+				"dependsOn": [
+					"^build"
+				]
 			},
 			"lint": {
 				"executor": "nx:run-commands",

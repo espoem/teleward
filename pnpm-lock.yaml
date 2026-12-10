@@ -854,6 +854,12 @@ importers:
       '@aws-sdk/client-sts':
         specifier: 3.1170.0
         version: 3.1170.0
+      '@teleward/domain':
+        specifier: workspace:*
+        version: link:../packages/domain
+      '@teleward/monitoring-protocol':
+        specifier: workspace:*
+        version: link:../packages/monitoring-protocol
       '@types/markdown-it':
         specifier: 14.2.0
         version: 14.2.0
