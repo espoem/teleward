@@ -26,20 +26,8 @@ export default defineConfig({
 			'zod/mini',
 		],
 	},
-	// The browser calls the api on its own origin (no CORS); in production the load balancer routes /graphql to the
-	// api, and the dev server does the same here (docs/adr/0007).
 	server: {
 		port,
 		strictPort: true,
-		proxy: {
-			'/graphql': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			// The ward event stream (SSE).
-			'/stations': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			// Booking, the WaitingRoom and the FHIR Appointment search (ADR 0011).
-			'/appointments': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			'/fhir': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			// Real-user telemetry: the api forwards it to the collector (docs/adr/0013).
-			'/rum': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-		},
 	},
 });

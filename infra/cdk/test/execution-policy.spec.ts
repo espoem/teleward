@@ -106,14 +106,6 @@ const ACTIONS: Record<string, string[]> = {
 		'iam:PassRole',
 		'iam:CreateServiceLinkedRole',
 	],
-	'AWS::ElasticLoadBalancingV2::ListenerRule': [
-		'elasticloadbalancing:CreateRule',
-		'elasticloadbalancing:DeleteRule',
-		'elasticloadbalancing:ModifyRule',
-		'elasticloadbalancing:DescribeRules',
-		'elasticloadbalancing:DescribeListeners',
-		'elasticloadbalancing:AddTags',
-	],
 	'AWS::Events::EventBus': [
 		'events:CreateEventBus',
 		'events:DeleteEventBus',

@@ -30,8 +30,9 @@ const web = {
 	url: webOrigin,
 	reuseExistingServer: !process.env.CI,
 	timeout: 120_000,
-	// The web dev server proxies to the api, and its server-side rendering reads the Directory from it.
-	env: { VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl, API_PROXY_TARGET: apiUrl, DIRECTORY_API_URL: apiUrl },
+	// The web server forwards the api paths to the api (routes/api-proxy.tsx), and its server-side rendering reads the
+	// Directory from it.
+	env: { VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl, DIRECTORY_API_URL: apiUrl },
 };
 
 const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [

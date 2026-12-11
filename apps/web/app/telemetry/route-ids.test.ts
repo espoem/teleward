@@ -8,8 +8,11 @@ import { WEB_VITAL_BOUNDARIES } from '@teleward/monitoring-protocol';
 /** The id React Router gives a route: its file below `app/`, without the extension. */
 const idOf = (entry: RouteConfigEntry) => entry.file.replace(/\.[jt]sx?$/, '');
 
+// The api proxy answers for the api and never renders a page, so no Web Vital names it.
+const isPage = (entry: RouteConfigEntry) => entry.file !== 'routes/api-proxy.tsx';
+
 function ids(entries: readonly RouteConfigEntry[]): string[] {
-	return entries.flatMap((entry) => [idOf(entry), ...ids(entry.children ?? [])]);
+	return entries.filter(isPage).flatMap((entry) => [idOf(entry), ...ids(entry.children ?? [])]);
 }
 
 describe('the route ids the api accepts', () => {
