@@ -194,10 +194,20 @@ describe('the teardown role', () => {
 	// Proxyloom's Express load balancer, target groups and security groups live in the same account and region.
 	it('deletes a load balancer, rule, target group, security group, alarm or certificate only when it is tagged project=teleward', () => {
 		const deletes = statements.filter((statement) =>
-			statement.Action?.some((action) => /^(elasticloadbalancing|ec2|acm|cloudwatch):Delete/.test(action)),
+			statement.Action?.some(
+				(action) =>
+					/^(elasticloadbalancing|ec2|acm|cloudwatch):Delete/.test(action) && action !== 'ec2:DeleteNetworkInterface',
+			),
 		);
 		expect(deletes).toHaveLength(1);
 		expect(deletes[0]?.Condition).toEqual(byTag);
+	});
+
+	it('deletes network interfaces of this account and region alone, which carry no tag to scope them by', () => {
+		const interfaces = statements.filter((statement) => statement.Action?.includes('ec2:DeleteNetworkInterface'));
+		expect(interfaces).toHaveLength(1);
+		expect(interfaces[0]?.Action).toEqual(['ec2:DeleteNetworkInterface']);
+		expect(interfaces[0]?.Resource).toEqual([`arn:aws:ec2:eu-north-1:${ACCOUNT}:network-interface/*`]);
 	});
 
 	it('deletes log groups only under /teleward/, /aws/lambda/teleward- or a tagged /aws/ecs/teleward-', () => {

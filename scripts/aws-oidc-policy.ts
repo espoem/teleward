@@ -268,6 +268,7 @@ export function teardownPolicy(account: string): PolicyDocument {
 				Action: [
 					'acm:DescribeCertificate',
 					'cloudwatch:DescribeAlarms',
+					'ec2:DescribeNetworkInterfaces',
 					'ec2:DescribeSecurityGroups',
 					'elasticloadbalancing:DescribeListeners',
 					'elasticloadbalancing:DescribeLoadBalancers',
@@ -301,6 +302,15 @@ export function teardownPolicy(account: string): PolicyDocument {
 					arn('elasticloadbalancing', account, 'targetgroup/*'),
 				],
 				Condition: project,
+			},
+			{
+				// Lambda sometimes leaves a deleted VPC function's interface `available` for longer than the delete attempts,
+				// and it holds the subnet and the security group. An interface carries no project tag; the script deletes only
+				// `available` ones described `AWS Lambda VPC ENI-teleward-<stage>-…`, and an attached one cannot be deleted.
+				Sid: 'DeleteDetachedFunctionInterfaces',
+				Effect: 'Allow',
+				Action: ['ec2:DeleteNetworkInterface'],
+				Resource: [arn('ec2', account, 'network-interface/*')],
 			},
 			{
 				// The services log to `/teleward/*` groups the stack owns; CDK's own custom-resource Lambda functions leave

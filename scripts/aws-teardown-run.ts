@@ -32,6 +32,12 @@ export interface Backend {
 	strayLogGroups(prefix: string): Promise<string[]>;
 	/** Every Express-type resource (load balancer, rule, target group, security group, certificate, alarm) tagged `project=teleward`. */
 	taggedResources(): Promise<TaggedResource[]>;
+	/**
+	 * Network interfaces Lambda left `available` after the stack's VPC functions were deleted (described
+	 * `AWS Lambda VPC ENI-<stack>-…`). Lambda removes them itself, but not always before the teardown gives up.
+	 */
+	detachedFunctionInterfaces(stack: string): Promise<string[]>;
+	deleteNetworkInterface(id: string): Promise<void>;
 	/** The physical ids of the resources the stack itself owns (CloudFormation deletes those, never the sweep). */
 	stackResourceIds(name: string): Promise<Set<string>>;
 }
@@ -289,6 +295,10 @@ export async function tearDownStack(backend: Backend, name: string, o: RunOption
 		if (attempt >= MAX_DELETE_ATTEMPTS)
 			throw new Error(`${name}: the stack delete failed (DELETE_FAILED) ${attempt} times; see the runbook`);
 		o.log(`${name}: the stack delete failed; removing the Express leftovers that hold its network, then retrying`);
+		for (const id of await backend.detachedFunctionInterfaces(name)) {
+			await backend.deleteNetworkInterface(id);
+			o.log(`${name}: deleted the detached Lambda network interface ${id}`);
+		}
 		recorded = await discover(backend, name, stack.outputs, own);
 		await sweep(recorded);
 		failedAlready = false;
