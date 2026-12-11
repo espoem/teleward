@@ -79,11 +79,14 @@ class FakeAccount implements Backend {
 	holdsNetwork = false;
 	/** Deletes the role may not make (an untagged resource, say), by ARN. */
 	refuse = new Set<string>();
+	/** Interfaces Lambda left `available`: the stack delete fails while any remains. */
+	detached: string[] = [];
 
 	async describeStack(name: string) {
 		if (!this.stack || this.stack.name !== name) return undefined;
 		if (this.stack.status === 'DELETE_IN_PROGRESS' && ++this.stackDeletePolls > this.deleteLag) {
-			if (this.holdsNetwork && this.live.has(LB)) this.stack = { ...this.stack, status: 'DELETE_FAILED' };
+			if ((this.holdsNetwork && this.live.has(LB)) || this.detached.length > 0)
+				this.stack = { ...this.stack, status: 'DELETE_FAILED' };
 			else this.stack = undefined;
 		}
 		return this.stack;
@@ -131,6 +134,14 @@ class FakeAccount implements Backend {
 	}
 	async stackResourceIds() {
 		return this.ownIds;
+	}
+	async detachedFunctionInterfaces(stack: string) {
+		this.calls.push(`list-detached ${stack}`);
+		return this.detached;
+	}
+	async deleteNetworkInterface(id: string) {
+		this.calls.push(`delete-eni ${id}`);
+		this.detached = this.detached.filter((other) => other !== id);
 	}
 	async strayLogGroups(prefix: string) {
 		this.strayPrefixes.push(prefix);
@@ -237,6 +248,17 @@ describe('tearDownStack', () => {
 		expect(report.stackDeleted).toBe(true);
 		expect(account.live.has(LB)).toBe(false);
 		expect(report.leftoversRemaining).toEqual([]);
+	});
+
+	it('deletes the network interfaces Lambda left available, then deletes the stack again', async () => {
+		const account = new FakeAccount();
+		account.detached = ['eni-05f17bc023bba169e'];
+		const run = options();
+		const report = await tearDownStack(account, 'teleward-demo', run);
+		expect(account.calls).toContain('delete-eni eni-05f17bc023bba169e');
+		expect(account.calls.filter((call) => call.startsWith('delete-stack'))).toHaveLength(2);
+		expect(report.stackDeleted).toBe(true);
+		expect(run.lines).toContain('teleward-demo: deleted the detached Lambda network interface eni-05f17bc023bba169e');
 	});
 
 	it('retries a stack that an earlier run left in DELETE_FAILED, sweeping first', async () => {
