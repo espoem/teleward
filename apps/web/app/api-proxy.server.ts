@@ -22,6 +22,9 @@ const RESPONSE_DROPPED = new Set([
 	'upgrade',
 ]);
 
+/** nginx's status for a request the client closed before the answer; no browser ever sees it. */
+const CLIENT_CLOSED_REQUEST = 499;
+
 const kept = (headers: Headers, dropped: Set<string>) =>
 	new Headers([...headers].filter(([name]) => !dropped.has(name.toLowerCase())));
 
@@ -29,18 +32,25 @@ const kept = (headers: Headers, dropped: Set<string>) =>
  * Sends a browser request for an api path to the api and streams the answer back unchanged: status, redirects,
  * headers and body (an SSE stream flows event by event). The browser leaving aborts the upstream request.
  */
-export async function forwardToApi(request: Request, apiUrl: string, send: typeof fetch = fetch): Promise<Response> {
+export async function forwardToApi(request: Request, apiUrl: string): Promise<Response> {
 	const incoming = new URL(request.url);
 	const target = new URL(`${incoming.pathname}${incoming.search}`, apiUrl);
 	const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
-	const upstream = await send(target, {
-		method: request.method,
-		headers: kept(request.headers, REQUEST_DROPPED),
-		body: hasBody ? request.body : undefined,
-		duplex: hasBody ? 'half' : undefined,
-		redirect: 'manual',
-		signal: request.signal,
-	} as RequestInit);
+	let upstream: Response;
+	try {
+		upstream = await fetch(target, {
+			method: request.method,
+			headers: kept(request.headers, REQUEST_DROPPED),
+			body: hasBody ? request.body : undefined,
+			duplex: hasBody ? 'half' : undefined,
+			redirect: 'manual',
+			signal: request.signal,
+		} as RequestInit);
+	} catch (error) {
+		// The browser left (a navigation, a closed stream): nobody reads the answer, so it is not a server error.
+		if (request.signal.aborted) return new Response(null, { status: CLIENT_CLOSED_REQUEST });
+		throw error;
+	}
 	return new Response(upstream.body, {
 		status: upstream.status,
 		statusText: upstream.statusText,

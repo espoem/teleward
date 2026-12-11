@@ -29,5 +29,9 @@ export default defineConfig({
 	server: {
 		port,
 		strictPort: true,
+		// The api proxy (routes/api-proxy.tsx) sees browsers leave: a navigation closes the SSE stream. React Router's dev
+		// handler reports each aborted request as a server error, and the overlay then covers every open page and takes
+		// its clicks (the e2e run of #49). The production server ignores an aborted request; errors stay in the terminal.
+		hmr: { overlay: false },
 	},
 });

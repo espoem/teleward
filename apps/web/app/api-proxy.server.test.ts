@@ -25,6 +25,9 @@ beforeAll(async () => {
 			response.write('data: one\n\n');
 			await sleep(300);
 			response.end('data: two\n\n');
+		} else if (request.url === '/graphql/slow') {
+			await sleep(1_000);
+			response.end('late');
 		} else if (request.url === '/fhir/moved') {
 			response.writeHead(302, { location: '/fhir/elsewhere' }).end();
 		} else if (request.url === '/graphql/gzip') {
@@ -72,6 +75,13 @@ describe('the api proxy of the web server', () => {
 		const response = await forwardToApi(fromBrowser('/fhir/moved'), apiUrl);
 		expect(response.status).toBe(302);
 		expect(response.headers.get('location')).toBe('/fhir/elsewhere');
+	});
+
+	it('answers a request the browser has left instead of throwing', async () => {
+		const leaving = new AbortController();
+		const pending = forwardToApi(fromBrowser('/graphql/slow', { signal: leaving.signal }), apiUrl);
+		leaving.abort();
+		expect((await pending).status).toBe(499);
 	});
 
 	it('drops the encoding of a body fetch has already decoded', async () => {
