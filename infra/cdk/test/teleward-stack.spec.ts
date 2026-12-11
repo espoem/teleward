@@ -250,6 +250,13 @@ describe('ECS Express Mode: web, api and media-gateway', () => {
 			expect(rule.Properties['Actions'][0].Type).toBe('forward');
 		}
 		expect(new Set(rules.map((rule) => rule.Properties['Priority'])).size).toBe(2);
+		// Express returns its Endpoint with the scheme; the host-header condition takes the host alone.
+		for (const rule of rules) {
+			const host = rule.Properties['Conditions'].find((condition: RuleCondition) => condition.Field === 'host-header')
+				.HostHeaderConfig.Values[0];
+			expect(host['Fn::Select'][0]).toBe(1);
+			expect(host['Fn::Select'][1]['Fn::Split'][0]).toBe('https://');
+		}
 		// Far from the low numbers Express gives its own rules, so a route never takes one of them.
 		for (const rule of rules) expect(rule.Properties['Priority']).toBeGreaterThanOrEqual(10_000);
 	});

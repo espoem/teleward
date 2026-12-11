@@ -405,6 +405,18 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Condition: project,
 		},
 		{
+			// Every deploy pass rewrites `expires-at`, so CloudFormation retags the project's own network resources. The
+			// `project` tag itself cannot change: a resource stays in its project.
+			Sid: 'RetagTheProject',
+			Effect: 'Allow',
+			Action: ['ec2:CreateTags'],
+			Resource: '*',
+			Condition: {
+				StringEquals: { 'aws:ResourceTag/project': 'teleward' },
+				StringEqualsIfExists: { 'aws:RequestTag/project': 'teleward' },
+			},
+		},
+		{
 			// Tags are written only while a resource is created: the tag cannot be put on another project's resource to make
 			// the teardown role's tag condition match it.
 			Sid: 'TagWhileCreating',
@@ -655,15 +667,26 @@ export function executionPolicies(account: string): { name: string; document: Po
 			},
 		},
 		{
+			// Lambda authorizes the event source mapping calls against `*` (CloudFormation reads and deletes a mapping by its
+			// id), so they cannot be scoped by ARN; a call that names a function must name one of teleward's.
+			Sid: 'EventSourceMappings',
+			Effect: 'Allow',
+			Action: [
+				'lambda:CreateEventSourceMapping',
+				'lambda:DeleteEventSourceMapping',
+				'lambda:GetEventSourceMapping',
+				'lambda:UpdateEventSourceMapping',
+			],
+			Resource: '*',
+			Condition: { ArnLikeIfExists: { 'lambda:FunctionArn': arn('lambda', account, 'function:teleward-*') } },
+		},
+		{
 			Sid: 'Functions',
 			Effect: 'Allow',
 			Action: [
 				'lambda:AddPermission',
-				'lambda:CreateEventSourceMapping',
 				'lambda:CreateFunction',
-				'lambda:DeleteEventSourceMapping',
 				'lambda:DeleteFunction',
-				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
 				'lambda:GetFunctionConfiguration',
 				// CloudFormation invokes the function of a Lambda-backed custom resource (the default security group restrictor).
@@ -672,7 +695,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:RemovePermission',
 				'lambda:TagResource',
 				'lambda:UntagResource',
-				'lambda:UpdateEventSourceMapping',
 				'lambda:UpdateFunctionCode',
 				'lambda:UpdateFunctionConfiguration',
 				'lambda:PublishVersion',
