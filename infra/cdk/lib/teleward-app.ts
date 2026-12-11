@@ -76,7 +76,12 @@ export function buildApp(
 	iam.PermissionsBoundary.of(app).apply(
 		iam.ManagedPolicy.fromManagedPolicyName(registry, 'Boundary', BOUNDARY_POLICY_NAME),
 	);
-	Tags.of(app).add(EXPIRES_AT_TAG, expiresAt(options.now ?? new Date(), context.ttlHours, context.graceHours));
+	// An Express service's Tags are create-only: every pass moves expires-at, so a tagged service would be replaced, and
+	// its fixed name makes the replacement fail ("already exists", fourth deploy 2026-12-11). The teardown reads the
+	// expiry from the stack's tags alone, and the services keep `project` and `stage`, which never change.
+	Tags.of(app).add(EXPIRES_AT_TAG, expiresAt(options.now ?? new Date(), context.ttlHours, context.graceHours), {
+		excludeResourceTypes: ['AWS::ECS::ExpressGatewayService'],
+	});
 	Tags.of(app).add('project', 'teleward');
 	Tags.of(app).add('stage', context.stage);
 	return app;
