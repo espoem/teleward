@@ -412,7 +412,7 @@ describe('registry', () => {
 describe('tags and region', () => {
 	const { stack, registry, template, registryTemplate } = synth({ ttlHours: '3' });
 
-	it('stamps expires-at, from ttl_hours, on both stacks and their resources but the Express services', () => {
+	it('puts the expiry, from ttl_hours, in an output of both stacks and on their resources but the Express services', () => {
 		for (const t of [template, registryTemplate]) {
 			const tagged = values(t.findResources('AWS::ECR::Repository', {})).concat(
 				values(t.findResources('AWS::Cognito::UserPool', {})),
@@ -424,7 +424,12 @@ describe('tags and region', () => {
 		}
 		const rds = values(template.findResources('AWS::RDS::DBInstance'))[0]!;
 		expect(rds.Properties['Tags']).toContainEqual({ Key: 'expires-at', Value: '2026-12-04T13:00:00Z' });
-		expect(stack.tags.tagValues()['expires-at']).toBe('2026-12-04T13:00:00Z');
+		// Not a stack tag: CloudFormation would propagate it to the Express services and start a deployment each pass.
+		for (const s of [stack, registry]) expect(s.tags.tagValues()['expires-at']).toBeUndefined();
+		expect(stack.tags.tagValues()['project']).toBe('teleward');
+		for (const t of [template, registryTemplate]) {
+			expect(t.toJSON()['Outputs']['ExpiresAt']['Value']).toBe('2026-12-04T13:00:00Z');
+		}
 		// Their Tags are create-only, and expires-at moves on every pass: a change would replace a fixed-name service.
 		const services = values(template.findResources('AWS::ECS::ExpressGatewayService'));
 		expect(services.length).toBeGreaterThan(0);

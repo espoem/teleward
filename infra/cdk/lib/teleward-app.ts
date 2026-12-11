@@ -1,10 +1,10 @@
-import { App, DefaultStackSynthesizer, Tags } from 'aws-cdk-lib';
+import { App, CfnOutput, DefaultStackSynthesizer, Stack, Tags } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as z from 'zod/mini';
 import { RegistryStack } from './registry-stack.ts';
 import { TelewardStack } from './teleward-stack.ts';
-import { EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
+import { EXPIRES_AT_OUTPUT, EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
 
 /**
  * The CDK bootstrap of this project: its own qualifier and toolkit stack, so the account's default bootstrap (and any
@@ -76,12 +76,17 @@ export function buildApp(
 	iam.PermissionsBoundary.of(app).apply(
 		iam.ManagedPolicy.fromManagedPolicyName(registry, 'Boundary', BOUNDARY_POLICY_NAME),
 	);
-	// An Express service's Tags are create-only: every pass moves expires-at, so a tagged service would be replaced, and
-	// its fixed name makes the replacement fail ("already exists", fourth deploy 2026-12-11). The teardown reads the
-	// expiry from the stack's tags alone, and the services keep `project` and `stage`, which never change.
-	Tags.of(app).add(EXPIRES_AT_TAG, expiresAt(options.now ?? new Date(), context.ttlHours, context.graceHours), {
-		excludeResourceTypes: ['AWS::ECS::ExpressGatewayService'],
+	// Every pass moves the expiry. It is a stack output, not a stack tag: CloudFormation propagates stack tags to every
+	// resource, and a changed tag on an Express service starts a new ECS deployment under Express's rollback alarm, which
+	// internet scanners' 4xx trip (fifth deploy, 2026-12-11). An Express service's own Tags are create-only, so the
+	// resource tag skips it too ("already exists", fourth deploy). The teardown reads the output (`expiresAtOf`).
+	const expiry = expiresAt(options.now ?? new Date(), context.ttlHours, context.graceHours);
+	Tags.of(app).add(EXPIRES_AT_TAG, expiry, {
+		excludeResourceTypes: ['aws:cdk:stack', 'AWS::ECS::ExpressGatewayService'],
 	});
+	for (const stack of app.node.children.filter((child) => child instanceof Stack)) {
+		new CfnOutput(stack, EXPIRES_AT_OUTPUT, { value: expiry });
+	}
 	Tags.of(app).add('project', 'teleward');
 	Tags.of(app).add('stage', context.stage);
 	return app;
