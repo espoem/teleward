@@ -3,7 +3,7 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { describe, expect, it } from 'vitest';
 import { BOUNDARY_POLICY_NAME, buildApp, CDK_QUALIFIER, TOOLKIT_STACK_NAME } from '../lib/teleward-app.ts';
-import { API_PATHS_ON_WEB_ORIGIN, PENDING_WEB_ORIGIN } from '../lib/teleward-stack.ts';
+import { PENDING_WEB_ORIGIN } from '../lib/teleward-stack.ts';
 import { readFileSync } from 'node:fs';
 import {
 	BOUNDARY_POLICY_NAME as IAM_BOUNDARY,
@@ -32,13 +32,6 @@ function synth(context: Record<string, unknown> = {}) {
 	const stack = app.node.findChild('teleward-demo') as Stack;
 	const registry = app.node.findChild('teleward-demo-registry') as Stack;
 	return { app, stack, registry, template: Template.fromStack(stack), registryTemplate: Template.fromStack(registry) };
-}
-
-/** A listener-rule condition as CloudFormation renders it; each rule fills one of the two configs. */
-interface RuleCondition {
-	Field?: string;
-	PathPatternConfig?: { Values: string[] };
-	HostHeaderConfig?: { Values: string[] };
 }
 
 const values = (resources: Record<string, unknown>) =>
@@ -193,7 +186,8 @@ describe('ECS Express Mode: web, api and media-gateway', () => {
 				entry.Value,
 			]),
 		);
-		expect(env['API_TRUST_PROXY']).toBe('1');
+		// The ALB to the web, then the web's api proxy through the ALB again.
+		expect(env['API_TRUST_PROXY']).toBe('2');
 		expect(env['AUTO_MIGRATE']).toBe('true');
 		expect(env['PGSSLMODE']).toBe('no-verify');
 		expect(env).toHaveProperty('EVENT_BUS_NAME');
@@ -232,33 +226,18 @@ describe('ECS Express Mode: web, api and media-gateway', () => {
 		}
 	});
 
-	it('routes the api paths of the web host to the api, two rules of at most five values', () => {
-		const rules = values(template.findResources('AWS::ElasticLoadBalancingV2::ListenerRule'));
-		expect(rules).toHaveLength(2);
-		const paths = rules.flatMap(
-			(rule) =>
-				rule.Properties['Conditions'].find((condition: RuleCondition) => condition.Field === 'path-pattern')
-					.PathPatternConfig.Values,
+	// Express deploys each service across two target groups and moves it to the other one on every deployment, so a
+	// listener rule naming one of them breaks with the next api deployment (deploy 7, 2026-12-11). The web server
+	// forwards the api paths instead (apps/web/app/routes/api-proxy.tsx, docs/adr/0016).
+	it('adds no listener rule of its own, and gives the web the api origin its proxy forwards to', () => {
+		expect(template.findResources('AWS::ElasticLoadBalancingV2::ListenerRule')).toEqual({});
+		const env = Object.fromEntries(
+			byName('-web').Properties['PrimaryContainer']['Environment'].map((entry: { Name: string; Value: unknown }) => [
+				entry.Name,
+				entry.Value,
+			]),
 		);
-		expect([...paths].toSorted()).toEqual(API_PATHS_ON_WEB_ORIGIN.map((path) => `${path}*`).toSorted());
-		expect(paths).toContain('/rum*');
-		for (const rule of rules) {
-			const count = rule.Properties['Conditions'].flatMap(
-				(condition: RuleCondition) => condition.PathPatternConfig?.Values ?? condition.HostHeaderConfig?.Values,
-			).length;
-			expect(count).toBeLessThanOrEqual(5);
-			expect(rule.Properties['Actions'][0].Type).toBe('forward');
-		}
-		expect(new Set(rules.map((rule) => rule.Properties['Priority'])).size).toBe(2);
-		// Express returns its Endpoint with the scheme; the host-header condition takes the host alone.
-		for (const rule of rules) {
-			const host = rule.Properties['Conditions'].find((condition: RuleCondition) => condition.Field === 'host-header')
-				.HostHeaderConfig.Values[0];
-			expect(host['Fn::Select'][0]).toBe(1);
-			expect(host['Fn::Select'][1]['Fn::Split'][0]).toBe('https://');
-		}
-		// Far from the low numbers Express gives its own rules, so a route never takes one of them.
-		for (const rule of rules) expect(rule.Properties['Priority']).toBeGreaterThanOrEqual(10_000);
+		expect(env['DIRECTORY_API_URL']).toEqual({ 'Fn::GetAtt': [expect.stringMatching(/^Api/), 'Endpoint'] });
 	});
 
 	it('keeps a CloudWatch log group of one day per service, so a teardown leaves none', () => {

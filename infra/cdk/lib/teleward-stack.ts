@@ -2,7 +2,6 @@ import { CfnOutput, Fn, Stack, type StackProps } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
-import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -23,13 +22,6 @@ const SECRET_PARAMETERS = {
 	mediaIngestToken: 'media-ingest-token',
 } as const;
 
-/** Paths the browser sends to the api on the web origin (apps/web/vite.config.ts proxy, docs/adr/0007). */
-export const API_PATHS_ON_WEB_ORIGIN = ['/graphql', '/stations', '/appointments', '/fhir', '/rum'] as const;
-/** An ALB rule holds at most five condition values (the host counts as one), so the paths go into two rules. */
-const PATHS_PER_RULE = 3;
-
-export const DEFAULT_ROUTE_PRIORITY = 10_000;
-
 export interface TelewardStackProps extends StackProps {
 	/** Names the stack's resources (`teleward-<stage>-api`), so two stages can live side by side. */
 	stage: string;
@@ -44,12 +36,6 @@ export interface TelewardStackProps extends StackProps {
 	adotLayerArn?: string;
 	/** Bus that proxyloom publishes provider.upserted to. Unset: the directory consumer's queue has no producer. */
 	providerEventBusName?: string;
-	/**
-	 * Listener-rule priority for the first api route. Express numbers its own rules from the bottom of the 1 to 50000
-	 * range (not documented; checked at the first deploy), so these start at 10000, where a collision is unlikely and
-	 * would show as a CloudFormation error, not as a rule that silently routes wrongly.
-	 */
-	routePriority?: number;
 	/**
 	 * The web service's public origin. It is an output of the first deploy, so the second deploy passes it back in:
 	 * it becomes the app client's callback and `PUBLIC_BASE_URL`, which would otherwise be a reference cycle.
@@ -206,8 +192,9 @@ export class TelewardStack extends Stack {
 			environment: {
 				NODE_ENV: 'production',
 				PORT: '3000',
-				// The ALB is one hop; without it every client shares one rate-limit bucket (docs/adr/0013).
-				API_TRUST_PROXY: '1',
+				// Two hops: the browser's request crosses the ALB to the web, whose proxy crosses the ALB again to the api
+				// (docs/adr/0016). With fewer, every browser shares the web task's rate-limit bucket (docs/adr/0013).
+				API_TRUST_PROXY: '2',
 				AUTO_MIGRATE: 'true',
 				EVENT_BUS_NAME: bus.eventBusName,
 				COGNITO_ISSUER: identity.issuer(this.region),
@@ -236,8 +223,6 @@ export class TelewardStack extends Stack {
 			},
 			secrets: {},
 		});
-
-		routeApiPathsOnWebOrigin(this, web, api, props.routePriority ?? DEFAULT_ROUTE_PRIORITY);
 
 		// What Express created, recorded for the teardown (scripts/aws-teardown-core.ts reads these outputs).
 		const services = [web, api, mediaGateway];
@@ -288,28 +273,4 @@ function webRuntimeConfig(identity: Identity, region: string, mediaHost: string)
 		VITE_COGNITO_LOGOUT_ENDPOINT: `${oauth}/logout`,
 		VITE_MEDIA_GATEWAY_URL: `wss://${mediaHost}`,
 	};
-}
-
-/**
- * The browser calls the api on the web's own origin. Express gives each service its own host, so two listener rules
- * on the shared listener send the api paths of the web's host to the api's target group.
- */
-function routeApiPathsOnWebOrigin(
-	scope: Construct,
-	web: ExpressService,
-	api: ExpressService,
-	firstPriority: number,
-): void {
-	for (let index = 0; index * PATHS_PER_RULE < API_PATHS_ON_WEB_ORIGIN.length; index++) {
-		const paths = API_PATHS_ON_WEB_ORIGIN.slice(index * PATHS_PER_RULE, (index + 1) * PATHS_PER_RULE);
-		new elbv2.CfnListenerRule(scope, `ApiRoute${index}`, {
-			listenerArn: web.listenerArn,
-			priority: firstPriority + index,
-			conditions: [
-				{ field: 'host-header', hostHeaderConfig: { values: [web.host] } },
-				{ field: 'path-pattern', pathPatternConfig: { values: paths.map((path) => `${path}*`) } },
-			],
-			actions: [{ type: 'forward', targetGroupArn: api.targetGroupArn }],
-		});
-	}
 }

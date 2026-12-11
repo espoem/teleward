@@ -71,8 +71,8 @@ export class ExpressService extends Construct {
 
 	/**
 	 * The public host name of the service (no scheme). Express returns `Endpoint` as a URL
-	 * (`https://te-<id>.ecs.eu-north-1.on.aws`, first deploy 2026-12-11); a listener rule's host-header refuses the
-	 * scheme, and the media gateway URL puts its own (`wss://`).
+	 * (`https://te-<id>.ecs.eu-north-1.on.aws`, first deploy 2026-12-11), and the media gateway URL puts its own
+	 * scheme (`wss://`).
 	 */
 	get host(): string {
 		return Fn.select(1, Fn.split('https://', this.service.attrEndpoint));
@@ -80,16 +80,6 @@ export class ExpressService extends Construct {
 
 	get url(): string {
 		return this.service.attrEndpoint;
-	}
-
-	/** The listener Express created for the shared ALB. */
-	get listenerArn(): string {
-		return this.service.attrEcsManagedResourceArnsIngressPathListenerArn;
-	}
-
-	/** The target group Express created for this service. */
-	get targetGroupArn(): string {
-		return Fn.select(0, this.service.attrEcsManagedResourceArnsIngressPathTargetGroupArns);
 	}
 
 	/**

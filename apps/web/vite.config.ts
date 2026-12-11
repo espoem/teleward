@@ -26,20 +26,12 @@ export default defineConfig({
 			'zod/mini',
 		],
 	},
-	// The browser calls the api on its own origin (no CORS); in production the load balancer routes /graphql to the
-	// api, and the dev server does the same here (docs/adr/0007).
 	server: {
 		port,
 		strictPort: true,
-		proxy: {
-			'/graphql': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			// The ward event stream (SSE).
-			'/stations': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			// Booking, the WaitingRoom and the FHIR Appointment search (ADR 0011).
-			'/appointments': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			'/fhir': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-			// Real-user telemetry: the api forwards it to the collector (docs/adr/0013).
-			'/rum': process.env['API_PROXY_TARGET'] ?? 'http://localhost:3000',
-		},
+		// The api proxy (routes/api-proxy.tsx) sees browsers leave: a navigation closes the SSE stream. React Router's dev
+		// handler reports each aborted request as a server error, and the overlay then covers every open page and takes
+		// its clicks (the e2e run of #49). The production server ignores an aborted request; errors stay in the terminal.
+		hmr: { overlay: false },
 	},
 });

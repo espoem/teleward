@@ -1,4 +1,5 @@
 import { type RouteConfig, index, route } from '@react-router/dev/routes';
+import { API_PATHS } from './api-paths';
 
 export default [
 	index('routes/home.tsx'),
@@ -16,4 +17,5 @@ export default [
 	route('sitemap.xml', 'routes/sitemap.tsx'),
 	route('sitemap/:page', 'routes/sitemap-file.tsx'),
 	route('robots.txt', 'routes/robots.tsx'),
+	...API_PATHS.map((path) => route(`${path.slice(1)}/*`, 'routes/api-proxy.tsx', { id: `api-proxy${path}` })),
 ] satisfies RouteConfig;
