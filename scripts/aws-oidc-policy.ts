@@ -667,15 +667,26 @@ export function executionPolicies(account: string): { name: string; document: Po
 			},
 		},
 		{
+			// Lambda authorizes the event source mapping calls against `*` (CloudFormation reads and deletes a mapping by its
+			// id), so they cannot be scoped by ARN; a call that names a function must name one of teleward's.
+			Sid: 'EventSourceMappings',
+			Effect: 'Allow',
+			Action: [
+				'lambda:CreateEventSourceMapping',
+				'lambda:DeleteEventSourceMapping',
+				'lambda:GetEventSourceMapping',
+				'lambda:UpdateEventSourceMapping',
+			],
+			Resource: '*',
+			Condition: { ArnLikeIfExists: { 'lambda:FunctionArn': arn('lambda', account, 'function:teleward-*') } },
+		},
+		{
 			Sid: 'Functions',
 			Effect: 'Allow',
 			Action: [
 				'lambda:AddPermission',
-				'lambda:CreateEventSourceMapping',
 				'lambda:CreateFunction',
-				'lambda:DeleteEventSourceMapping',
 				'lambda:DeleteFunction',
-				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
 				'lambda:GetFunctionConfiguration',
 				// CloudFormation invokes the function of a Lambda-backed custom resource (the default security group restrictor).
@@ -684,7 +695,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:RemovePermission',
 				'lambda:TagResource',
 				'lambda:UntagResource',
-				'lambda:UpdateEventSourceMapping',
 				'lambda:UpdateFunctionCode',
 				'lambda:UpdateFunctionConfiguration',
 				'lambda:PublishVersion',
@@ -788,7 +798,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 			'ecs:DescribeServiceRevisions',
 			'ecs:DescribeTaskDefinition',
 			'ecs:ListServiceDeployments',
-			'lambda:GetEventSourceMapping',
 			'lambda:GetFunctionCodeSigningConfig',
 			'lambda:GetFunctionRecursionConfig',
 			'lambda:GetFunctionScalingConfig',

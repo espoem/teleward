@@ -41,6 +41,22 @@ export const cases = (account: string): Case[] => {
 			expect: 'allowed',
 		},
 		{
+			name: 'delete an event source mapping by its id alone',
+			policy: 'execution',
+			action: 'lambda:DeleteEventSourceMapping',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'map a queue to a proxyloom function',
+			policy: 'execution',
+			action: 'lambda:CreateEventSourceMapping',
+			resource: '*',
+			context: { ...region, 'lambda:FunctionArn': `arn:aws:lambda:${REGION}:${account}:function:proxyloom-demo-x` },
+			expect: 'denied',
+		},
+		{
 			name: 'retag a project=teleward resource with a new expiry',
 			policy: 'execution',
 			action: 'ec2:CreateTags',
