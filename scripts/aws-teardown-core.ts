@@ -26,9 +26,14 @@ const Instant = z.pipe(
 	z.transform((value) => new Date(value)),
 );
 
-/** The instant the `expires-at` tag names, or undefined when the tag is missing or not in the one accepted format. */
-export function expiresAtOf(stack: Pick<StackSummary, 'tags'>): Date | undefined {
-	const parsed = z.safeParse(Instant, stack.tags['expires-at']);
+/**
+ * The instant the stack's `ExpiresAt` output names (an older stack: its `expires-at` tag), or undefined when it is
+ * missing or not in the one accepted format.
+ */
+export function expiresAtOf(
+	stack: Pick<StackSummary, 'tags'> & Partial<Pick<StackSummary, 'outputs'>>,
+): Date | undefined {
+	const parsed = z.safeParse(Instant, stack.outputs?.['ExpiresAt'] ?? stack.tags['expires-at']);
 	return parsed.success && !Number.isNaN(parsed.data.getTime()) ? parsed.data : undefined;
 }
 

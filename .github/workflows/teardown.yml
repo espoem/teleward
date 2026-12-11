@@ -1,6 +1,6 @@
 name: teardown
 
-# Removes disposable AWS deployments: every stack whose `expires-at` tag has passed (hourly, and on request), or one
+# Removes disposable AWS deployments: every stack whose `ExpiresAt` output (an older stack: `expires-at` tag) has passed (hourly, and on request), or one
 # named stack. Takes an RDS snapshot first and removes the ECS Express Mode leftovers after. Idempotent: safe to rerun.
 # Runbook: docs/runbooks/production.md. Decision: docs/adr/0016-aws-production-deploy.md.
 on:
@@ -67,7 +67,7 @@ jobs:
           fi
           # No stack (already removed, or a first create that rolled back) or no tag: nothing to wait for.
           expires="$(aws cloudformation describe-stacks --stack-name teleward-demo \
-            --query "Stacks[0].Tags[?Key=='expires-at'].Value | [0]" --output text 2>/dev/null)" || expires=""
+            --query "Stacks[0].Outputs[?OutputKey=='ExpiresAt'].OutputValue | [0]" --output text 2>/dev/null)" || expires=""
           if [[ -z "${expires}" || "${expires}" == None ]]; then
             echo "teleward-demo has no expiry to wait for; the expired check decides."
             echo "stack=" >> "${GITHUB_OUTPUT}"

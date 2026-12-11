@@ -76,6 +76,14 @@ describe('expiredStacks', () => {
 });
 
 describe('expiresAtOf', () => {
+	it('reads the ExpiresAt output first, the tag of an older stack second', () => {
+		const tagged = { tags: mine('2026-12-04T13:00:00Z'), outputs: { ExpiresAt: '2026-12-04T15:00:00Z' } };
+		expect(expiresAtOf(tagged)?.toISOString()).toBe('2026-12-04T15:00:00.000Z');
+		expect(
+			expiresAtOf({ tags: { project: 'teleward' }, outputs: { ExpiresAt: '2026-12-04T15:00:00Z' } })?.toISOString(),
+		).toBe('2026-12-04T15:00:00.000Z');
+	});
+
 	it('parses the one accepted format', () =>
 		expect(expiresAtOf({ tags: mine('2026-12-04T13:00:00Z') })?.toISOString()).toBe('2026-12-04T13:00:00.000Z'));
 });

@@ -30,3 +30,5 @@ export function expiresAt(now: Date, ttlHours: string, graceHours = '0'): string
 
 /** The tag `teardown` reads. Any other format is ignored by it, so this one value is the whole contract. */
 export const EXPIRES_AT_TAG = 'expires-at';
+/** The stack output that carries the same instant; the teardown reads it (the stack itself has no expires-at tag). */
+export const EXPIRES_AT_OUTPUT = 'ExpiresAt';
