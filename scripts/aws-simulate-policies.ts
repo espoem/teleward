@@ -33,6 +33,38 @@ export const cases = (account: string): Case[] => {
 	const cdk = (kind: string, qualifier = 'tlward') => role(`cdk-${qualifier}-${kind}-role-${account}-${REGION}`);
 	return [
 		{
+			name: 'retag a project=teleward resource with a new expiry',
+			policy: 'execution',
+			action: 'ec2:CreateTags',
+			resource: '*',
+			context: {
+				...region,
+				'aws:ResourceTag/project': 'teleward',
+				'aws:RequestTag/expires-at': '2026-12-11T10:00:00Z',
+			},
+			expect: 'allowed',
+		},
+		{
+			name: 'move a project=teleward resource to another project',
+			policy: 'execution',
+			action: 'ec2:CreateTags',
+			resource: '*',
+			context: { ...region, 'aws:ResourceTag/project': 'teleward', 'aws:RequestTag/project': 'proxyloom' },
+			expect: 'denied',
+		},
+		{
+			name: 'retag a project=proxyloom resource',
+			policy: 'execution',
+			action: 'ec2:CreateTags',
+			resource: '*',
+			context: {
+				...region,
+				'aws:ResourceTag/project': 'proxyloom',
+				'aws:RequestTag/expires-at': '2026-12-11T10:00:00Z',
+			},
+			expect: 'denied',
+		},
+		{
 			name: 'create a teleward role with the boundary',
 			policy: 'execution',
 			action: 'iam:CreateRole',

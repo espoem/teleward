@@ -405,6 +405,18 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Condition: project,
 		},
 		{
+			// Every deploy pass rewrites `expires-at`, so CloudFormation retags the project's own network resources. The
+			// `project` tag itself cannot change: a resource stays in its project.
+			Sid: 'RetagTheProject',
+			Effect: 'Allow',
+			Action: ['ec2:CreateTags'],
+			Resource: '*',
+			Condition: {
+				StringEquals: { 'aws:ResourceTag/project': 'teleward' },
+				StringEqualsIfExists: { 'aws:RequestTag/project': 'teleward' },
+			},
+		},
+		{
 			// Tags are written only while a resource is created: the tag cannot be put on another project's resource to make
 			// the teardown role's tag condition match it.
 			Sid: 'TagWhileCreating',
