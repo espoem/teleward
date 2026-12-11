@@ -788,6 +788,7 @@ export function executionPolicies(account: string): { name: string; document: Po
 			'ecs:DescribeServiceRevisions',
 			'ecs:DescribeTaskDefinition',
 			'ecs:ListServiceDeployments',
+			'lambda:GetEventSourceMapping',
 			'lambda:GetFunctionCodeSigningConfig',
 			'lambda:GetFunctionRecursionConfig',
 			'lambda:GetFunctionScalingConfig',

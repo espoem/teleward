@@ -33,6 +33,14 @@ export const cases = (account: string): Case[] => {
 	const cdk = (kind: string, qualifier = 'tlward') => role(`cdk-${qualifier}-${kind}-role-${account}-${REGION}`);
 	return [
 		{
+			name: 'read an event source mapping by its id alone',
+			policy: 'execution',
+			action: 'lambda:GetEventSourceMapping',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
 			name: 'retag a project=teleward resource with a new expiry',
 			policy: 'execution',
 			action: 'ec2:CreateTags',
