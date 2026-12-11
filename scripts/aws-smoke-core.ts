@@ -3,7 +3,7 @@
 // means. No AWS client here, so each rule has a test.
 import * as z from 'zod/mini';
 import type { UserPoolType } from '@aws-sdk/client-cognito-identity-provider';
-import { AlertCloudEvent } from '../packages/monitoring-protocol/src/index.ts';
+import { AlertCloudEvent } from '../packages/monitoring-protocol/src/protocol.ts';
 import { currentPreTokenTrigger, RESTATED } from './user-pool-update.ts';
 
 const Https = z.url({ protocol: /^https$/ });
