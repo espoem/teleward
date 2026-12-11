@@ -7,6 +7,10 @@ import { expect, test } from '@playwright/test';
 import { cognitoClientConfig, loadEnv, type Account } from '../support/env.ts';
 import { unusedTotpCode } from '../support/totp.ts';
 
+// Each TOTP code here comes from unusedTotpCode, which may wait up to 30 s for a window no sign-in has spent; a test
+// that enrols and then signs in waits twice. Slow triples the 30 s default so the waits fit.
+test.slow(true, 'waits for unspent TOTP windows');
+
 // Cognito MFA applies to the Cognito API sign-in (InitiateAuth). floci's hosted login skips it (docs/adr/0003),
 // so this test proves the enforcement where floci implements it.
 const { env, accounts } = loadEnv();
