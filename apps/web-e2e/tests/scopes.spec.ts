@@ -10,6 +10,10 @@ import { apiUrl, cognitoClientConfig, loadEnv, remote } from '../support/env.ts'
 import { afterPassword, rawScopeClaim, scopesOf, signInRequesting } from '../support/hosted-login.ts';
 import { enrollTotpOnFirstSignIn } from '../support/totp-enrol.ts';
 
+// Each TOTP code here comes from unusedTotpCode, which may wait up to 30 s for a window no sign-in has spent; a test
+// that enrols and then signs in waits twice. Slow triples the 30 s default so the waits fit.
+test.slow(true, 'waits for unspent TOTP windows');
+
 // The pre-token-generation trigger alone decides the SMART scopes. These tests craft the authorize request
 // the web app would never send and check that the token still carries only what the role grants.
 const { env, accounts } = loadEnv();
