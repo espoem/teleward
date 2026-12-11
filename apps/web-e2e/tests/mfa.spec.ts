@@ -5,7 +5,7 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import { expect, test } from '@playwright/test';
 import { cognitoClientConfig, loadEnv, type Account } from '../support/env.ts';
-import { totpCode } from '../support/totp.ts';
+import { unusedTotpCode } from '../support/totp.ts';
 
 // Cognito MFA applies to the Cognito API sign-in (InitiateAuth). floci's hosted login skips it (docs/adr/0003),
 // so this test proves the enforcement where floci implements it.
@@ -43,7 +43,7 @@ for (const account of accounts) {
 					}),
 				);
 			await expect(respond('000000')).rejects.toMatchObject({ name: 'CodeMismatchException' });
-			const code = totpCode(secret);
+			const code = await unusedTotpCode(secret);
 			expect((await respond(code)).AuthenticationResult?.AccessToken).toBeTruthy();
 		});
 	} else {
