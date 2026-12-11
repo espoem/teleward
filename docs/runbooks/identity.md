@@ -25,6 +25,14 @@ The AWS endpoint comes from `AWS_ENDPOINT_URL` (default `http://localhost:4566`)
 
 The password is `TelewardLocal1!` unless `TELEWARD_LOCAL_PASSWORD` is set. floci's hosted login does not prompt for the TOTP code; the e2e suite proves MFA on the Cognito API sign-in instead.
 
+Real Cognito's classic hosted UI asks for the code on a second page. A probe against a throwaway pool on 2026-12-11 (Lite tier, MFA `ON`, one enrolled user) recorded the flow the e2e helper in `apps/web-e2e/support/hosted-login.ts` follows:
+
+- `GET /login` serves the password form with a `_csrf` field and sets the `XSRF-TOKEN` cookie.
+- A correct password answers `302` to `/mfa` with the same query and sets the `cognito` cookie. There is no code in the redirect.
+- `GET /mfa`, with the cookies, serves the code form: `_csrf` and `authentication_code`, posted back to `/mfa`.
+- A right code answers `302` to the callback with `code`. A wrong code answers `302` back to `/mfa`.
+- Each code is accepted once. A second sign-in with the code of a window already spent goes back to `/mfa`, so the e2e helper `unusedTotpCode` never reuses a window and skips the current one the first time it sees a secret.
+
 ## Run the stack by hand
 
 ```sh

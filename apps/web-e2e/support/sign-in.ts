@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { Account } from './env.ts';
-import { totpCode } from './totp.ts';
+import { unusedTotpCode } from './totp.ts';
 
 /** Signs in through the hosted login and returns the access token the SPA received. */
 export async function signInThroughHostedLogin(page: Page, account: Account): Promise<string> {
@@ -17,7 +17,7 @@ export async function signInThroughHostedLogin(page: Page, account: Account): Pr
 		codeField.waitFor({ state: 'visible' }).then(() => 'code'),
 	]);
 	if (next === 'code' && account.totpSecret) {
-		await codeField.fill(totpCode(account.totpSecret));
+		await codeField.fill(await unusedTotpCode(account.totpSecret));
 		await page.getByRole('button', { name: /sign in|verify|submit/i }).click();
 	}
 	const { access_token } = (await (await tokenResponse).json()) as { access_token?: string };

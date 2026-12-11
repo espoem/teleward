@@ -6,7 +6,7 @@ import {
 	VerifySoftwareTokenCommand,
 	type CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { totpCode } from './totp.ts';
+import { unusedTotpCode } from './totp.ts';
 
 /**
  * Gives a user without a TOTP device one, through the MFA_SETUP challenge a pool with MFA required answers a first
@@ -31,7 +31,7 @@ export async function enrollTotpOnFirstSignIn(
 	const verified = await idp.send(
 		new VerifySoftwareTokenCommand({
 			Session: associated.Session ?? '',
-			UserCode: totpCode(associated.SecretCode),
+			UserCode: await unusedTotpCode(associated.SecretCode),
 			FriendlyDeviceName: 'teleward-e2e',
 		}),
 	);

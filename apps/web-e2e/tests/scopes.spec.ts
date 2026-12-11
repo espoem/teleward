@@ -95,11 +95,10 @@ test.describe('the hosted login on a deployed pool', () => {
 			const step = await afterPassword(account, 'openid teleward/user.*.read');
 			expect(step.code).toBeUndefined();
 			expect(step.asksForCode).toBe(true);
-			const wrong = await step.submit({
-				_csrf: /name="_csrf" value="([^"]+)"/.exec(step.page)?.[1] ?? '',
-				code: '000000',
-			});
-			expect(wrong.headers.get('location') ?? '').not.toContain('code=');
+			// A wrong code sends the browser back to the code form, not to the callback.
+			const wrong = (await step.submitCode('000000')).headers.get('location') ?? '';
+			expect(wrong).not.toContain('code=');
+			expect(wrong).toContain('/mfa');
 		});
 	}
 });
