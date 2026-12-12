@@ -130,5 +130,6 @@ No AWS deploy has run yet, so these three rows hold no number. The RUM pipeline 
 
 - [GLOSSARY.md](GLOSSARY.md): the domain language used in code, APIs, events, UI, and docs.
 - [Architecture decision records](docs/adr/README.md): the index of ADRs 0001 to 0017 with their status.
+- [Run and test, step by step](docs/runbooks/run-and-test.md): local and production in one sequence.
 - Runbooks: [local](docs/runbooks/local.md), [production](docs/runbooks/production.md), [identity](docs/runbooks/identity.md), [Kubernetes](docs/runbooks/kubernetes.md), [release](docs/runbooks/release.md) and [Renovate](docs/runbooks/renovate.md).
 - [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md).
