@@ -204,10 +204,10 @@ OUT() { aws cloudformation describe-stacks --stack-name teleward-demo --query "S
 curl -fsS "$(OUT ApiUrl)/health"
 curl -fsS "$(OUT MediaGatewayUrl)/health"
 curl -fsS -o /dev/null -w '%{http_code}\n' "$(OUT WebUrl)/"
-aws cloudformation describe-stacks --stack-name teleward-demo --query 'Stacks[0].Tags' --profile espoem --region eu-north-1
+OUT ExpiresAt
 ```
 
-The tags show `expires-at`. Sign in at the web URL with `doctor@teleward.local`; the password and TOTP secret are in the `.env.local` of the job only (they are never kept), so seed your own user with `scripts/cognito-bootstrap.ts` and `COGNITO_USER_POOL_ID`, `COGNITO_DOMAIN` and `ALLOW_REMOTE_COGNITO=1` set.
+The `ExpiresAt` output is when the teardown removes the stack. Sign in at the web URL with `doctor@teleward.local`; the password and TOTP secret are in the `.env.local` of the job only (they are never kept), so seed your own user with `scripts/cognito-bootstrap.ts` and `COGNITO_USER_POOL_ID`, `COGNITO_DOMAIN` and `ALLOW_REMOTE_COGNITO=1` set.
 
 ## 10. What it cost
 
