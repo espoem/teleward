@@ -1,17 +1,17 @@
 import { Link, useLoaderData } from 'react-router';
 import type { Route } from './+types/detail';
 import { fetchProvider } from '~/directory/api.server';
-import { directoryEnv } from '~/directory/env.server';
+import { publicOrigin } from '~/directory/env.server';
 import { Attribution, DirectoryError, JsonLd, LanguageSwitch, SourceNotice } from '~/directory/components';
 import { directoryPath, noIndexMeta, pageMeta, parseLocale, providerJsonLd } from '~/directory/seo';
 import { messages, useLocale } from '~/i18n';
 
-export async function loader({ params }: Route.LoaderArgs) {
+export async function loader({ request, params }: Route.LoaderArgs) {
 	const locale = parseLocale(params.lang);
 	if (!locale) throw new Response(null, { status: 404 });
 	// A missing provider throws a 404 Response, so the page is a real 404 with no canonical (see meta and ErrorBoundary).
 	const provider = await fetchProvider(params.id);
-	return { baseUrl: directoryEnv.baseUrl, locale, provider };
+	return { baseUrl: publicOrigin(request), locale, provider };
 }
 
 export function meta({ loaderData, params }: Route.MetaArgs) {

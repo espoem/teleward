@@ -38,7 +38,8 @@ export interface TelewardStackProps extends StackProps {
 	providerEventBusName?: string;
 	/**
 	 * The web service's public origin. It is an output of the first deploy, so the second deploy passes it back in:
-	 * it becomes the app client's callback and `PUBLIC_BASE_URL`, which would otherwise be a reference cycle.
+	 * it becomes the app client's callback, which would otherwise be a reference cycle. The web service itself never
+	 * reads it (it takes its origin from `Host`), so the second deploy does not deploy the service again.
 	 */
 	webOrigin?: string;
 }
@@ -218,7 +219,6 @@ export class TelewardStack extends Stack {
 			environment: {
 				NODE_ENV: 'production',
 				DIRECTORY_API_URL: api.url,
-				PUBLIC_BASE_URL: props.webOrigin ?? PENDING_WEB_ORIGIN,
 				...webRuntimeConfig(identity, this.region, mediaGateway.host),
 			},
 			secrets: {},

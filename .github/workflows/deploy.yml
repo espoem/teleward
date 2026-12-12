@@ -193,7 +193,7 @@ jobs:
           aws-region: eu-north-1
           role-duration-seconds: 3600
           role-session-name: teleward-deploy
-      - name: Deploy the stack, second pass (Cognito callback and PUBLIC_BASE_URL point at the web origin)
+      - name: Deploy the stack, second pass (the Cognito callback points at the web origin)
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
           WEB_ORIGIN: ${{ steps.origin.outputs.url }}
