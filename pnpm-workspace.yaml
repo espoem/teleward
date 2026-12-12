@@ -21,7 +21,7 @@ overrides:
   '@tanstack/store': 0.11.2
   # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f: 7.1.1 is the first release that fixes all three.
   # It is younger than two weeks, so it is excluded from minimumReleaseAge below as a security fix.
-  cross-spawn: 7.1.1
+  cross-spawn: 8.0.0
 
 minimumReleaseAgeExclude:
   - '@commitlint/cli@21.3.0'
