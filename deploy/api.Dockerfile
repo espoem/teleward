@@ -4,7 +4,7 @@
 # The builder always runs on the build platform, so a cross-platform build never emulates Node.
 # That is safe because the production dependencies are pure JavaScript; a native production
 # dependency would need a per-target install stage instead.
-FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS builder
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS builder
 WORKDIR /app
 # Manifest-first: the dependency layers below change only with the lockfile or the pnpm version.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -32,7 +32,7 @@ RUN mkdir -p /app/runtime/src/infrastructure/persistence && \
     cp -r /app/deployed/node_modules /app/deployed/dist /app/deployed/package.json /app/runtime/ && \
     cp -r /app/apps/api/src/infrastructure/persistence/migrations /app/runtime/src/infrastructure/persistence/
 
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runner
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 # OpenSSL 3.5.10 fixes CVE-2026-107494 and CVE-2026-124709; the pinned node:26-slim and the newest one (2026-12-01) still ship 3.5.9.
