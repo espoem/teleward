@@ -34,7 +34,7 @@ The public Directory is a server-rendered, bilingual (cs/en) view of healthcare 
 
 - Routes live under `:lang/directory` with canonical, hreflang (cs, en, x-default), JSON-LD (`MedicalClinic`; practitioner practices, meaning a `provider_type` containing "ordinace", also emit `Physician`), `sitemap.xml` (the `sitemap` library, hreflang alternates, an index of `/sitemap/<n>` files past 50 000 URLs) and `robots.txt` with an absolute `Sitemap:` line.
 - JSON-LD is serialised with `<`, `>`, `&`, U+2028 and U+2029 escaped, so provider text cannot close the script tag.
-- Environment (`PUBLIC_BASE_URL`, `DIRECTORY_API_URL`) is parsed once by a zod/mini schema and fails fast in production. Loaders return `baseUrl`, so `meta` (which also runs in the browser) never reads `process.env`.
+- Environment (`PUBLIC_BASE_URL`, `DIRECTORY_API_URL`) is parsed once by a zod/mini schema and fails fast in production. Production may leave `PUBLIC_BASE_URL` unset; the public origin is then `https://` and the request's `Host`, never `X-Forwarded-Host` (`publicOrigin`, ADR 0016). Loaders return `baseUrl`, so `meta` (which also runs in the browser) never reads `process.env`.
 - A missing provider is a real 404 with `noindex` and no canonical. An unreachable api is a 503, never an empty page.
 - NRPZS CC BY 4.0 and EMA attribution render on every Directory page.
 
@@ -48,6 +48,6 @@ The flip is global because the Directory needs server HTML and React Router sets
 
 ## Consequences
 
-- Web SSR needs `PUBLIC_BASE_URL` and `DIRECTORY_API_URL` in production.
+- Web SSR needs `DIRECTORY_API_URL` in production. Without `PUBLIC_BASE_URL` it trusts `Host`, which holds only where the load balancer routes by host, as Express does on AWS.
 - The Directory limit is shared by every visitor behind the web tier until the web tier forwards the client address.
 - The sitemap file for page n walks the id pages from the start; a catalogue near the 50 000 URL limit costs a handful of requests per file, and responses are cacheable for an hour.

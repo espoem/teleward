@@ -2,7 +2,7 @@ import { Form, Link, useLoaderData } from 'react-router';
 import * as z from 'zod/mini';
 import type { Route } from './+types/index';
 import { fetchProviders } from '~/directory/api.server';
-import { directoryEnv } from '~/directory/env.server';
+import { publicOrigin } from '~/directory/env.server';
 import { Attribution, DirectoryError, JsonLd, LanguageSwitch } from '~/directory/components';
 import { directoryPath, listJsonLd, noIndexMeta, pageMeta, parseLocale } from '~/directory/seo';
 import { messages, useLocale } from '~/i18n';
@@ -38,7 +38,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 		...(after ? { after } : {}),
 	});
 	return {
-		baseUrl: directoryEnv.baseUrl,
+		baseUrl: publicOrigin(request),
 		locale,
 		q: q ?? '',
 		specialty: specialty ?? '',

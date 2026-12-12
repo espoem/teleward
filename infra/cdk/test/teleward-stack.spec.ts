@@ -34,6 +34,8 @@ function synth(context: Record<string, unknown> = {}) {
 	return { app, stack, registry, template: Template.fromStack(stack), registryTemplate: Template.fromStack(registry) };
 }
 
+const resourcesOf = (context: Record<string, unknown>) => synth(context).template.toJSON()['Resources'];
+
 const values = (resources: Record<string, unknown>) =>
 	Object.values(resources) as { Type: string; Properties: Record<string, any>; DeletionPolicy?: string }[];
 
@@ -333,6 +335,18 @@ describe('identity: Cognito', () => {
 			CallbackURLs: ['https://ab-12cd.ecs.eu-north-1.on.aws/auth/callback'],
 			LogoutURLs: ['https://ab-12cd.ecs.eu-north-1.on.aws/'],
 		});
+	});
+
+	it('changes nothing but the SPA client on the second deploy, so no Express service deploys again', () => {
+		// A service deployment after the first pass runs under Express's rollback alarm while scanners already probe the
+		// public endpoint; their 404s rolled the web back in the tenth deploy (ADR 0016).
+		const first = resourcesOf({});
+		const second = resourcesOf({ webOrigin: 'https://ab-12cd.ecs.eu-north-1.on.aws' });
+		expect(Object.keys(second).toSorted()).toEqual(Object.keys(first).toSorted());
+		const changed = Object.keys(first).filter((id) => JSON.stringify(first[id]) !== JSON.stringify(second[id]));
+		expect(changed.map((id) => [first[id].Type, first[id].Properties?.ClientName])).toEqual([
+			['AWS::Cognito::UserPoolClient', 'teleward-spa'],
+		]);
 	});
 
 	it('uses the classic hosted login, which the e2e scrapes', () => {
