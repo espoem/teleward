@@ -268,7 +268,7 @@ describe('an upload is bounded', () => {
 		await start();
 		const upload = await openPatient();
 		for (const byte of fixture.subarray(0, 11)) upload.socket.send(Buffer.from([byte]));
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => setTimeout(resolve, 25));
 		expect(started).toEqual([]);
 		upload.socket.send(fixture.subarray(11, 40));
 		await upload.waitFor(() => started.length === 1, 'the transcoder');
@@ -311,13 +311,13 @@ describe('an upload is bounded', () => {
 	});
 
 	it('closes a socket that never sends enough bytes to name a container', async () => {
-		await start({ uploadFirstBytesMs: 300 });
+		await start({ uploadFirstBytesMs: 30 });
 		const idle = await openPatient();
 		await closed(idle);
 		expect(idle.closed).toEqual({ code: 1008, reason: 'no data' });
 		// One byte every so often does not count as media either.
 		const trickle = await openPatient();
-		const timer = setInterval(() => trickle.socket.send(Buffer.from([0x1a])), 50);
+		const timer = setInterval(() => trickle.socket.send(Buffer.from([0x1a])), 10);
 		await closed(trickle);
 		clearInterval(timer);
 		expect(trickle.closed?.reason).toBe('no data');
@@ -341,7 +341,7 @@ describe('an upload is bounded', () => {
 	});
 
 	it('closes an upload that outlives its time limit', async () => {
-		await start({ uploadMaxSeconds: 1 });
+		await start({ uploadMaxSeconds: 0.05 });
 		const upload = await openPatient();
 		upload.socket.send(fixture.subarray(0, 100));
 		await closed(upload);
@@ -351,7 +351,7 @@ describe('an upload is bounded', () => {
 
 	it('closes an upload that produces no first fragment (ffmpeg waits for input that never completes)', async () => {
 		silent = true;
-		await start({ uploadFirstFragmentMs: 300 });
+		await start({ uploadFirstFragmentMs: 30 });
 		const upload = await openPatient();
 		upload.socket.send(fixture.subarray(0, 100));
 		await closed(upload);
@@ -360,7 +360,7 @@ describe('an upload is bounded', () => {
 	});
 
 	it('closes an upload that stops producing after the first fragment', async () => {
-		await start({ uploadStallMs: 300 });
+		await start({ uploadStallMs: 30 });
 		const upload = await openPatient();
 		upload.socket.send(fixture);
 		await closed(upload);
@@ -427,12 +427,12 @@ describe('one upload per consultation, and the end of the consultation', () => {
 		await watch.waitFor(() => watch.messages.length === 1, 'offline');
 		track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
 		first.socket.send(fixture);
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		await new Promise((resolve) => setTimeout(resolve, 40));
 		expect(watch.messages.filter((message) => message.binary)).toEqual([]);
 	});
 
 	it('closes the upload and the watcher with 4001 when the Encounter ends, and stops the transcoder', async () => {
-		await start({ consultationCheckMs: 50 });
+		await start({ consultationCheckMs: 15 });
 		const upload = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
 		const watch = track(await openWatch(harness, ENCOUNTER_A, await as('doctor-1')));
 		upload.socket.send(fixture);
@@ -446,7 +446,7 @@ describe('one upload per consultation, and the end of the consultation', () => {
 	});
 
 	it('closes with 4002 when the token no longer verifies mid-call', async () => {
-		await start({ consultationCheckMs: 50 });
+		await start({ consultationCheckMs: 15 });
 		const upload = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
 		apiOutcome = 'unauthenticated';
 		await closed(upload);
@@ -454,12 +454,13 @@ describe('one upload per consultation, and the end of the consultation', () => {
 	});
 
 	it('survives one or two failed checks and closes after three in a row', async () => {
-		await start({ consultationCheckMs: 50 });
+		await start({ consultationCheckMs: 15 });
 		const upload = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
+		const before = asked.length;
 		apiOutcome = 'unavailable';
-		await new Promise((resolve) => setTimeout(resolve, 80));
+		await upload.waitFor(() => asked.length >= before + 2, 'two failed checks');
 		apiOutcome = undefined;
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		await upload.waitFor(() => asked.length >= before + 4, 'recovery checks');
 		expect(upload.closed).toBeUndefined();
 		apiOutcome = 'unavailable';
 		await closed(upload);
@@ -480,13 +481,13 @@ describe('one upload per consultation, and the end of the consultation', () => {
 
 	it('stops waiting for a transcoder that never ends, logs it, and still closes', async () => {
 		hang = true;
-		await start({ transcoderShutdownMs: 300 });
+		await start({ transcoderShutdownMs: 30 });
 		const upload = track(await openUpload(harness, ENCOUNTER_A, await as('patient-a')));
 		upload.socket.send(fixture.subarray(0, 100));
 		await upload.waitFor(() => started.length === 1, 'the transcoder');
 		const began = performance.now();
 		await harness.close();
-		expect(performance.now() - began).toBeLessThan(3000);
+		expect(performance.now() - began).toBeLessThan(1000);
 		expect(started[0]!.stopped).toBe(true);
 	});
 

@@ -4,8 +4,10 @@ import {
 	boundaryPolicy,
 	buildPlan,
 	CDK_QUALIFIER,
+	CFN_HANDLER_ACTIONS,
 	deployPolicy,
 	executionPolicies,
+	STAR_RESOURCE_ACTIONS,
 	teardownPolicy,
 	trustPolicy,
 	type Statement,
@@ -384,5 +386,47 @@ describe('the permissions boundary', () => {
 	it('fits a managed policy and is created by the plan, before the execution policies', () => {
 		expect(JSON.stringify(boundaryPolicy(ACCOUNT)).length).toBeLessThan(6144);
 		expect(buildPlan(ACCOUNT, { teardownRole: true }).boundary.document).toEqual(boundaryPolicy(ACCOUNT));
+	});
+});
+
+describe('AWS deploy invariants (#45)', () => {
+	const statements = executionPolicies(ACCOUNT).flatMap((policy) => policy.document.Statement);
+	const allowStatements = allowed(statements);
+	const granted = new Set(actionsOf(statements));
+
+	it('grants every CloudFormation create/read/update/delete handler action required by synthesized resource types', () => {
+		const missing: string[] = [];
+		for (const [resourceType, actions] of Object.entries(CFN_HANDLER_ACTIONS)) {
+			for (const action of actions) {
+				if (!granted.has(action)) missing.push(`${resourceType}: ${action}`);
+			}
+		}
+		expect(missing).toEqual([]);
+	});
+
+	it('grants ssm:GetParameters on the project CDK bootstrap version parameter (#45 #1)', () => {
+		const bootstrapParam = allowStatements.find(
+			(s) =>
+				s.Action?.includes('ssm:GetParameters') &&
+				[s.Resource]
+					.flat()
+					.includes(`arn:aws:ssm:eu-north-1:${ACCOUNT}:parameter/cdk-bootstrap/${CDK_QUALIFIER}/version`),
+		);
+		expect(bootstrapParam).toBeDefined();
+	});
+
+	it('authorizes *-resource actions against Resource: "*" rather than a resource ARN (#45 #8)', () => {
+		for (const action of STAR_RESOURCE_ACTIONS) {
+			const matching = allowStatements.filter((s) => s.Action?.includes(action));
+			expect(matching.length, `expected at least one Allow statement for ${action}`).toBeGreaterThan(0);
+			expect(
+				matching.every((s) => s.Resource === '*'),
+				`${action} must use Resource: '*' (AWS ignores resource ARNs for it)`,
+			).toBe(true);
+		}
+		const esm = allowStatements.find((s) => s.Sid === 'EventSourceMappings');
+		expect(esm?.Condition).toEqual({
+			ArnLikeIfExists: { 'lambda:FunctionArn': `arn:aws:lambda:eu-north-1:${ACCOUNT}:function:teleward-*` },
+		});
 	});
 });

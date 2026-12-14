@@ -31,6 +31,26 @@ export interface Harness {
 	close(): Promise<void>;
 }
 
+let cachedKeys:
+	| Promise<{
+			jwk: Awaited<ReturnType<typeof exportJWK>> & { kid: string; alg: string; use: string };
+			privateKey: CryptoKey;
+			foreignKey: CryptoKey;
+	  }>
+	| undefined;
+
+function testKeys() {
+	cachedKeys ??= (async () => {
+		const [{ publicKey, privateKey }, { privateKey: foreignKey }] = await Promise.all([
+			generateKeyPair('RS256'),
+			generateKeyPair('RS256'),
+		]);
+		const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
+		return { jwk, privateKey, foreignKey };
+	})();
+	return cachedKeys;
+}
+
 /** A real gateway on an ephemeral loopback port, verifying real RS256 tokens against a local key set. */
 export async function startGateway(
 	config: Partial<GatewayOptions['config']> = {},
@@ -40,9 +60,7 @@ export async function startGateway(
 	/** The consultation collaborators; the default refuses every consultation and has no transcoder. */
 	collaborators: Partial<Pick<GatewayOptions, 'authorizeConsultation' | 'spawnTranscoder'>> = {},
 ): Promise<Harness> {
-	const { publicKey, privateKey } = await generateKeyPair('RS256');
-	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
-	const { privateKey: foreignKey } = await generateKeyPair('RS256');
+	const { jwk, privateKey, foreignKey } = await testKeys();
 	const gateway = createGateway({
 		config: {
 			ingestToken: INGEST_TOKEN,
