@@ -28,7 +28,9 @@ beforeAll(async () => {
 			});
 			response.end('data: two\n\n');
 		} else if (request.url === '/graphql/slow') {
-			await new Promise<void>((resolve) => request.once('close', resolve));
+			if (!response.destroyed) {
+				await new Promise<void>((resolve) => response.once('close', resolve));
+			}
 			if (!response.writableEnded) response.end('late');
 		} else if (request.url === '/fhir/moved') {
 			response.writeHead(302, { location: '/fhir/elsewhere' }).end();
