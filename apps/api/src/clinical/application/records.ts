@@ -3,7 +3,7 @@ import type { Page, PageRequest } from '../../shared/paging.js';
 import type { ClinicalRepository } from './ports.js';
 
 /** How an update ended. A record nobody holds is `not-found`; one held at another version is `version-mismatch`. */
-export type UpdateOutcome<Rec> =
+type UpdateOutcome<Rec> =
 	| { outcome: 'updated'; record: Rec }
 	| { outcome: 'version-mismatch' }
 	| { outcome: 'not-found' };

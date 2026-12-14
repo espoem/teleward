@@ -2,7 +2,7 @@ import { and, eq, lt, sql } from 'drizzle-orm';
 import type { Database } from '../infrastructure/persistence/database.js';
 import { triageDailyUsage } from '../infrastructure/persistence/schema.js';
 
-export type QuotaTaken = { allowed: true; used: number } | { allowed: false; resetsAt: Date };
+type QuotaTaken = { allowed: true; used: number } | { allowed: false; resetsAt: Date };
 
 export interface DailyQuota {
 	/** Spends one request of the login's day, or says that the day's cap is used up. `subject` is the token's `sub`. */

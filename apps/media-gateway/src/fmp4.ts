@@ -22,7 +22,7 @@ export const DEFAULT_MAX_BOX_BYTES = 4 * 1024 * 1024;
  * not the per-message bookkeeping, so without merging, a million one-byte messages would pin hundreds of megabytes.
  * Merging copies at most one box (4 MiB) per this many messages.
  */
-export const COMPACT_AFTER_CHUNKS = 8192;
+const COMPACT_AFTER_CHUNKS = 8192;
 
 const HEADER_BYTES = 8;
 const IGNORED_TOP_LEVEL = new Set(['free', 'skip', 'mfra']);

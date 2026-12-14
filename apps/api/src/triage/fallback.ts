@@ -4,7 +4,7 @@ import { chat, type AnyTextAdapter, type StreamChunk } from '@tanstack/ai';
 type ChatOptions = Parameters<typeof chat>[0];
 
 /** Why a run did not start: every model was rate limited, or the models failed some other way. */
-export type RunFailure = 'rate-limited' | 'unavailable';
+type RunFailure = 'rate-limited' | 'unavailable';
 
 export type TriageRun =
 	| { ok: true; model: string; stream: AsyncGenerator<StreamChunk, void, undefined> }

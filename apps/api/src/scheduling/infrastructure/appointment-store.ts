@@ -32,7 +32,7 @@ type AppointmentRow = typeof appointments.$inferSelect;
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
 
-export function toRecord(row: AppointmentRow): AppointmentRecord {
+function toRecord(row: AppointmentRow): AppointmentRecord {
 	return {
 		id: row.id,
 		patientId: row.patientId,

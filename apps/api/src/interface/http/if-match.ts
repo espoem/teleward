@@ -13,7 +13,7 @@ export type IfMatch =
 
 const VERSION_TAG = /^[1-9][0-9]{0,8}$/;
 /** A header longer than this is not a list of version tags this api issued (one tag is a few bytes). */
-export const MAX_IF_MATCH_LENGTH = 1024;
+const MAX_IF_MATCH_LENGTH = 1024;
 
 const isWhitespace = (char: string | undefined) => char === ' ' || char === '\t';
 /** etagc: %x21, %x23-7E and obs-text (%x80-FF). The closing quote (%x22) and controls are not. */
