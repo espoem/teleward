@@ -26,7 +26,7 @@ import { LiveStream } from './stream.js';
 import { serveUpload, type SpawnTranscoder, type UploadHandle } from './upload.js';
 
 /** The SMART scope a viewer's access token must carry; the same one the api asks of a clinician. */
-export const VIEWER_SCOPE = 'user/*.read';
+const VIEWER_SCOPE = 'user/*.read';
 
 /** A producer sends ffmpeg's stdout in chunks of at most a few tens of kilobytes. */
 const MAX_PRODUCER_MESSAGE_BYTES = 1024 * 1024;

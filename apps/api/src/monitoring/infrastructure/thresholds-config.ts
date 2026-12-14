@@ -14,7 +14,7 @@ import * as z from 'zod/mini';
 
 const Limit = z.number().check(z.gte(BOUND_RANGE.min), z.lte(BOUND_RANGE.max));
 
-export const ThresholdSchema = z
+const ThresholdSchema = z
 	.strictObject({
 		code: z.string().check(z.trim(), z.minLength(1), z.maxLength(200), z.regex(/^[^\p{Cc}]+$/u)),
 		unit: z.enum(THRESHOLD_UNITS),

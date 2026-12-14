@@ -10,8 +10,7 @@ import { appendWardEvent } from './ward-log.js';
 type AlertRow = typeof monitoringAlerts.$inferSelect;
 
 /** The CHECK constraint on `severity` keeps the column inside the Alert severities. */
-export const alertToDomain = (row: AlertRow): Alert =>
-	Object.freeze({ ...row, severity: row.severity as Alert['severity'] });
+const alertToDomain = (row: AlertRow): Alert => Object.freeze({ ...row, severity: row.severity as Alert['severity'] });
 
 export function createMonitoringStore(db: Database): MonitoringStore {
 	return {

@@ -31,7 +31,7 @@ import { createTriageTools } from './tools.js';
 type OpenRouterModel = Parameters<typeof createOpenRouterText>[0];
 
 /** The path of the assistant's chat: one conversation about one Appointment of the clinician's Station. */
-export const TRIAGE_PATH = triagePath(':id');
+const TRIAGE_PATH = triagePath(':id');
 
 const AppointmentId = z.uuid();
 const SUBJECT = /^[\x21-\x7e]{1,128}$/;

@@ -3,7 +3,7 @@ import { useLocale } from '~/i18n';
 import { BedTile } from './bed-tile';
 import { PatientTile } from './patient-tile';
 
-export interface GridBed {
+interface GridBed {
 	streamId: string;
 	number: number;
 }
