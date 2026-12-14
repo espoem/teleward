@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { matchRoutes, type RouteObject } from 'react-router';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +13,7 @@ import routes from './routes';
 let api: Server;
 let apiUrl: string;
 let seen: { method?: string; url?: string; headers: IncomingMessage['headers']; body: string };
+let releaseSecondEvent: (() => void) | undefined;
 
 beforeAll(async () => {
 	api = createServer(async (request, response) => {
@@ -23,11 +23,13 @@ beforeAll(async () => {
 		if (request.url === '/stations/events') {
 			response.writeHead(200, { 'content-type': 'text/event-stream' });
 			response.write('data: one\n\n');
-			await sleep(300);
+			await new Promise<void>((resolve) => {
+				releaseSecondEvent = resolve;
+			});
 			response.end('data: two\n\n');
 		} else if (request.url === '/graphql/slow') {
-			await sleep(1_000);
-			response.end('late');
+			await new Promise<void>((resolve) => request.once('close', resolve));
+			if (!response.writableEnded) response.end('late');
 		} else if (request.url === '/fhir/moved') {
 			response.writeHead(302, { location: '/fhir/elsewhere' }).end();
 		} else if (request.url === '/graphql/gzip') {
@@ -65,9 +67,9 @@ describe('the api proxy of the web server', () => {
 	it('streams an SSE answer event by event', async () => {
 		const response = await forwardToApi(fromBrowser('/stations/events'), apiUrl);
 		const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-		const started = Date.now();
+		// Reading the first event before releasing the second proves the proxy streams instead of buffering.
 		expect((await reader.read()).value).toBe('data: one\n\n');
-		expect(Date.now() - started).toBeLessThan(250);
+		releaseSecondEvent?.();
 		expect((await reader.read()).value).toBe('data: two\n\n');
 	});
 
