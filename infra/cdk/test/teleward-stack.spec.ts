@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import {
 	BOUNDARY_POLICY_NAME as IAM_BOUNDARY,
 	CDK_QUALIFIER as IAM_QUALIFIER,
+	CFN_HANDLER_ACTIONS,
 	TOOLKIT_STACK_NAME as IAM_TOOLKIT,
 } from '../../../scripts/aws-oidc-policy.ts';
 import { MANAGED_OUTPUTS } from '../../../scripts/aws-teardown-core.ts';
@@ -240,6 +241,38 @@ describe('ECS Express Mode: web, api and media-gateway', () => {
 			]),
 		);
 		expect(env['DIRECTORY_API_URL']).toEqual({ 'Fn::GetAtt': [expect.stringMatching(/^Api/), 'Endpoint'] });
+	});
+
+	// Real ECS Express returns `Endpoint` with an `https://` prefix (`https://te-<id>.ecs.eu-north-1.on.aws`, #45 #7).
+	// Outputs and `DIRECTORY_API_URL` must use it as-is (no double scheme), while `VITE_MEDIA_GATEWAY_URL` must strip
+	// `https://` before prepending `wss://`.
+	it('handles the https:// scheme in Express Endpoint without double-prefixing (#45 #7)', () => {
+		const outputs = template.toJSON().Outputs as Record<string, { Value: unknown }>;
+		expect(outputs['WebUrl']?.Value).toEqual({ 'Fn::GetAtt': [expect.stringMatching(/^Web/), 'Endpoint'] });
+		expect(outputs['ApiUrl']?.Value).toEqual({ 'Fn::GetAtt': [expect.stringMatching(/^Api/), 'Endpoint'] });
+		expect(outputs['MediaGatewayUrl']?.Value).toEqual({
+			'Fn::GetAtt': [expect.stringMatching(/^MediaGateway/), 'Endpoint'],
+		});
+		const webEnv = Object.fromEntries(
+			byName('-web').Properties['PrimaryContainer']['Environment'].map((entry: { Name: string; Value: unknown }) => [
+				entry.Name,
+				entry.Value,
+			]),
+		);
+		expect(webEnv['VITE_MEDIA_GATEWAY_URL']).toEqual({
+			'Fn::Join': [
+				'',
+				[
+					'wss://',
+					{
+						'Fn::Select': [
+							1,
+							{ 'Fn::Split': ['https://', { 'Fn::GetAtt': [expect.stringMatching(/^MediaGateway/), 'Endpoint'] }] },
+						],
+					},
+				],
+			],
+		});
 	});
 
 	it('keeps a CloudWatch log group of one day per service, so a teardown leaves none', () => {
@@ -600,5 +633,14 @@ describe('the permissions boundary and the project bootstrap', () => {
 		expect(JSON.stringify(grace.toJSON())).toContain('2026-12-04T14:00:00Z');
 		expect(JSON.stringify(done.toJSON())).toContain('2026-12-04T11:00:00Z');
 		expect(() => synth({ graceHours: '4' })).toThrow(/./);
+	});
+
+	it('covers every synthesized CloudFormation resource type in CFN_HANDLER_ACTIONS (#45 #2)', () => {
+		const synthesizedTypes = new Set<string>();
+		for (const t of [template, registryTemplate]) {
+			for (const resource of values(t.toJSON()['Resources'])) synthesizedTypes.add(resource.Type);
+		}
+		const uncovered = [...synthesizedTypes].filter((type) => !(type in CFN_HANDLER_ACTIONS)).toSorted();
+		expect(uncovered).toEqual([]);
 	});
 });
