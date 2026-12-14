@@ -128,11 +128,11 @@ The web app's tokens, shell and status marks are covered by unit tests, two desi
 
 ```sh
 pnpm nx run web:test                                         # contrast table for both themes, tokens-only check, shell and sign-out seams
-.claude/skills/impeccable/scripts/impeccable detect apps/web/app    # design anti-patterns; exit 2 means findings (add --sarif for the CI format)
+.agents/skills/impeccable/scripts/impeccable detect apps/web/app    # design anti-patterns; exit 2 means findings (add --sarif for the CI format)
 pnpm exec modern-web-guidance legacy-scan apps/web/app --json       # legacy web platform patterns; "totalFindings" must be 0
 ```
 
-The first run of the `impeccable` launcher downloads its engine (version in `.claude/skills/impeccable/scripts/VERSION`) from GitHub Releases and verifies it against `engine-checksums.txt`; the same two scans run in `.github/workflows/design.yml`.
+The first run of the `impeccable` launcher downloads its engine (version in `.agents/skills/impeccable/scripts/VERSION`) from GitHub Releases and verifies it against `engine-checksums.txt`; the same two scans run in `.github/workflows/design.yml`.
 
 Preview a theme without changing the operating system: in the browser console on the signed-in page run `document.documentElement.dataset.theme = 'dark'` (or `'light'`; `delete document.documentElement.dataset.theme` returns to the system setting). The sign-in flow needs the stack and `pnpm identity:bootstrap` (see `docs/runbooks/identity.md`); with floci's hosted login the seeded `doctor`, `nurse` and `patient` users show the clinician shell twice and the no-access notice once.
 
