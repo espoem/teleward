@@ -90,7 +90,7 @@ async function readQueue(db: Executor & Pick<Database, 'select'>, stationId: str
 	}));
 }
 
-function transactionOf(tx: Pick<Database, 'select' | 'insert' | 'update'>): SchedulingTx {
+function transactionOf(tx: Pick<Database, 'select' | 'insert' | 'update' | 'execute'>): SchedulingTx {
 	const publish = async (stationId: string, eventType: string, payload: (seq: number) => unknown) => {
 		const seq = await nextWaitingRoomSeq(tx, stationId);
 		await insertWaitingRoomEvent(tx, stationId, seq, eventType, payload(seq));
