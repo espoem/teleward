@@ -69,7 +69,7 @@ export function transcodeArgs(container: UploadContainer, maxSeconds: number): s
 	return [...input, '-vf', filter, '-threads', '2', '-t', String(maxSeconds), ...encodeArgs('360p')];
 }
 
-export interface UploadLimits {
+interface UploadLimits {
 	/** Average bytes per second over a five second window. More closes the upload with 1008. */
 	maxBytesPerSecond: number;
 	/** No first bytes (twelve are needed to tell the container) after this long closes the upload. */
@@ -151,6 +151,10 @@ export function serveUpload({
 	};
 
 	// Without a first fragment ffmpeg may wait for more input forever, so silence is measured here, not trusted to it.
+	const watchdogMs = Math.min(
+		WATCHDOG_MS,
+		Math.max(10, Math.floor(Math.min(limits.firstBytesMs, limits.firstFragmentMs, limits.stallMs) / 2)),
+	);
 	const watchdog = setInterval(() => {
 		if (!transcoder) {
 			// A socket that connects and sends nothing, or a byte now and then, holds an upload slot and displaces the real one.
@@ -165,7 +169,7 @@ export function serveUpload({
 			logger.warn({ published, silentForMs: Math.round(silentFor) }, 'upload produced no media');
 			close(CLOSE_INTERNAL_ERROR, published ? 'upload stalled' : 'no media');
 		}
-	}, WATCHDOG_MS);
+	}, watchdogMs);
 	watchdog.unref();
 	const lifetime = setTimeout(() => {
 		logger.info({ maxSeconds: limits.maxSeconds }, 'upload reached its time limit');

@@ -37,7 +37,7 @@ export const APPOINTMENT_CAPABILITY = {
 	],
 } as const;
 
-export function appointmentToFhir(row: AppointmentRecord): fhir4.Appointment {
+function appointmentToFhir(row: AppointmentRecord): fhir4.Appointment {
 	return {
 		resourceType: 'Appointment',
 		id: row.id,

@@ -28,17 +28,41 @@ const markdown = new MarkdownIt();
 const markdownWithHtml = new MarkdownIt({ html: true });
 type Tokens = ReturnType<typeof markdown.parse>;
 
+export interface LinkScanStats {
+	steps: number;
+}
+
 /** Every link target in one Markdown text, from inline links, images and reference definitions. */
-export function linkTargets(text: string): string[] {
+export function linkTargets(text: string, stats?: LinkScanStats): string[] {
 	const targets: string[] = [];
 	const visit = (tokens: Tokens) => {
 		for (const token of tokens) {
+			if (stats) stats.steps += 1;
 			const href = token.attrGet('href') ?? token.attrGet('src');
 			if (typeof href === 'string') targets.push(href);
 			if (token.children) visit(token.children);
 		}
 	};
-	visit(markdown.parse(text, {}));
+	if (!stats) {
+		visit(markdown.parse(text, {}));
+		return targets;
+	}
+	const parser = new MarkdownIt();
+	const tokenize = parser.inline.tokenize.bind(parser.inline);
+	parser.inline.tokenize = (state) => {
+		const origGetRules = parser.inline.ruler.getRules.bind(parser.inline.ruler);
+		const wrapped = origGetRules('').map((rule) => (...args: Parameters<typeof rule>) => {
+			stats.steps += 1;
+			return rule(...args);
+		});
+		parser.inline.ruler.getRules = () => wrapped;
+		try {
+			return tokenize(state);
+		} finally {
+			parser.inline.ruler.getRules = origGetRules;
+		}
+	};
+	visit(parser.parse(text, {}));
 	return targets;
 }
 

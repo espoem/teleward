@@ -47,5 +47,5 @@ export function createAppStore(
 	return { store, stop: () => task.cancel() };
 }
 
-export type AppStore = ReturnType<typeof createAppStore>['store'];
+type AppStore = ReturnType<typeof createAppStore>['store'];
 export type RootState = ReturnType<AppStore['getState']>;

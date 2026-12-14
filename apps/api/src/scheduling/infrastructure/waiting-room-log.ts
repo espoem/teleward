@@ -1,10 +1,14 @@
 import { and, asc, eq, gt, gte, sql } from 'drizzle-orm';
 import type { Database } from '../../infrastructure/persistence/database.js';
+import type { PgNotifier } from '../../infrastructure/persistence/pg-notifier.js';
 import { schedulingWaitingRoomCounters, schedulingWaitingRoomEvents } from '../../infrastructure/persistence/schema.js';
 import type { EventLog } from '../../interface/sse/stream-hub.js';
 
+/** PostgreSQL LISTEN/NOTIFY channel for WaitingRoom events; payload is the Station id. */
+export const WAITING_ROOM_EVENTS_CHANNEL = 'teleward_waiting_room_events';
+
 /** A database or an open transaction: what the writers below need. */
-export type Executor = Pick<Database, 'insert' | 'select'>;
+export type Executor = Pick<Database, 'execute' | 'insert' | 'select'>;
 
 /**
  * Takes the next sequence number of a Station's WaitingRoom log. The counter row is incremented in the caller's
@@ -31,6 +35,7 @@ export async function insertWaitingRoomEvent(
 	payload: unknown,
 ): Promise<void> {
 	await tx.insert(schedulingWaitingRoomEvents).values({ stationId, seq, eventType, payload });
+	await tx.execute(sql`SELECT pg_notify(${WAITING_ROOM_EVENTS_CHANNEL}, ${stationId})`);
 }
 
 /** The newest sequence number of a Station's WaitingRoom log, `0` before its first event. */
@@ -43,8 +48,11 @@ export async function latestWaitingRoomSeq(db: Executor, stationId: string): Pro
 }
 
 /** The WaitingRoom log as the shared SSE hub reads it. The scope is the Station id. */
-export const waitingRoomLog = (db: Database): EventLog => ({
+export const waitingRoomLog = (db: Database, notifier?: PgNotifier): EventLog => ({
 	latestSeq: (scope) => latestWaitingRoomSeq(db, scope),
+	...(notifier
+		? { subscribe: (scope, onNotify) => notifier.subscribe(WAITING_ROOM_EVENTS_CHANNEL, scope, onNotify) }
+		: {}),
 	async eventsAfter(scope, after, { limit, since }) {
 		const rows = await db
 			.select({

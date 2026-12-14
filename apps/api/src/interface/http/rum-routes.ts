@@ -13,10 +13,10 @@ import { hasExponentialHistogram, MetricsBody, prepareMetrics, prepareTraces, Tr
 /** Largest accepted body. A batch of spans or one metrics export is a few kilobytes. */
 export const MAX_BODY_BYTES = 64 * 1024;
 /** Requests per client per minute. A site behind one NAT shares the bucket (docs/adr/0013). */
-export const DEFAULT_RATE_PER_MINUTE = 600;
+const DEFAULT_RATE_PER_MINUTE = 600;
 const LOG_INTERVAL_MS = 60_000;
 
-export type RejectReason = 'content_type' | 'schema' | 'exponential_histogram' | 'timestamp' | 'spans_invalid';
+type RejectReason = 'content_type' | 'schema' | 'exponential_histogram' | 'timestamp' | 'spans_invalid';
 
 /** `OTEL_EXPORTER_OTLP_ENDPOINT` as the collector base: the `/v1/traces` suffix the api's own exporter accepts is dropped. */
 export function collectorBase(endpoint: string): URL {

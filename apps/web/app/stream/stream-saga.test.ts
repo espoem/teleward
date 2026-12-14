@@ -61,11 +61,11 @@ const deps = (): StreamDeps => ({
 		players.push(player);
 		return player;
 	},
-	backoff: { initialDelay: 10, maxDelay: 20 },
-	healthyAfterMs: 100,
+	backoff: { initialDelay: 5, maxDelay: 10 },
+	healthyAfterMs: 25,
 });
 
-const HEALTHY_MS = 130;
+const HEALTHY_MS = 40;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const status = () => selectStream(app.store.getState(), 'bed-1');
@@ -228,7 +228,7 @@ describe('the stream saga', () => {
 		app.store.dispatch(watchStopped({ streamId: 'bed-1' }));
 		await until(() => players[0]!.destroyed, 'the player to be destroyed');
 		await until(() => sockets[0]!.readyState === sockets[0]!.CLOSED, 'the socket to close');
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(sockets).toHaveLength(1);
 		expect(app.store.getState().streams['bed-1']).toBeUndefined();
 	});
@@ -238,7 +238,7 @@ describe('the stream saga', () => {
 		app.store.dispatch(watchStopped({ streamId: 'bed-1' }));
 		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));
 		await until(() => sockets.length >= 1, 'a connection');
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(status().status).toBe('buffering');
 		expect(players.at(-1)!.destroyed).toBe(false);
 		sockets.at(-1)!.send(encodeViewerMessage({ type: 'stream', codec: CODEC }));
@@ -329,7 +329,7 @@ describe('the stream saga', () => {
 		players[0]!.fire('playing');
 		await until(() => status().status === 'live', 'live');
 		app.store.dispatch(watchRequested({ streamId: 'bed-1' }));
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(sockets).toHaveLength(1);
 		expect(players).toHaveLength(1);
 		// The duplicate request does not knock a live Stream back to buffering.

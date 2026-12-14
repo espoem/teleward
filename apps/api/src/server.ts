@@ -6,6 +6,7 @@ import { DEFAULT_THRESHOLDS } from '@teleward/domain';
 import type { AccessTokenVerifier } from '@teleward/identity';
 import { withLinkedPatient } from './identity/linked-patient.js';
 import { createDatabase } from './infrastructure/persistence/database.js';
+import { createPgNotifier, type PgNotifier } from './infrastructure/persistence/pg-notifier.js';
 import { createRumRouter } from './interface/http/rum-routes.js';
 import { createClinicalModule } from './clinical/module.js';
 import { registerFhirRoutes } from './clinical/interface/fhir.js';
@@ -118,8 +119,10 @@ export function createExpressApp(options: ApiServerOptions): Express {
 		// Clinicians read with user/*.read and write with user/*.write; patients hold patient/*.read and see only
 		// their own Patient (see compartment.ts).
 		const db = createDatabase(pool);
-		const scheduling = createSchedulingModule(pool, options.scheduling);
-		const monitoringModule = createMonitoringModule(db, monitoring);
+		const notifier = createPgNotifier(pool);
+		app.locals['pgNotifier'] = notifier;
+		const scheduling = createSchedulingModule(pool, { ...options.scheduling, notifier });
+		const monitoringModule = createMonitoringModule(db, monitoring, notifier);
 		const clinical = createClinicalModule(db, {
 			recordObservation: (values) => recordObservation(monitoringModule.store, monitoringModule.config, values),
 		});
@@ -164,6 +167,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
 		endStreams: () => {
 			(app.locals['wardStreams'] as WardStreams | undefined)?.endAll();
 			(app.locals['triageStreams'] as TriageStreams | undefined)?.endAll();
+			void (app.locals['pgNotifier'] as PgNotifier | undefined)?.close();
 		},
 	});
 }

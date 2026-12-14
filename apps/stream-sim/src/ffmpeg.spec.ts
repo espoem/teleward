@@ -1,7 +1,50 @@
 import { readFileSync } from 'node:fs';
-import { FFMPEG_IMAGE, ffmpegArgs, RENDITION_PROFILES } from './ffmpeg.js';
+import { Readable } from 'node:stream';
+import type { Rendition, StreamId } from '@teleward/media-protocol';
+import { createFanoutSpawner, FFMPEG_IMAGE, ffmpegArgs, RENDITION_PROFILES, type FfmpegProcess } from './ffmpeg.js';
 
 const dockerfile = readFileSync(new URL('../../../deploy/stream-sim.Dockerfile', import.meta.url), 'utf8');
+
+function box(type: string, payload: string): Buffer {
+	const body = Buffer.from(payload);
+	const header = Buffer.alloc(8);
+	header.writeUInt32BE(8 + body.length, 0);
+	header.write(type, 4, 4, 'latin1');
+	return Buffer.concat([header, body]);
+}
+
+interface FakeRaw {
+	rendition: Rendition;
+	stdout: Readable;
+	stopped: number;
+	finish: () => void;
+}
+
+function fakeRawSpawner() {
+	const spawned: FakeRaw[] = [];
+	const spawn = (_streamId: StreamId, rendition: Rendition): FfmpegProcess => {
+		const stdout = new Readable({ read() {} });
+		const { promise: exited, resolve: finish } = Promise.withResolvers<void>();
+		const record: FakeRaw = { rendition, stdout, stopped: 0, finish };
+		spawned.push(record);
+		return {
+			stdout,
+			exited,
+			stop() {
+				record.stopped += 1;
+				stdout.destroy();
+				finish();
+			},
+		};
+	};
+	return { spawn, spawned };
+}
+
+function collect(stream: Readable): Buffer[] {
+	const chunks: Buffer[] = [];
+	stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+	return chunks;
+}
 
 describe('FFMPEG_IMAGE', () => {
 	it('is pinned by a sha256 digest', () => {
@@ -46,5 +89,94 @@ describe('ffmpegArgs', () => {
 
 	it('runs in real time, so late joiners see a live Stream rather than a burst', () => {
 		expect(args).toContain('-re');
+	});
+});
+
+describe('createFanoutSpawner', () => {
+	it('spawns one encoder per rendition across four beds (2 encoders instead of 8)', async () => {
+		const { spawn, spawned } = fakeRawSpawner();
+		const fanout = createFanoutSpawner(spawn);
+		const beds: StreamId[] = ['bed-1', 'bed-2', 'bed-3', 'bed-4'];
+		const handles = beds.flatMap((bed) => [fanout(bed, '360p'), fanout(bed, '720p')]);
+
+		expect(spawned).toHaveLength(2);
+		expect(spawned.map((entry) => entry.rendition)).toEqual(['360p', '720p']);
+
+		for (const handle of handles) handle.stop();
+		await Promise.all(handles.map((handle) => handle.exited));
+		expect(spawned.every((entry) => entry.stopped === 1)).toBe(true);
+	});
+
+	it('replays ftyp+moov and latest moof+mdat to late joiners and survives split chunks', async () => {
+		const { spawn, spawned } = fakeRawSpawner();
+		const fanout = createFanoutSpawner(spawn);
+		const first = fanout('bed-1', '360p');
+		const firstChunks = collect(first.stdout);
+
+		const ftyp = box('ftyp', 'isom');
+		const moov = box('moov', 'track');
+		const gop1 = Buffer.concat([box('moof', 'seq1'), box('mdat', 'frame1')]);
+		const gop2 = Buffer.concat([box('moof', 'seq2'), box('mdat', 'frame2')]);
+
+		// Feed init + gop1 split across awkward byte boundaries.
+		const initial = Buffer.concat([ftyp, moov, gop1]);
+		spawned[0]!.stdout.push(initial.subarray(0, 5));
+		spawned[0]!.stdout.push(initial.subarray(5, 19));
+		spawned[0]!.stdout.push(initial.subarray(19));
+		await new Promise((resolve) => setImmediate(resolve));
+
+		// Late joiner connects after init + gop1 were already emitted.
+		const late = fanout('bed-2', '360p');
+		const lateChunks = collect(late.stdout);
+		spawned[0]!.stdout.push(gop2);
+		await new Promise((resolve) => setImmediate(resolve));
+
+		const expected = Buffer.concat([ftyp, moov, gop1, gop2]);
+		expect(Buffer.concat(firstChunks)).toEqual(expected);
+		expect(Buffer.concat(lateChunks)).toEqual(expected);
+		expect(spawned).toHaveLength(1);
+
+		first.stop();
+		await first.exited;
+		// Underlying encoder stays alive while bed-2 is still attached.
+		expect(spawned[0]!.stopped).toBe(0);
+
+		late.stop();
+		await late.exited;
+		expect(spawned[0]!.stopped).toBe(1);
+	});
+
+	it('notifies all subscribers when the underlying encoder exits and spawns a fresh one on reconnect', async () => {
+		const { spawn, spawned } = fakeRawSpawner();
+		const fanout = createFanoutSpawner(spawn);
+		const a = fanout('bed-1', '360p');
+		const b = fanout('bed-2', '360p');
+
+		spawned[0]!.finish();
+		await Promise.all([a.exited, b.exited]);
+
+		const c = fanout('bed-1', '360p');
+		expect(spawned).toHaveLength(2);
+		c.stop();
+		await c.exited;
+	});
+
+	it('falls back to raw pass-through when the encoder does not emit fMP4 boxes', async () => {
+		const { spawn, spawned } = fakeRawSpawner();
+		const fanout = createFanoutSpawner(spawn);
+		const a = fanout('bed-1', '360p');
+		const b = fanout('bed-2', '360p');
+		const chunksA = collect(a.stdout);
+		const chunksB = collect(b.stdout);
+
+		spawned[0]!.stdout.push(Buffer.from('raw-stream-payload'));
+		await new Promise((resolve) => setImmediate(resolve));
+
+		expect(Buffer.concat(chunksA).toString()).toBe('raw-stream-payload');
+		expect(Buffer.concat(chunksB).toString()).toBe('raw-stream-payload');
+
+		a.stop();
+		b.stop();
+		await Promise.all([a.exited, b.exited]);
 	});
 });

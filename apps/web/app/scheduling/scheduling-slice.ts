@@ -31,7 +31,7 @@ export type SchedulingAnnouncement =
 
 type NewAnnouncement = SchedulingAnnouncement extends infer A ? (A extends unknown ? Omit<A, 'key'> : never) : never;
 
-export interface SchedulingState {
+interface SchedulingState {
 	booking: {
 		phase: 'idle' | 'submitting' | 'booked' | 'failed';
 		booked: BookedAppointment | undefined;

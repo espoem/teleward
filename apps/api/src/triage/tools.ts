@@ -26,7 +26,7 @@ const DEFAULT_OBSERVATIONS = 5;
 const MAX_TEXT = 200;
 
 /** The refusal texts are fixed codes: a tool result goes back to the model, and nothing of the request is echoed. */
-export type ToolRefusal = 'invalid-input' | 'not-in-focus' | 'not-available' | 'not-proposed' | 'stale';
+type ToolRefusal = 'invalid-input' | 'not-in-focus' | 'not-available' | 'not-proposed' | 'stale';
 
 export type AssignUrgencyResult =
 	| { status: 'applied'; appointmentId: string; urgency: TriageUrgency }
