@@ -18,7 +18,7 @@ export interface AlertView {
 	acknowledgedAt: string | null;
 }
 
-export interface VitalReading {
+interface VitalReading {
 	code: string;
 	value: string;
 	unit: string | null;
@@ -35,7 +35,7 @@ export type Announcement =
 
 type NewAnnouncement = Announcement extends infer A ? (A extends unknown ? Omit<A, 'key'> : never) : never;
 
-export interface MonitoringState {
+interface MonitoringState {
 	stationId: string | undefined;
 	connection: Connection;
 	/** The Alerts could not be loaded over GraphQL; what is shown came from the stream only. */

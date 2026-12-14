@@ -1,7 +1,7 @@
 name: design
 
 # Design and web-platform scans of the web app (docs/adr/0005-visual-world-and-design-tokens.md).
-#   impeccable: engine 0.1.31, pinned by .claude/skills/impeccable/scripts/VERSION and checksum-verified
+#   impeccable: engine 0.1.31, pinned by .agents/skills/impeccable/scripts/VERSION and checksum-verified
 #     against engine-checksums.txt before it runs. Findings go to code scanning as SARIF.
 #   modern-web-guidance legacy-scan: 1.0.2, pinned in package.json and pnpm-lock.yaml. The tool prints JSON, not
 #     SARIF, so it gates the job instead of uploading.
@@ -38,7 +38,7 @@ jobs:
       - name: Detect design anti-patterns
         id: detect
         continue-on-error: true
-        run: .claude/skills/impeccable/scripts/impeccable detect --sarif apps/web/app > impeccable.sarif
+        run: .agents/skills/impeccable/scripts/impeccable detect --sarif apps/web/app > impeccable.sarif
       # Fork pull requests get a read-only token, so the upload would fail; the detect step still gates them.
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && hashFiles('impeccable.sarif') != '' }}

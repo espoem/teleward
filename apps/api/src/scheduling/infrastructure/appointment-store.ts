@@ -32,7 +32,7 @@ type AppointmentRow = typeof appointments.$inferSelect;
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
 
-export function toRecord(row: AppointmentRow): AppointmentRecord {
+function toRecord(row: AppointmentRow): AppointmentRecord {
 	return {
 		id: row.id,
 		patientId: row.patientId,
@@ -90,7 +90,7 @@ async function readQueue(db: Executor & Pick<Database, 'select'>, stationId: str
 	}));
 }
 
-function transactionOf(tx: Pick<Database, 'select' | 'insert' | 'update'>): SchedulingTx {
+function transactionOf(tx: Pick<Database, 'select' | 'insert' | 'update' | 'execute'>): SchedulingTx {
 	const publish = async (stationId: string, eventType: string, payload: (seq: number) => unknown) => {
 		const seq = await nextWaitingRoomSeq(tx, stationId);
 		await insertWaitingRoomEvent(tx, stationId, seq, eventType, payload(seq));

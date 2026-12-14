@@ -19,7 +19,7 @@ function linkError(field: HTMLElement, shown: boolean): void {
 }
 
 /** Whether the visual error of this field is shown: `:user-invalid`, or a failed submit of the form. */
-export function errorShown(field: Element): boolean {
+function errorShown(field: Element): boolean {
 	const attempted = field.closest('form')?.dataset['attempted'] === 'true';
 	try {
 		return field.matches(':user-invalid') || (attempted && field.matches(':invalid'));
@@ -29,7 +29,7 @@ export function errorShown(field: Element): boolean {
 	}
 }
 
-export function syncField(field: Element): void {
+function syncField(field: Element): void {
 	if (!(field instanceof HTMLElement) || !field.matches(FIELDS)) return;
 	const shown = errorShown(field);
 	field.setAttribute('aria-invalid', String(shown));

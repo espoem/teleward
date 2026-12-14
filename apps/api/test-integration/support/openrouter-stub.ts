@@ -11,7 +11,7 @@ const fixture = (name: string): string =>
 	readFileSync(new URL(`../../test/fixtures/openrouter/${name}`, import.meta.url), 'utf8');
 
 /** What the stub answers to one request. */
-export type StubReply =
+type StubReply =
 	/** A recorded SSE stream. `{{appointmentId}}` in it becomes the Appointment the test names. */
 	| { kind: 'stream'; name: 'tool-call.sse' | 'answer-after-tool.sse'; appointmentId?: string }
 	/** The recorded 429 of a rate-limited free model. */
@@ -33,7 +33,7 @@ export type StubReply =
 	/** A chunk of text every `everyMs`, for as long as the client listens: an answer that never ends. */
 	| { kind: 'text-trickle'; everyMs: number };
 
-export interface RecordedRequest {
+interface RecordedRequest {
 	model: string;
 	/** The `messages` of the request as the model saw them. */
 	messages: readonly { role: string; content?: unknown; tool_calls?: unknown }[];

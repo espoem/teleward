@@ -91,3 +91,76 @@ describe('an SSE request continues the trace of the browser', () => {
 		expect(span!.parentSpanContext).toBeUndefined();
 	});
 });
+
+describe('push-mode EventLog (LISTEN/NOTIFY)', () => {
+	let server: Server;
+
+	afterEach(async () => {
+		if (!server) return;
+		server.closeAllConnections();
+		await new Promise((resolve) => server.close(resolve));
+	});
+
+	it('delivers notified events immediately without polling and issues 0 idle DB queries across heartbeats', async () => {
+		let eventsAfterCalls = 0;
+		const stored: { seq: number; eventType: string; payload: unknown }[] = [];
+		const listeners = new Set<() => void>();
+		const pushLog: EventLog = {
+			latestSeq: async () => stored.at(-1)?.seq ?? 0,
+			eventsAfter: async (_scope, after) => {
+				eventsAfterCalls += 1;
+				return stored.filter((e) => e.seq > after);
+			},
+			subscribe: (_scope, onNotify) => {
+				listeners.add(onNotify);
+				return () => listeners.delete(onNotify);
+			},
+		};
+
+		// Long pollMs (5s) proves delivery does not wait for polling; short heartbeatMs (40ms) exercises idle heartbeats.
+		const hub = createStreamHub({ pollMs: 5000, heartbeatMs: 40 });
+		const app = express();
+		app.get('/events', (req, res) => {
+			void hub.serve(req, res, { log: pushLog, scope: 'icu-1', group: 'ward' });
+		});
+		server = app.listen(0, '127.0.0.1');
+		await new Promise((resolve) => server.once('listening', resolve));
+		const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/events`;
+
+		const controller = new AbortController();
+		const response = await fetch(url, { signal: controller.signal });
+		expect(response.status).toBe(200);
+		const reader = response.body!.getReader();
+		const decoder = new TextDecoder();
+		let text = '';
+		const readUntil = async (needle: string) => {
+			const deadline = Date.now() + 2000;
+			while (!text.includes(needle)) {
+				if (Date.now() > deadline) throw new Error(`timed out waiting for ${needle} in ${JSON.stringify(text)}`);
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				text += decoder.decode(chunk.value, { stream: true });
+			}
+		};
+
+		// Wait for at least two idle heartbeats; only the single initial drain query should have run.
+		await readUntil(': heartbeat\n\n');
+		const callsAfterFirstHeartbeat = eventsAfterCalls;
+		expect(callsAfterFirstHeartbeat).toBe(1);
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		expect(eventsAfterCalls).toBe(1);
+
+		// Push an event and notify: it must arrive well under pollMs (5000ms).
+		stored.push({ seq: 1, eventType: 'observation', payload: { value: 88 } });
+		const notifiedAt = Date.now();
+		for (const notify of listeners) notify();
+		await readUntil('event: observation\n');
+		expect(Date.now() - notifiedAt).toBeLessThan(1000);
+		expect(eventsAfterCalls).toBe(2);
+
+		controller.abort();
+		const deadline = Date.now() + 1000;
+		while (listeners.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+		expect(listeners.size).toBe(0);
+	});
+});

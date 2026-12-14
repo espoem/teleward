@@ -37,7 +37,7 @@ const Claims = z.object({
 const rationaleHash = (rationale: string): string => createHash('sha256').update(rationale).digest('hex');
 
 /** What a verified token says about the case, whatever call it is presented with. */
-export interface ProposalFacts {
+interface ProposalFacts {
 	id: string;
 	appointmentId: string;
 	urgency: number;
