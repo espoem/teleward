@@ -69,7 +69,7 @@ export function transcodeArgs(container: UploadContainer, maxSeconds: number): s
 	return [...input, '-vf', filter, '-threads', '2', '-t', String(maxSeconds), ...encodeArgs('360p')];
 }
 
-export interface UploadLimits {
+interface UploadLimits {
 	/** Average bytes per second over a five second window. More closes the upload with 1008. */
 	maxBytesPerSecond: number;
 	/** No first bytes (twelve are needed to tell the container) after this long closes the upload. */

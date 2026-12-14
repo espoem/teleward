@@ -18,9 +18,6 @@
 		},
 		{
 			"path": "../../packages/monitoring-protocol"
-		},
-		{
-			"path": "../../packages/domain"
 		}
 	]
 }

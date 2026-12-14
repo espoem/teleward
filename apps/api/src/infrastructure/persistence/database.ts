@@ -47,8 +47,8 @@ const schema = {
 	users,
 };
 
-export const relations = defineRelations(schema);
-export type DatabaseRelations = ExtractTablesWithRelations<{}, typeof schema>;
+const relations = defineRelations(schema);
+type DatabaseRelations = ExtractTablesWithRelations<{}, typeof schema>;
 export type Database = NodePgDatabase<DatabaseRelations>;
 
 /** A deployment sets PGHOST, PGUSER, PGDATABASE and PGPASSWORD instead of one URL; node-postgres reads them itself. */

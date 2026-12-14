@@ -27,7 +27,7 @@ export interface PatientsPage {
 	next: string | undefined;
 }
 
-export const PAGE_SIZE = 20;
+const PAGE_SIZE = 20;
 
 /** Fetches one page of the Patients connection with the user's access token. Throws on any failure. */
 export async function fetchPatients(accessToken: string, after?: string): Promise<PatientsPage> {
