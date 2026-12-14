@@ -669,6 +669,7 @@ jobs:
   ci-gate:
     name: ci gate
     needs:
+      - changes
       - checks
       - zizmor
       - integration
