@@ -1,6 +1,6 @@
 import { and, count, desc, eq, ilike, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
-import type { Compartment } from '@teleward/domain';
+import type { Compartment, VersionMatch } from '@teleward/domain';
 import { toPage, type Page, type PageRequest } from '../../shared/paging.js';
 import type { Database } from '../../infrastructure/persistence/database.js';
 import { escapeLike } from '../../infrastructure/persistence/like.js';
@@ -13,7 +13,6 @@ import type {
 	PatientFilter,
 } from '../application/ports.js';
 import { encounterToDomain, observationToDomain, patientToDomain } from './record-mappers.js';
-import type { VersionMatch } from '@teleward/domain';
 
 interface ClinicalTable extends PgTable {
 	id: PgColumn;
@@ -49,8 +48,12 @@ function createRepository<Row, Rec extends { id: string }, New, Filter>(
 			const [row] = await select().where(and(eq(table.id, id), inCompartment(compartment)));
 			return row ? toDomain(row) : undefined;
 		},
-		async exists(id) {
-			const rows = await db.select({ id: table.id }).from(table).where(eq(table.id, id)).limit(1);
+		async exists(id, compartment) {
+			const rows = await db
+				.select({ id: table.id })
+				.from(table)
+				.where(and(eq(table.id, id), inCompartment(compartment)))
+				.limit(1);
 			return rows.length > 0;
 		},
 		async page(filter, compartment, { size, after }: PageRequest): Promise<Page<Rec>> {
@@ -76,14 +79,18 @@ function createRepository<Row, Rec extends { id: string }, New, Filter>(
 				.returning();
 			return toDomain(row as unknown as Row);
 		},
-		async update(id, values, match: VersionMatch) {
+		async update(id, values, match: VersionMatch, compartment) {
 			// `If-Match` held no strong tag this api issues, so no version can match.
 			if (match.kind === 'versions' && match.versions.length === 0) return undefined;
 			const rows = await db
 				.update(table)
 				.set({ ...(values as Record<string, unknown>), version: sql`${table.version} + 1`, updatedAt: new Date() })
 				.where(
-					and(eq(table.id, id), match.kind === 'versions' ? inArray(table.version, [...match.versions]) : undefined),
+					and(
+						eq(table.id, id),
+						inCompartment(compartment),
+						match.kind === 'versions' ? inArray(table.version, [...match.versions]) : undefined,
+					),
 				)
 				.returning();
 			const row = rows[0] as unknown as Row | undefined;

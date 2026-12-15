@@ -56,13 +56,45 @@ export type NewObservation = Pick<
 	'patientId' | 'encounterId' | 'code' | 'value' | 'unit' | 'status' | 'effectiveAt'
 >;
 
-/** A period that ends before it starts is no period. A missing end or start is open. */
+/** A period that ends before it starts (or has an invalid date) is no period. A missing end or start is open. */
 export function periodEndsBeforeStart(
 	start: string | Date | null | undefined,
 	end: string | Date | null | undefined,
 ): boolean {
 	if (start == null || end == null) return false;
-	return new Date(end).getTime() < new Date(start).getTime();
+	const startMs = new Date(start).getTime();
+	const endMs = new Date(end).getTime();
+	if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return true;
+	return endMs < startMs;
+}
+
+/** Validates Encounter period/status consistency: endedAt requires startedAt, end >= start, and an open startedAt cannot be finished. */
+export function isValidEncounterPeriod(
+	status: EncounterStatus,
+	startedAt: Date | null | undefined,
+	endedAt: Date | null | undefined,
+): boolean {
+	if (endedAt != null && startedAt == null) return false;
+	if (status === 'finished' && startedAt != null && endedAt == null) return false;
+	return !periodEndsBeforeStart(startedAt, endedAt);
+}
+
+/** Discriminated representation of an Observation's value: either a finite quantity with unit, free text, or invalid. */
+export type ObservationValue =
+	| { readonly kind: 'quantity'; readonly value: number; readonly unit: string }
+	| { readonly kind: 'text'; readonly value: string }
+	| { readonly kind: 'invalid'; readonly value: string; readonly unit: string };
+
+const FINITE_DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+export function observationValueOf(observation: Pick<Observation, 'value' | 'unit'>): ObservationValue {
+	if (observation.unit === null) return { kind: 'text', value: observation.value };
+	const trimmed = observation.value.trim();
+	const numeric = FINITE_DECIMAL.test(trimmed) ? Number(trimmed) : Number.NaN;
+	if (!Number.isFinite(numeric)) {
+		return { kind: 'invalid', value: observation.value, unit: observation.unit };
+	}
+	return { kind: 'quantity', value: numeric, unit: observation.unit };
 }
 
 /**
@@ -70,7 +102,6 @@ export function periodEndsBeforeStart(
  * (no unit), or a text that is no finite number, is no reading.
  */
 export function readingOf(observation: Pick<Observation, 'value' | 'unit'>): number | undefined {
-	if (observation.unit === null) return undefined;
-	const reading = Number(observation.value);
-	return Number.isFinite(reading) ? reading : undefined;
+	const parsed = observationValueOf(observation);
+	return parsed.kind === 'quantity' ? parsed.value : undefined;
 }

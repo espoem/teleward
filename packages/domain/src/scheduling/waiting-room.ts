@@ -2,9 +2,11 @@
 // the one that has waited longer, then the smaller id (so two arrivals in the same millisecond keep a fixed order).
 // Position 1 is the head of the queue, the next patient to be called.
 
+import type { TriageUrgency } from './triage.js';
+
 export interface WaitingEntry {
 	readonly appointmentId: string;
-	readonly urgency: number;
+	readonly urgency: TriageUrgency;
 	readonly arrivedAt: Date;
 }
 

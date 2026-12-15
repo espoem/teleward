@@ -1,4 +1,4 @@
-import type { Compartment, VersionMatch } from '@teleward/domain';
+import { ALL_RECORDS, type Compartment, type VersionMatch } from '@teleward/domain';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClinicalRepository } from './ports.js';
 import { recordsOver } from './records.js';
@@ -26,7 +26,7 @@ function repository(overrides: Partial<Repo> = {}): Repo {
 describe('recordsOver', () => {
 	it('updates a record the repository matched', async () => {
 		const records = recordsOver(repository({ update: async () => ({ id: 'a', version: 2 }) }));
-		await expect(records.update('a', { name: 'x' }, any)).resolves.toEqual({
+		await expect(records.update('a', { name: 'x' }, any, ALL_RECORDS)).resolves.toEqual({
 			outcome: 'updated',
 			record: { id: 'a', version: 2 },
 		});
@@ -36,10 +36,10 @@ describe('recordsOver', () => {
 		const held = recordsOver(repository({ exists: async () => true }));
 		const gone = recordsOver(repository({ exists: async () => false }));
 
-		await expect(held.update('a', { name: 'x' }, { kind: 'versions', versions: [1] })).resolves.toEqual({
+		await expect(held.update('a', { name: 'x' }, { kind: 'versions', versions: [1] }, ALL_RECORDS)).resolves.toEqual({
 			outcome: 'version-mismatch',
 		});
-		await expect(gone.update('a', { name: 'x' }, any)).resolves.toEqual({ outcome: 'not-found' });
+		await expect(gone.update('a', { name: 'x' }, any, ALL_RECORDS)).resolves.toEqual({ outcome: 'not-found' });
 	});
 
 	it('passes the compartment to every read, so a record outside it is never returned', async () => {
@@ -52,6 +52,19 @@ describe('recordsOver', () => {
 		await expect(records.count({}, mine)).resolves.toBe(3);
 		expect(get).toHaveBeenCalledWith('a', mine);
 		expect(count).toHaveBeenCalledWith({}, mine);
+	});
+
+	it('passes the compartment to update and exists so out-of-compartment PUT returns not-found without oracle', async () => {
+		const update = vi.fn<Repo['update']>(async () => undefined);
+		const exists = vi.fn<Repo['exists']>(async () => false);
+		const records = recordsOver(repository({ update, exists }));
+		const mine: Compartment = { kind: 'patient', patientId: 'p-1' };
+
+		await expect(records.update('a', { name: 'x' }, { kind: 'versions', versions: [1] }, mine)).resolves.toEqual({
+			outcome: 'not-found',
+		});
+		expect(update).toHaveBeenCalledWith('a', { name: 'x' }, { kind: 'versions', versions: [1] }, mine);
+		expect(exists).toHaveBeenCalledWith('a', mine);
 	});
 
 	it('creates through the repository, or through the replacement a record kind with consequences supplies', async () => {

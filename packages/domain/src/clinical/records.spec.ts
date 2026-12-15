@@ -1,5 +1,11 @@
 import { observationRecorded } from './observation-recorded.js';
-import { periodEndsBeforeStart, readingOf, type Observation } from './records.js';
+import {
+	isValidEncounterPeriod,
+	observationValueOf,
+	periodEndsBeforeStart,
+	readingOf,
+	type Observation,
+} from './records.js';
 
 describe('readingOf', () => {
 	it.each([
@@ -36,6 +42,33 @@ describe('periodEndsBeforeStart', () => {
 	it('compares instants, not text: an offset moves the instant', () => {
 		expect(periodEndsBeforeStart('2026-12-03T10:00:00+02:00', '2026-12-03T09:00:00+00:00')).toBe(false);
 		expect(periodEndsBeforeStart('2026-12-03T10:00:00+00:00', '2026-12-03T11:00:00+02:00')).toBe(true);
+	});
+
+	it('treats invalid dates as invalid periods', () => {
+		expect(periodEndsBeforeStart('not-a-date', '2026-12-03T10:00:00Z')).toBe(true);
+	});
+});
+
+describe('isValidEncounterPeriod & observationValueOf', () => {
+	it('rejects endedAt without startedAt and finished without endedAt', () => {
+		const t1 = new Date('2026-12-03T10:00:00Z');
+		const t2 = new Date('2026-12-03T11:00:00Z');
+		expect(isValidEncounterPeriod('in-progress', null, t2)).toBe(false);
+		expect(isValidEncounterPeriod('finished', t1, null)).toBe(false);
+		expect(isValidEncounterPeriod('finished', t2, t1)).toBe(false);
+		expect(isValidEncounterPeriod('finished', t1, t2)).toBe(true);
+	});
+
+	it('discriminates quantity, free-text, and invalid unit/value pairs', () => {
+		expect(observationValueOf({ value: '72', unit: '/min' })).toEqual({ kind: 'quantity', value: 72, unit: '/min' });
+		expect(observationValueOf({ value: 'alert', unit: null })).toEqual({ kind: 'text', value: 'alert' });
+		expect(observationValueOf({ value: 'abc', unit: '/min' })).toEqual({ kind: 'invalid', value: 'abc', unit: '/min' });
+		expect(observationValueOf({ value: '   ', unit: '/min' })).toEqual({ kind: 'invalid', value: '   ', unit: '/min' });
+		expect(observationValueOf({ value: '0x10', unit: '/min' })).toEqual({
+			kind: 'invalid',
+			value: '0x10',
+			unit: '/min',
+		});
 	});
 });
 

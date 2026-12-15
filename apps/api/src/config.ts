@@ -11,7 +11,7 @@ const HttpEnv = z.object({
 	/** Requests per client per minute on the public Directory routes. The web tier calls them for every visitor. */
 	API_DIRECTORY_RATE_LIMIT_PER_MINUTE: intFrom(600, 1),
 	/** Proxy hops in front of the api (for example 1 behind the ALB); 0 trusts no X-Forwarded-For header. */
-	API_TRUST_PROXY: intFrom(0, 0),
+	API_TRUST_PROXY: intFrom(0, 0, 8),
 	/** Collector the browser's telemetry is forwarded to; the api's own exporter reads the same variable. */
 	OTEL_EXPORTER_OTLP_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
 	/** Requests per client per minute on the public RUM endpoint. */

@@ -3,7 +3,6 @@ export {
 	APPOINTMENT_TRANSITIONS,
 	assertTransition,
 	canTransition,
-	holdsSlot,
 	IllegalTransitionError,
 	type AppointmentStatus,
 } from './appointment.js';

@@ -26,10 +26,11 @@ export function slotStartsBetween(from: Date, before: Date): Date[] {
 
 export const slotEnd = (start: Date): Date => new Date(start.getTime() + SLOT_MS);
 
-export type BookingWindowViolation = 'in-the-past' | 'too-far-ahead';
+export type BookingWindowViolation = 'in-the-past' | 'too-far-ahead' | 'invalid-date';
 
 /** Why a Slot cannot be booked at `now`, or `undefined` when it can: it must start after now and within 90 days. */
 export function bookingWindowViolation(start: Date, now: Date): BookingWindowViolation | undefined {
+	if (!Number.isFinite(start.getTime()) || !Number.isFinite(now.getTime())) return 'invalid-date';
 	if (start.getTime() <= now.getTime()) return 'in-the-past';
 	if (start.getTime() > now.getTime() + MAX_BOOKING_DAYS * 86_400_000) return 'too-far-ahead';
 	return undefined;

@@ -32,12 +32,12 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 ## Monitoring
 
 - **Bed**: a physical or virtual patient care location within a Station equipped with sensors and camera streams.
-- **Alert**: the record that a reading crossed a Threshold (or that a Stream failed), with its Observation, Severity and, once acknowledged, who and when. It is pushed to clinicians and belongs to one Bed.
+- **Alert**: the record that a reading crossed a Threshold (or that a Stream failed), with its Severity and, once acknowledged, who and when. It is pushed to clinicians, scoped to one Station (and optionally a Bed or Observation).
 - **Focus**: the one Bed a clinician enlarges while the rest of the Station grid stays live.
 - **Rack**: the strip at the top of the Station view, one round cap per Bed. Each cap shows the Bed's worst state, and a click moves Focus to that Bed. The name comes from the specimen tube rack that gives the visual world its shape.
 - **Cap**: one Bed in the Rack. Its shape carries the worst state (a ring for a warning, a solid fill with "!" for critical, a hatch for offline).
 - **Tile**: the card of one Bed in the Station grid, with its video and its vital signs.
-- **Tile state**: the connection state of a Bed's video and vitals: live, reconnecting or offline. Always shown as a shape and a text label.
+- **Tile state**: the connection state of a Bed's video and vitals: live, buffering, reconnecting or offline. Always shown as a shape and a text label.
 - **Vital series**: one measured signal (HR, SpO2, BP, RR, Temp) with a fixed marker colour wherever it is drawn. The colour marks the series; it never colours text.
 
 ## Directory
@@ -47,6 +47,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 - **Directory read model**: the `directory_providers` table built by the consumer Lambda from `provider.upserted` events.
 - **Consumer Lambda**: the Lambda that validates `provider.upserted` events and upserts the read model.
 - **NRPZS**: National Register of Healthcare Providers, the upstream CC BY 4.0 source.
+- **Source notice**: the licence and credit metadata attached to a Directory Provider record (distinct from Monitoring Alert Acknowledgement).
 
 ## Media path
 
@@ -67,7 +68,7 @@ The domain language of teleward. Code, APIs, events, UI text, and docs use these
 ## Clinical records and FHIR
 
 - **Encounter**: a clinical visit or consultation between a Patient and a clinician, with a status, a class, a period, and an optional reason. Scheduling opens one when "call next" fulfils an Appointment, and it links back to that Appointment.
-- **Observation**: a measurement or assertion about a Patient, such as a vital sign, recorded during or outside an Encounter.
+- **Observation**: a measurement or assertion about a Patient, such as a vital sign, recorded during or outside an Encounter. Recording an Observation emits an internal in-process `ObservationRecorded` event (not an outbox Domain event) for Monitoring evaluation on its Station.
 - **FHIR resource**: a standards-based JSON object (Patient, Encounter, Observation, ...) exchanged through the FHIR R4 REST API.
 - **Bundle**: a FHIR container holding a collection of resources; search results are returned as a `searchset` Bundle.
 - **OperationOutcome**: the FHIR resource used to report errors from the FHIR API.

@@ -135,7 +135,7 @@ async function connection<Row extends { id: string }, New, Filter>(
 		edges: page.rows.map((node) => ({ node, cursor: encodeCursor(node.id) })),
 		pageInfo: {
 			hasNextPage: page.hasNextPage,
-			hasPreviousPage: false,
+			hasPreviousPage: request.after !== undefined,
 			startCursor: page.rows[0] ? encodeCursor(page.rows[0].id) : null,
 			endCursor: page.endCursor ?? null,
 		},

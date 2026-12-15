@@ -275,6 +275,8 @@ function registerResource<
 	});
 
 	app.put(`${path}/:id`, write, async (req, res) => {
+		const compartment = compartmentOrForbid(res);
+		if (!compartment) return;
 		const id = ResourceId.safeParse(req.params['id']);
 		if (!id.success) {
 			sendOutcome(res, 404, `${resource.type} not found.`);
@@ -302,7 +304,7 @@ function registerResource<
 			return;
 		}
 		try {
-			const result = await resource.records.update(id.data.toLowerCase(), values, ifMatch);
+			const result = await resource.records.update(id.data.toLowerCase(), values, ifMatch, compartment);
 			if (result.outcome === 'updated') {
 				sendFhir(res, 200, resource.toFhir(result.record), { ETag: etagOf(result.record.version) });
 			} else if (result.outcome === 'version-mismatch') {

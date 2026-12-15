@@ -1,8 +1,10 @@
-// Hop-by-hop headers (RFC 9110 section 7.6.1) and the ones the upstream fetch owns. `host` stays out: the api is
-// reached on its own host, and the load balancer routes by host, so the web's host would send the request back here.
+// Hop-by-hop headers (RFC 9110 section 7.6.1), forwarding headers (so a browser cannot spoof X-Forwarded-For),
+// and the ones the upstream fetch owns. `host` stays out: the api is reached on its own host, and the load balancer
+// routes by host, so the web's host would send the request back here.
 const REQUEST_DROPPED = new Set([
 	'connection',
 	'content-length',
+	'forwarded',
 	'host',
 	'keep-alive',
 	'proxy-connection',
@@ -10,6 +12,10 @@ const REQUEST_DROPPED = new Set([
 	'trailer',
 	'transfer-encoding',
 	'upgrade',
+	'x-forwarded-for',
+	'x-forwarded-host',
+	'x-forwarded-proto',
+	'x-real-ip',
 ]);
 // fetch decodes a compressed body but keeps its headers, so the browser would decode it again.
 const RESPONSE_DROPPED = new Set([
@@ -34,7 +40,12 @@ const kept = (headers: Headers, dropped: Set<string>) =>
  */
 export async function forwardToApi(request: Request, apiUrl: string): Promise<Response> {
 	const incoming = new URL(request.url);
-	const target = new URL(`${incoming.pathname}${incoming.search}`, apiUrl);
+	const expectedBase = new URL(apiUrl);
+	const target = new URL(`${incoming.pathname}${incoming.search}`, expectedBase);
+	// Pin origin so a protocol-relative path (e.g. `//evil.example/...`) cannot turn the proxy into an SSRF pivot.
+	if (target.origin !== expectedBase.origin) {
+		return new Response('Invalid API proxy target.', { status: 400 });
+	}
 	const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
 	let upstream: Response;
 	try {

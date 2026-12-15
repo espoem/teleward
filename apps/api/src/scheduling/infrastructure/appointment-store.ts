@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
-import { createDomainEvent, orderWaitingRoom, type AppointmentStatus } from '@teleward/domain';
+import { createDomainEvent, orderWaitingRoom, type AppointmentStatus, type TriageUrgency } from '@teleward/domain';
 import { MAX_QUEUE, type QueueEntry } from '@teleward/scheduling-protocol';
 import { appendToOutbox } from '../../infrastructure/persistence/outbox.js';
 import type { Database } from '../../infrastructure/persistence/database.js';
@@ -84,7 +84,9 @@ async function readQueue(db: Executor & Pick<Database, 'select'>, stationId: str
 		.limit(MAX_QUEUE + 1);
 	// The SQL order is the domain order (urgency, wait, id); the domain function is the single definition, so the two
 	// are checked against each other by the ordering test.
-	return orderWaitingRoom(rows.map((row) => ({ ...row, arrivedAt: row.arrivedAt! }))).map((row) => ({
+	return orderWaitingRoom(
+		rows.map((row) => ({ ...row, urgency: row.urgency as TriageUrgency, arrivedAt: row.arrivedAt! })),
+	).map((row) => ({
 		...row,
 		arrivedAt: row.arrivedAt.toISOString(),
 	}));

@@ -14,7 +14,7 @@ export interface Records<Rec extends { id: string }, New, Filter> {
 	list(filter: Filter, compartment: Compartment, request: PageRequest): Promise<Page<Rec>>;
 	count(filter: Filter, compartment: Compartment): Promise<number>;
 	create(values: New): Promise<Rec>;
-	update(id: string, values: New, match: VersionMatch): Promise<UpdateOutcome<Rec>>;
+	update(id: string, values: New, match: VersionMatch, compartment: Compartment): Promise<UpdateOutcome<Rec>>;
 }
 
 /**
@@ -30,11 +30,11 @@ export function recordsOver<Rec extends { id: string }, New, Filter>(
 		list: (filter, compartment, request) => repository.page(filter, compartment, request),
 		count: (filter, compartment) => repository.count(filter, compartment),
 		create,
-		async update(id, values, match) {
-			const record = await repository.update(id, values, match);
+		async update(id, values, match, compartment) {
+			const record = await repository.update(id, values, match, compartment);
 			if (record) return { outcome: 'updated', record };
-			// The update found no row at that id and version: tell a stale version from a missing record.
-			return (await repository.exists(id)) ? { outcome: 'version-mismatch' } : { outcome: 'not-found' };
+			// The update found no row at that id and version: tell a stale version from a missing/out-of-compartment record.
+			return (await repository.exists(id, compartment)) ? { outcome: 'version-mismatch' } : { outcome: 'not-found' };
 		},
 	};
 }

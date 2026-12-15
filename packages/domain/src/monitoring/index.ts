@@ -9,6 +9,7 @@ export {
 	type AlertAcknowledgedData,
 	type AlertRaised,
 	type AlertRaisedData,
+	type UnacknowledgedAlert,
 } from './alert.js';
 export { judge } from './judge.js';
 export {

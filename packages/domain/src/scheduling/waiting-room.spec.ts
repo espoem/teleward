@@ -1,7 +1,7 @@
-import { DEFAULT_TRIAGE_URGENCY } from './triage.js';
+import { DEFAULT_TRIAGE_URGENCY, type TriageUrgency } from './triage.js';
 import { compareWaiting, orderWaitingRoom, positionOf, type WaitingEntry } from './waiting-room.js';
 
-const entry = (appointmentId: string, urgency: number, arrivedAt: string): WaitingEntry => ({
+const entry = (appointmentId: string, urgency: TriageUrgency, arrivedAt: string): WaitingEntry => ({
 	appointmentId,
 	urgency,
 	arrivedAt: new Date(arrivedAt),

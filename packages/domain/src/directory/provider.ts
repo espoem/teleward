@@ -25,7 +25,7 @@ export interface Contacts {
 }
 
 /** The licence notice a record must be shown with: who is credited, under which licence, and where its text is. */
-export interface Acknowledgement {
+export interface SourceNotice {
 	readonly creditedTo: string;
 	readonly licence: string;
 	readonly noticeUrl: string;
@@ -38,7 +38,7 @@ export interface Attribution {
 	readonly licence: string;
 	readonly retrievedAt: string;
 	/** Present on records from contracts 0.2.0 on; null on older ones. */
-	readonly acknowledgement: Acknowledgement | null;
+	readonly acknowledgement: SourceNotice | null;
 }
 
 export interface Provider {
@@ -61,6 +61,21 @@ export interface Provider {
  * Directory shows. Every part is a plain JSON value (strings, numbers, null, arrays, objects).
  */
 export function createProvider(fields: Provider): Provider {
+	if (!fields.id.trim() || !fields.naturalKey.trim() || !fields.name.trim()) {
+		throw new Error('Provider id, naturalKey, and name must be non-empty.');
+	}
+	if (fields.geo) {
+		const { latitude, longitude } = fields.geo;
+		if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+			throw new RangeError('Provider geo.latitude must be between -90 and 90.');
+		}
+		if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+			throw new RangeError('Provider geo.longitude must be between -180 and 180.');
+		}
+	}
+	if (Number.isNaN(Date.parse(fields.attribution.retrievedAt))) {
+		throw new Error('Provider attribution.retrievedAt must be a valid ISO timestamp.');
+	}
 	return deepFreeze(structuredClone(fields) as unknown as JsonValue) as unknown as Provider;
 }
 

@@ -159,6 +159,15 @@ describe('Renditions', () => {
 		});
 		expect(producerRejected.status).toBe(404);
 	});
+
+	it('rejects a bed viewer token that has user/*.read but no station-* group with 403', async () => {
+		const tokenWithoutStation = await harness.token({ 'cognito:groups': ['doctor'] });
+		const rejected = await rejectedUpgrade(`${harness.url}/streams/bed-1`, [
+			VIEWER_SUBPROTOCOL,
+			`${BEARER_SUBPROTOCOL_PREFIX}${tokenWithoutStation}`,
+		]);
+		expect(rejected.status).toBe(403);
+	});
 });
 
 describe('Stream lifecycle', () => {

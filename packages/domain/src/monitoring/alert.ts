@@ -3,7 +3,7 @@
 import { createDomainEvent, type DomainEvent } from '../shared/domain-event.js';
 import type { AlertSeverity } from './severity.js';
 
-export interface Alert {
+interface AlertBase {
 	readonly id: string;
 	readonly stationId: string;
 	readonly severity: AlertSeverity;
@@ -11,20 +11,29 @@ export interface Alert {
 	readonly code: string;
 	readonly value: string;
 	readonly unit: string | null;
-	readonly acknowledgedBy: string | null;
-	readonly acknowledgedAt: Date | null;
 	readonly createdAt: Date;
 }
 
-/** An Alert someone has acknowledged. */
-export type AcknowledgedAlert = Alert & { readonly acknowledgedBy: string; readonly acknowledgedAt: Date };
+/** An Alert not yet acknowledged by any clinician. */
+export interface UnacknowledgedAlert extends AlertBase {
+	readonly acknowledgedBy: null;
+	readonly acknowledgedAt: null;
+}
+
+/** An Alert someone has acknowledged; both acknowledger and timestamp are always present together. */
+export interface AcknowledgedAlert extends AlertBase {
+	readonly acknowledgedBy: string;
+	readonly acknowledgedAt: Date;
+}
+
+export type Alert = UnacknowledgedAlert | AcknowledgedAlert;
 
 /**
  * `changed: false` when someone had already acknowledged: the first acknowledger stays and nothing is written.
  */
 export type AcknowledgeOutcome =
 	| { readonly alert: AcknowledgedAlert; readonly changed: true }
-	| { readonly alert: Alert; readonly changed: false };
+	| { readonly alert: AcknowledgedAlert; readonly changed: false };
 
 /** The Alert after `subject` acknowledged it at `at`; an Alert that is already acknowledged comes back as it was. */
 export function acknowledge(alert: Alert, subject: string, at: Date): AcknowledgeOutcome {
