@@ -20,6 +20,20 @@
 			matchDepNames: ['trivy', 'aqua:aquasecurity/trivy', 'aquasecurity/trivy'],
 			groupName: 'trivy',
 		},
+		// RDS in infra/cdk/lib/database.ts is pinned to PostgreSQL 18.7; hold local compose on 18.x
+		// to preserve prod parity and avoid breaking existing PGDATA volumes.
+		{
+			matchDatasources: ['docker'],
+			matchPackageNames: ['docker.io/library/postgres', 'postgres'],
+			allowedVersions: '<19',
+		},
+		// cross-spawn is overridden in pnpm-workspace.yaml for v7 security fixes; v8 is ESM-only
+		// with named exports and breaks CJS transitive consumers.
+		{
+			matchManagers: ['npm'],
+			matchPackageNames: ['cross-spawn'],
+			allowedVersions: '<8.0.0',
+		},
 	],
 	customManagers: [
 		{
