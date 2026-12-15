@@ -14,6 +14,7 @@ const NOTES = {
 	live: 'tileNoteLive',
 	reconnecting: 'tileNoteReconnecting',
 	offline: 'tileNoteOffline',
+	unauthorized: 'tileNoteUnauthorized',
 } as const satisfies Record<StreamStatus, string>;
 
 export interface BedTileProps {

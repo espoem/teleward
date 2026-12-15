@@ -680,3 +680,97 @@ a.nav-item[aria-current='page'] {
 	color: var(--color-ink-2);
 	font-size: var(--text-sm);
 }
+
+/* V1-B Focus-First Night Desk: persistent Critical alert strip, slide-over drawer, and WS 401/403 mark */
+
+.page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.critical-strip {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	padding: var(--space-3) var(--space-4);
+	border: var(--border-width-strong) solid var(--color-severity-critical-ink);
+	border-radius: var(--radius-md);
+	background: var(--color-severity-critical-tint);
+	color: var(--color-ink);
+}
+
+.critical-strip-main,
+.critical-strip-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+}
+
+.critical-strip-reading {
+	font: var(--weight-strong) var(--text-md) / var(--leading-tight) var(--font-figure);
+	font-variant-numeric: tabular-nums;
+}
+
+.critical-strip-more {
+	color: var(--color-severity-critical-ink);
+	font-size: var(--text-sm);
+	font-weight: var(--weight-strong);
+}
+
+.night-drawer {
+	position: fixed;
+	inset-block: 0;
+	inset-inline-end: 0;
+	z-index: var(--z-drawer);
+	display: grid;
+	align-content: start;
+	gap: var(--space-4);
+	width: var(--size-fill);
+	max-width: var(--measure);
+	padding: var(--space-5);
+	overflow-y: auto;
+	border-inline-start: var(--border-width) solid var(--color-line-strong);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-raised);
+}
+
+.night-drawer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	padding-bottom: var(--space-3);
+	border-bottom: var(--border-width) solid var(--color-line);
+}
+
+.night-drawer-section {
+	display: grid;
+	gap: var(--space-2);
+}
+
+.night-drawer-section h3 {
+	color: var(--color-ink-2);
+	font: var(--weight-strong) var(--text-xs) / var(--leading-tight) var(--font-label);
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
+}
+
+.night-drawer-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	padding-top: var(--space-3);
+	border-top: var(--border-width) solid var(--color-line);
+}
+
+/* Unauthorized stream tile state: critical triangle in critical ink, never colour alone. */
+.mark-unauthorized::before {
+	background: var(--color-severity-critical-ink);
+	clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}

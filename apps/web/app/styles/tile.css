@@ -85,6 +85,10 @@
 .bed-cell[data-focused] {
 	grid-column: 1 / -1;
 	grid-row: 1;
+	padding: var(--space-3);
+	border: var(--border-width-strong) solid var(--color-line-strong);
+	border-radius: var(--radius-md);
+	background: var(--color-ground);
 }
 
 .grid-hint {
