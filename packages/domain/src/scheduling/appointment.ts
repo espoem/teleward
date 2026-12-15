@@ -43,6 +43,3 @@ export class IllegalTransitionError extends Error {
 export function assertTransition(from: AppointmentStatus, to: AppointmentStatus): void {
 	if (!canTransition(from, to)) throw new IllegalTransitionError(from, to);
 }
-
-/** A cancelled or missed Appointment gives its Slot back; every other status keeps it. */
-export const holdsSlot = (status: AppointmentStatus): boolean => status !== 'cancelled' && status !== 'noshow';

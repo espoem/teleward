@@ -11,4 +11,5 @@ export {
 	type Keyset,
 	type PageSizePolicy,
 	type Provider,
+	type SourceNotice,
 } from './provider.js';

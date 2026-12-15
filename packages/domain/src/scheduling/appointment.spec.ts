@@ -3,7 +3,6 @@ import {
 	APPOINTMENT_TRANSITIONS,
 	assertTransition,
 	canTransition,
-	holdsSlot,
 	IllegalTransitionError,
 	type AppointmentStatus,
 } from './appointment.js';
@@ -61,18 +60,5 @@ describe('the Appointment transition table', () => {
 		expect(() => assertTransition('cancelled', 'booked')).toThrow(
 			'An Appointment cannot move from cancelled to booked.',
 		);
-	});
-});
-
-describe('which statuses hold a Slot', () => {
-	it.each([
-		['proposed', true],
-		['booked', true],
-		['arrived', true],
-		['fulfilled', true],
-		['cancelled', false],
-		['noshow', false],
-	] as const)('%s holds the Slot: %s', (status, holds) => {
-		expect(holdsSlot(status)).toBe(holds);
 	});
 });

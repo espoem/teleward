@@ -90,7 +90,6 @@ export const patientLinks = pgTable(
 
 // 2. Scheduling bounded context: Appointments. A Slot is the 30-minute window starting at `scheduled_at` (UTC, on
 // the hour or half hour) at one Station. Status is the FHIR R4 AppointmentStatus subset of the domain model.
-export const APPOINTMENT_STATUS_LIST = APPOINTMENT_STATUSES;
 /** The statuses whose Slot is free again. A partial unique index keeps every other status to one per Slot. */
 const SLOT_RELEASED_STATUSES = ['cancelled', 'noshow'] as const;
 const SLOT_MS = 30 * 60_000;

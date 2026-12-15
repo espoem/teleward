@@ -14,14 +14,16 @@ export const SMART_SCOPES = [
 	'fhirUser',
 ] as const;
 
+export type SmartScope = (typeof SMART_SCOPES)[number];
+
 /** OpenID Connect scopes that may pass through unchanged. Every other non-SMART scope is dropped. */
-export const OIDC_SCOPES = ['openid', 'email', 'profile'] as const;
+const OIDC_SCOPES = ['openid', 'email', 'profile'] as const;
 
 // Clinicians read and write across patients (user/*); a patient only reads their own record (patient/*), so no
 // role but a clinician holds a write scope. The one exception is Scheduling: a patient books and manages their own
 // Appointments with `patient/Appointment.*`, a clinician works the Appointments of their Station with
 // `user/Appointment.*`.
-export const ROLE_SCOPES: Record<Role, readonly string[]> = {
+export const ROLE_SCOPES: Record<Role, readonly SmartScope[]> = {
 	doctor: ['user/*.read', 'user/*.write', 'user/Appointment.*', 'launch', 'fhirUser'],
 	nurse: ['user/*.read', 'user/*.write', 'user/Appointment.*', 'launch', 'fhirUser'],
 	patient: ['patient/*.read', 'patient/Appointment.*', 'launch', 'fhirUser'],

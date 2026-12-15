@@ -2,8 +2,8 @@ import * as z from 'zod/mini';
 import {
 	ENCOUNTER_CLASS_CODES,
 	ENCOUNTER_STATUSES,
+	isValidEncounterPeriod,
 	OBSERVATION_STATUSES,
-	periodEndsBeforeStart,
 } from '@teleward/domain';
 
 // Request schemas for the FHIR R4 subset this api stores. They are strict: an element the api does not store is
@@ -60,10 +60,18 @@ export const EncounterBody = z
 		reasonCode: z.optional(one(z.strictObject({ text: text(500) }))),
 	})
 	.check(
-		z.refine((body) => !periodEndsBeforeStart(body.period?.start, body.period?.end), {
-			path: ['period'],
-			error: 'period ends before it starts',
-		}),
+		z.refine(
+			(body) =>
+				isValidEncounterPeriod(
+					body.status,
+					body.period?.start ? new Date(body.period.start) : null,
+					body.period?.end ? new Date(body.period.end) : null,
+				),
+			{
+				path: ['period'],
+				error: 'encounter period is invalid for its status',
+			},
+		),
 	);
 
 export const ObservationBody = z

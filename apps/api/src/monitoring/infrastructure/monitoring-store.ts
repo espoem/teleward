@@ -9,8 +9,17 @@ import { appendWardEvent } from './ward-log.js';
 
 type AlertRow = typeof monitoringAlerts.$inferSelect;
 
-/** The CHECK constraint on `severity` keeps the column inside the Alert severities. */
-const alertToDomain = (row: AlertRow): Alert => Object.freeze({ ...row, severity: row.severity as Alert['severity'] });
+/** The CHECK constraint on `severity` and `acknowledged_*` pair keep the row inside the Alert union. */
+const alertToDomain = (row: AlertRow): Alert => {
+	const severity = row.severity as Alert['severity'];
+	if (row.acknowledgedAt !== null && row.acknowledgedBy !== null) {
+		return Object.freeze({ ...row, severity, acknowledgedBy: row.acknowledgedBy, acknowledgedAt: row.acknowledgedAt });
+	}
+	if (row.acknowledgedAt === null && row.acknowledgedBy === null) {
+		return Object.freeze({ ...row, severity, acknowledgedBy: null, acknowledgedAt: null });
+	}
+	throw new Error(`Corrupt Alert row ${row.id}: partial acknowledgement state`);
+};
 
 export function createMonitoringStore(db: Database): MonitoringStore {
 	return {

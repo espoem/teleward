@@ -442,15 +442,16 @@ export function createGateway({
 		// Viewers still being verified count against the cap, so a burst cannot overshoot it.
 		if (viewerCount + verifying >= config.maxViewers) return rejectUpgrade(socket, 503);
 		let scopes: ReadonlySet<string>;
+		let stations: ReadonlySet<string>;
 		verifying += 1;
 		try {
-			({ scopes } = await verifyAccessToken(token));
+			({ scopes, stations } = await verifyAccessToken(token));
 		} catch {
 			return rejectUpgrade(socket, 401);
 		} finally {
 			verifying -= 1;
 		}
-		if (!scopes.has(VIEWER_SCOPE)) return rejectUpgrade(socket, 403);
+		if (!scopes.has(VIEWER_SCOPE) || stations.size === 0) return rejectUpgrade(socket, 403);
 		if (socket.destroyed) return;
 		// The gateway began closing while the token was being verified: answer instead of leaving the client hanging.
 		if (closing) return rejectUpgrade(socket, 503);

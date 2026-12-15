@@ -62,6 +62,13 @@ export interface ApiServer extends Server {
 
 export function createExpressApp(options: ApiServerOptions): Express {
 	const app = express();
+	app.disable('x-powered-by');
+	app.use((_req, res, next) => {
+		res.setHeader('X-Content-Type-Options', 'nosniff');
+		res.setHeader('Referrer-Policy', 'no-referrer');
+		res.setHeader('X-Frame-Options', 'DENY');
+		next();
+	});
 	// Before the app-wide JSON parser: the RUM routes have their own, smaller body limit (docs/adr/0013).
 	app.use(
 		'/rum',

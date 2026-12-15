@@ -93,6 +93,29 @@ describe('the api proxy of the web server', () => {
 		expect(response.headers.get('content-encoding')).toBeNull();
 		expect(await response.json()).toEqual({ ok: true });
 	});
+
+	it('strips client-supplied forwarding headers to prevent IP/host spoofing', async () => {
+		await forwardToApi(
+			fromBrowser('/fhir/Patient', {
+				headers: {
+					'x-forwarded-for': '10.0.0.1',
+					'x-real-ip': '10.0.0.1',
+					'x-forwarded-host': 'evil.example',
+					forwarded: 'for=10.0.0.1',
+				},
+			}),
+			apiUrl,
+		);
+		expect(seen.headers['x-forwarded-for']).toBeUndefined();
+		expect(seen.headers['x-real-ip']).toBeUndefined();
+		expect(seen.headers['x-forwarded-host']).toBeUndefined();
+		expect(seen.headers.forwarded).toBeUndefined();
+	});
+
+	it('rejects protocol-relative paths that would switch upstream origin (anti-SSRF)', async () => {
+		const response = await forwardToApi(new Request('https://web.example//evil.example/fhir/Patient'), apiUrl);
+		expect(response.status).toBe(400);
+	});
 });
 
 describe('the route table', () => {

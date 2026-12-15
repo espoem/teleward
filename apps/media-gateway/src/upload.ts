@@ -141,6 +141,7 @@ export function serveUpload({
 		if (socket.readyState !== WebSocket.OPEN) return;
 		if (!closing) {
 			closing = true;
+			ended = true;
 			transcoder?.stop();
 			onClosing();
 			const cutOff = setTimeout(() => socket.terminate(), closeGraceMs);

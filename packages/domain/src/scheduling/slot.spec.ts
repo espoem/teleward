@@ -46,6 +46,11 @@ describe('the booking window', () => {
 	it('refuses a Slot beyond the window', () => {
 		expect(bookingWindowViolation(at(MAX_BOOKING_DAYS * 86_400_000 + 1), now)).toBe('too-far-ahead');
 	});
+
+	it('refuses an invalid Date instead of silently allowing it', () => {
+		expect(bookingWindowViolation(new Date('invalid'), now)).toBe('invalid-date');
+		expect(bookingWindowViolation(at(1), new Date('invalid'))).toBe('invalid-date');
+	});
 });
 
 describe('the Slot starts of a range', () => {

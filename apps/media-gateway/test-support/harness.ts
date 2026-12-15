@@ -101,7 +101,13 @@ export async function startGateway(
 		url: `ws://127.0.0.1:${port}`,
 		foreignKey,
 		token: (claims = {}, options = {}) =>
-			new SignJWT({ token_use: 'access', client_id: CLIENT_ID, scope: 'openid user/*.read', ...claims })
+			new SignJWT({
+				token_use: 'access',
+				client_id: CLIENT_ID,
+				scope: 'openid user/*.read',
+				'cognito:groups': ['doctor', 'station-icu-1'],
+				...claims,
+			})
 				.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
 				.setIssuer(ISSUER)
 				.setIssuedAt()

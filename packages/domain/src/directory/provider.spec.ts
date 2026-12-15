@@ -57,6 +57,15 @@ describe('createProvider', () => {
 		expect(provider.specialties).toEqual(['cardiology']);
 		expect(provider.address.street).toBeNull();
 	});
+
+	it('rejects empty identifiers, out-of-range geo coordinates, and invalid retrievedAt', () => {
+		expect(() => createProvider({ ...fields(), name: '   ' })).toThrow('non-empty');
+		expect(() => createProvider({ ...fields(), geo: { latitude: 95, longitude: 14 } })).toThrow(RangeError);
+		expect(() => createProvider({ ...fields(), geo: { latitude: 50, longitude: -181 } })).toThrow(RangeError);
+		expect(() =>
+			createProvider({ ...fields(), attribution: { ...fields().attribution, retrievedAt: 'not-a-date' } }),
+		).toThrow('ISO timestamp');
+	});
 });
 
 describe('keysetOf', () => {
