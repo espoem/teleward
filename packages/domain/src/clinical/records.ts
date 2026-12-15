@@ -85,7 +85,7 @@ export type ObservationValue =
 	| { readonly kind: 'text'; readonly value: string }
 	| { readonly kind: 'invalid'; readonly value: string; readonly unit: string };
 
-const FINITE_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const FINITE_DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 export function observationValueOf(observation: Pick<Observation, 'value' | 'unit'>): ObservationValue {
 	if (observation.unit === null) return { kind: 'text', value: observation.value };

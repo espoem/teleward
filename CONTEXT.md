@@ -15,7 +15,7 @@ Canonical engineering context for humans and agents working in `espoem/teleward`
 
 ## Non-Negotiable Invariants
 
-- **Illegal States Unrepresentable:** Use branded domain IDs (`PatientId`, `EncounterId`, `ObservationId`, `AppointmentId`, `StationId`, `BedId`, `AlertId`), discriminated unions (`Alert` unacknowledged vs acknowledged and threshold vs stream-failure; `Observation` quantity vs text; `Encounter` period/status), and explicit transition tables (`assertTransition`).
+- **Illegal States Unrepresentable:** Use branded domain IDs (`PatientId`, `EncounterId`, `ObservationId`, `AppointmentId`, `StationId`, `BedId`, `AlertId`), discriminated unions (`Alert` unacknowledged vs acknowledged and threshold vs stream-failure; `Observation` quantity vs text; `Encounter` period/status), explicit transition tables (`assertTransition`), and Directory `Source notice` (`SourceNotice`, distinct from Alert `Acknowledgement`).
 - **Compartment & Station Isolation:**
   - Patients (`patient/*.read`, `patient/Appointment.*`) access only records linked to their `identity_patient_links` `patientId` (never from request body or token claims).
   - Clinicians (`user/*.read`, `user/*.write`) access only the `station-<slug>` groups in their verified access token across Monitoring, Scheduling, Clinical FHIR, and Media Gateway bed streams.
