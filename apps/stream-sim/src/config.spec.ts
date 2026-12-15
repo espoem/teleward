@@ -11,7 +11,12 @@ describe('loadSimConfig', () => {
 			renditions: ['360p', '720p'],
 			engine: 'docker',
 			ffmpegMode: 'container',
+			distinct: false,
 		});
+	});
+
+	it('enables distinct streams when STREAM_SIM_DISTINCT=true', () => {
+		expect(loadSimConfig({ MEDIA_INGEST_TOKEN: token, STREAM_SIM_DISTINCT: 'true' }).distinct).toBe(true);
 	});
 
 	it('reads a list of Beds and trims them', () => {

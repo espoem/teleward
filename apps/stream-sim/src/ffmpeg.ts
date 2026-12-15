@@ -19,14 +19,44 @@ const BOX_HEADER_BYTES = 8;
 const MAX_BOX_BYTES = 4 * 1024 * 1024;
 const IGNORED_BOXES = new Set(['free', 'skip', 'mfra']);
 
+const DISTINCT_DURATIONS_SEC = [11, 17, 23, 29, 31, 37, 41, 43] as const;
+
+function streamSeedIndex(streamId: StreamId): number {
+	const bedMatch = /^bed-(\d+)$/.exec(streamId);
+	if (bedMatch) return Math.max(0, Number.parseInt(bedMatch[1]!, 10) - 1);
+	let hash = 0;
+	for (let i = 0; i < streamId.length; i += 1) {
+		hash = (hash * 31 + streamId.charCodeAt(i)) >>> 0;
+	}
+	return hash;
+}
+
+export function lavfiInputFor(rendition: Rendition = '360p', streamId?: StreamId, distinct = false): string {
+	const { width, height, fps } = RENDITION_PROFILES[rendition];
+	if (!distinct || !streamId) {
+		return `testsrc2=size=${width}x${height}:rate=${fps}`;
+	}
+	const index = streamSeedIndex(streamId);
+	const loopSeconds = DISTINCT_DURATIONS_SEC[index % DISTINCT_DURATIONS_SEC.length]!;
+	switch (index % 4) {
+		case 0:
+			return `testsrc2=size=${width}x${height}:rate=${fps},hue=h=360*mod(t\\,${loopSeconds})/${loopSeconds}`;
+		case 1:
+			return `gradients=size=${width}x${height}:rate=${fps}:speed=${(1 / loopSeconds).toFixed(4)}:n=4:seed=${index + 1}`;
+		case 2:
+			return `life=size=${Math.max(80, Math.floor(width / 4))}x${Math.max(45, Math.floor(height / 4))}:rate=${fps}:ratio=0.15:stitch=1:seed=${index + 1},scale=${width}x${height}:flags=neighbor,hue=h=360*mod(t\\,${loopSeconds})/${loopSeconds}`;
+		default:
+			return `smptehdbars=size=${width}x${height}:rate=${fps},hue=h=360*mod(t\\,${loopSeconds})/${loopSeconds}`;
+	}
+}
+
 /**
  * ffmpeg arguments for one Rendition of one synthetic Stream, written once. `frag_keyframe` cuts a fragment at every
  * keyframe, so each `moof`+`mdat` pair is one GOP; `empty_moov` puts the init segment first; `default_base_moof`
  * makes the fragments self-contained for MSE. Baseline level 3.0 gives the codec string `avc1.42C01E` and level 3.1
  * gives `avc1.42C01F`.
  */
-export function ffmpegArgs(rendition: Rendition = '360p'): string[] {
-	const { width, height, fps } = RENDITION_PROFILES[rendition];
+export function ffmpegArgs(rendition: Rendition = '360p', streamId?: StreamId, distinct = false): string[] {
 	const input = [
 		'-hide_banner',
 		'-loglevel',
@@ -35,7 +65,7 @@ export function ffmpegArgs(rendition: Rendition = '360p'): string[] {
 		'-f',
 		'lavfi',
 		'-i',
-		`testsrc2=size=${width}x${height}:rate=${fps}`,
+		lavfiInputFor(rendition, streamId, distinct),
 	];
 	return [...input, ...encodeArgs(rendition)];
 }
@@ -47,15 +77,16 @@ export interface FfmpegOptions {
 	mode: 'container' | 'binary';
 	engine: 'docker' | 'podman';
 	logger: Logger;
+	distinct?: boolean;
 }
 
-export function createFfmpegSpawner({ mode, engine, logger }: FfmpegOptions): SpawnFfmpeg {
+export function createFfmpegSpawner({ mode, engine, logger, distinct = false }: FfmpegOptions): SpawnFfmpeg {
 	return (streamId, rendition) =>
 		runFfmpeg({
 			mode,
 			engine,
 			label: `stream-sim-${streamId}-${rendition}`,
-			args: ffmpegArgs(rendition),
+			args: ffmpegArgs(rendition, streamId, distinct),
 			stdin: 'ignore',
 			onDiagnostic: (ffmpeg) => logger.warn({ streamId, rendition, ffmpeg }, 'ffmpeg'),
 		});

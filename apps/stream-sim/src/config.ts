@@ -40,6 +40,8 @@ const SimEnv = z.object({
 		),
 		'0',
 	),
+	/** When true, each StreamId gets a distinct visual lavfi source and loop duration instead of shared 2-container fanout. */
+	STREAM_SIM_DISTINCT: z.prefault(z.stringbool(), 'false'),
 });
 
 /** The raw authority, before WHATWG URL canonicalisation, so a switch cannot hide userinfo or control characters. */
@@ -57,6 +59,7 @@ export interface SimConfig {
 	renditions: Rendition[];
 	engine: 'docker' | 'podman';
 	ffmpegMode: 'container' | 'binary';
+	distinct: boolean;
 }
 
 export function loadSimConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
@@ -83,5 +86,6 @@ export function loadSimConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
 		renditions: [...new Set(parsed.RENDITIONS)],
 		engine: parsed.CONTAINER_ENGINE,
 		ffmpegMode: parsed.FFMPEG_MODE,
+		distinct: parsed.STREAM_SIM_DISTINCT,
 	};
 }
