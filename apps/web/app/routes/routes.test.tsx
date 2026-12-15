@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRoutesStub } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as auth from '~/auth';
 import { LocaleProvider } from '~/i18n';
 import Callback from './callback';
+import { DevQuickSignIn } from './dev-quick-sign-in';
 import Home, { HomeEntry } from './home';
 
 afterEach(() => {
@@ -11,8 +13,8 @@ afterEach(() => {
 });
 
 const withLanguages = (languages: string[]) => vi.spyOn(navigator, 'languages', 'get').mockReturnValue(languages);
-const ProdHome = () => <HomeEntry showDevHints={false} />;
-const DevHome = () => <HomeEntry showDevHints={true} />;
+const ProdHome = () => <HomeEntry />;
+const DevHome = () => <HomeEntry devPanel={<DevQuickSignIn />} />;
 
 function renderRoute(path: string, Component: React.ComponentType, loader?: () => unknown) {
 	const Stub = createRoutesStub([
@@ -44,26 +46,31 @@ describe('the sign-in page', () => {
 		expect(screen.getByText('Pro pokračování se přihlaste.')).toBeTruthy();
 	});
 
-	it('hides local dev role hints in production mode and keeps web storage untouched', async () => {
+	it('omits local dev quick sign-in in production mode and switches EN/CS without web storage', async () => {
 		withLanguages(['en-US']);
 		const setLocal = vi.spyOn(Storage.prototype, 'setItem');
 		renderRoute('/', ProdHome);
 		expect(await screen.findByRole('main')).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Browse public directory' }).getAttribute('href')).toBe('/en/directory');
-		expect(screen.queryByRole('complementary', { name: 'Local development roles' })).toBeNull();
-		expect(screen.queryByText(/doctor@teleward\.local/i)).toBeNull();
+		expect(screen.queryByRole('complementary', { name: 'Local dev quick sign-in' })).toBeNull();
+		expect(document.querySelector('[data-dev-quick-signin]')).toBeNull();
 		fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'cs' } });
 		expect(screen.getByRole('link', { name: 'Procházet veřejný adresář' }).getAttribute('href')).toBe('/cs/directory');
+		expect(screen.getByRole('button', { name: 'Přihlásit se' })).toBeTruthy();
 		expect(setLocal).not.toHaveBeenCalled();
 	});
 
-	it('shows local dev role emails without credentials when dev hints are enabled', async () => {
+	it('renders the separated dev quick sign-in panel with PKCE login_hint buttons and zero credentials', async () => {
 		withLanguages(['en-US']);
+		const signInSpy = vi.spyOn(auth, 'signIn').mockResolvedValue();
 		renderRoute('/', DevHome);
-		const aside = await screen.findByRole('complementary', { name: 'Local development roles' });
-		expect(aside.textContent).toContain('doctor@teleward.local');
-		expect(aside.textContent).toContain('patient@teleward.local');
+		const aside = await screen.findByRole('complementary', { name: 'Local dev quick sign-in' });
+		expect(aside.hasAttribute('data-dev-quick-signin')).toBe(true);
 		expect(aside.textContent).not.toMatch(/password|TelewardLocal/i);
+		fireEvent.click(screen.getByRole('button', { name: 'Sign in as doctor' }));
+		expect(signInSpy).toHaveBeenCalledWith({ loginHint: 'doctor@teleward.local' });
+		fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'cs' } });
+		expect(screen.getByRole('button', { name: 'Přihlásit jako pacient' })).toBeTruthy();
 	});
 });
 

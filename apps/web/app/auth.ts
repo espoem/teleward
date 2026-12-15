@@ -70,7 +70,12 @@ function authorizationServer(): oauth.AuthorizationServer {
 	};
 }
 
-export async function signIn(): Promise<void> {
+export interface SignInOptions {
+	/** Optional OIDC login_hint (used by local-dev quick sign-in presets; never carries credentials). */
+	loginHint?: string;
+}
+
+export async function signIn(options?: SignInOptions): Promise<void> {
 	const pending = {
 		verifier: oauth.generateRandomCodeVerifier(),
 		state: oauth.generateRandomState(),
@@ -88,6 +93,7 @@ export async function signIn(): Promise<void> {
 		nonce: pending.nonce,
 		code_challenge: await oauth.calculatePKCECodeChallenge(pending.verifier),
 		code_challenge_method: 'S256',
+		...(options?.loginHint ? { login_hint: options.loginHint } : {}),
 	}).toString();
 	window.location.assign(url);
 }
