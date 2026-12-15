@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { Rendition, StreamId } from '@teleward/media-protocol';
-import { createFanoutSpawner, FFMPEG_IMAGE, ffmpegArgs, RENDITION_PROFILES, type FfmpegProcess } from './ffmpeg.js';
+import {
+	createFanoutSpawner,
+	FFMPEG_IMAGE,
+	ffmpegArgs,
+	lavfiInputFor,
+	RENDITION_PROFILES,
+	type FfmpegProcess,
+} from './ffmpeg.js';
 
 const dockerfile = readFileSync(new URL('../../../deploy/stream-sim.Dockerfile', import.meta.url), 'utf8');
 
@@ -89,6 +96,27 @@ describe('ffmpegArgs', () => {
 
 	it('runs in real time, so late joiners see a live Stream rather than a burst', () => {
 		expect(args).toContain('-re');
+	});
+
+	it('assigns distinct visual sources and loop durations per bed when distinct=true', () => {
+		const beds: StreamId[] = ['bed-1', 'bed-2', 'bed-3', 'bed-4'];
+		const inputs = beds.map((bed) => lavfiInputFor('360p', bed, true));
+		expect(new Set(inputs).size).toBe(4);
+		expect(inputs[0]).toContain('testsrc2=');
+		expect(inputs[0]).toContain('11');
+		expect(inputs[1]).toContain('gradients=');
+		expect(inputs[1]).toContain((1 / 17).toFixed(4));
+		expect(inputs[2]).toContain('life=');
+		expect(inputs[2]).toContain('23');
+		expect(inputs[3]).toContain('smptehdbars=');
+		expect(inputs[3]).toContain('29');
+	});
+
+	it('keeps shared testsrc2 source when distinct=false (CI fanout default)', () => {
+		const beds: StreamId[] = ['bed-1', 'bed-2', 'bed-3', 'bed-4'];
+		const inputs = beds.map((bed) => lavfiInputFor('360p', bed, false));
+		expect(new Set(inputs).size).toBe(1);
+		expect(inputs[0]).toBe('testsrc2=size=640x360:rate=25');
 	});
 });
 

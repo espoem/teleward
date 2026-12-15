@@ -78,6 +78,7 @@ export function buildLocalUpEnv(opts: LocalUpEnvOptions): LocalUpEnvSet {
 			GATEWAY_URL: `ws://127.0.0.1:${opts.mediaPort}`,
 			STREAM_IDS: opts.baseEnv['STREAM_IDS'] ?? 'bed-1,bed-2,bed-3,bed-4',
 			RENDITIONS: opts.baseEnv['RENDITIONS'] ?? '360p,720p',
+			STREAM_SIM_DISTINCT: opts.baseEnv['STREAM_SIM_DISTINCT'] ?? 'true',
 			MEDIA_INGEST_TOKEN: opts.ingestToken,
 		},
 		web: {

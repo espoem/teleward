@@ -5,9 +5,13 @@ import { runProducer } from './producer.js';
 
 const logger = pino({ name: 'stream-sim' });
 const config = loadSimConfig();
-const spawnFfmpeg = createFanoutSpawner(
-	createFfmpegSpawner({ mode: config.ffmpegMode, engine: config.engine, logger }),
-);
+const rawSpawner = createFfmpegSpawner({
+	mode: config.ffmpegMode,
+	engine: config.engine,
+	logger,
+	distinct: config.distinct,
+});
+const spawnFfmpeg = config.distinct ? rawSpawner : createFanoutSpawner(rawSpawner);
 
 // One idempotent shutdown path: abort every producer; each stops its virtual ffmpeg handle and closes its socket.
 const controller = new AbortController();

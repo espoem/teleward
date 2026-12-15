@@ -39,6 +39,7 @@ describe('local-up', () => {
 		expect(envs.streamSim['GATEWAY_URL']).toBe('ws://127.0.0.1:8090');
 		expect(envs.streamSim['STREAM_IDS']).toBe('bed-1,bed-2,bed-3,bed-4');
 		expect(envs.streamSim['RENDITIONS']).toBe('360p,720p');
+		expect(envs.streamSim['STREAM_SIM_DISTINCT']).toBe('true');
 		expect(envs.web['DIRECTORY_API_URL']).toBe('http://localhost:3010');
 		expect(envs.web['VITE_MEDIA_GATEWAY_URL']).toBe('ws://127.0.0.1:8090');
 	});
