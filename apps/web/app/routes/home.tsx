@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { signIn } from '~/auth';
 import { directoryPath } from '~/directory/seo';
 import { LOCALES, useLocale } from '~/i18n';
+import { DevQuickSignIn } from './dev-quick-sign-in';
 
 // The page is a button that needs the browser (PKCE), so the server renders only a fallback and the real page
 // appears once React has hydrated. Otherwise a click on a server-rendered button before hydration is lost.
@@ -23,10 +24,11 @@ export function HydrateFallback() {
 }
 
 /**
- * V1-B Focus-First Night Desk entry surface: calm sign-in (Cognito PKCE, in-memory tokens only per ADR 0003),
- * direct link to the public NRPZS Directory, and dev-only role onboarding hints strictly gated by `import.meta.env.DEV`.
+ * V1-B Focus-First Night Desk entry surface: exact production Cognito PKCE sign-in CTA (in-memory tokens only
+ * per ADR 0003), EN/CS language switcher, direct link to the public NRPZS Directory, and an optional dev-only slot
+ * that `Home` populates strictly behind `import.meta.env.DEV` so production builds strip it completely.
  */
-export function HomeEntry({ showDevHints = import.meta.env.DEV }: { showDevHints?: boolean }) {
+export function HomeEntry({ devPanel = null }: { devPanel?: React.ReactNode }) {
 	const { locale, setLocale, t } = useLocale();
 	return (
 		<main className="entry-shell">
@@ -58,25 +60,12 @@ export function HomeEntry({ showDevHints = import.meta.env.DEV }: { showDevHints
 						{t.homeDirectoryLink}
 					</Link>
 				</div>
-				{showDevHints ? (
-					<aside className="entry-dev" aria-label={t.homeDevTitle}>
-						<h2>{t.homeDevTitle}</h2>
-						<p className="entry-dev-note">{t.homeDevNote}</p>
-						<ul className="entry-dev-list">
-							<li>
-								<code>doctor@teleward.local</code> / <code>nurse@teleward.local</code> — {t.homeDevClinician}
-							</li>
-							<li>
-								<code>patient@teleward.local</code> — {t.homeDevPatient}
-							</li>
-						</ul>
-					</aside>
-				) : null}
+				{devPanel}
 			</section>
 		</main>
 	);
 }
 
 export default function Home() {
-	return <HomeEntry />;
+	return <HomeEntry devPanel={import.meta.env.DEV ? <DevQuickSignIn /> : null} />;
 }
