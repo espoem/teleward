@@ -196,7 +196,10 @@ describe('parseFocusLog', () => {
 		const parse = vi.spyOn(JSON, 'parse');
 		const indexOf = vi.spyOn(String.prototype, 'indexOf');
 		try {
-			for (const noise of [(n: number) => 'a'.repeat(n), (n: number) => `FOCUS_SWITCH_SAMPLES {${'} '.repeat(n / 2)}`]) {
+			for (const noise of [
+				(n: number) => 'a'.repeat(n),
+				(n: number) => `FOCUS_SWITCH_SAMPLES {${'} '.repeat(n / 2)}`,
+			]) {
 				parse.mockClear();
 				indexOf.mockClear();
 				try {
