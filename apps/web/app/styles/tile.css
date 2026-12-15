@@ -2,15 +2,19 @@
 .tile {
 	display: grid;
 	width: 100%;
+	min-width: 0;
+	max-width: var(--size-fill);
 	gap: var(--space-2);
-	max-width: var(--measure);
+	overflow: hidden;
 }
 
 .tile-head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--space-3);
+	gap: var(--space-2) var(--space-3);
+	min-width: 0;
 }
 
 .tile-patient {
@@ -28,12 +32,16 @@
 /* The well holds the warm 360p video and, over it, the 720p video. */
 .tile-well {
 	position: relative;
+	min-width: 0;
+	max-width: var(--size-fill);
+	overflow: hidden;
 }
 
 /* The well stays dark in both themes. A stale tile is never dimmed: the mark and the note carry the state. */
 .tile-video {
 	display: block;
 	width: 100%;
+	max-width: var(--size-fill);
 	aspect-ratio: 16 / 9;
 	object-fit: contain;
 	border: var(--border-width) solid var(--color-video-line);
@@ -65,11 +73,11 @@
 	opacity: 1;
 }
 
-/* The Station grid: equal tiles; the Bed in Focus takes the first row, the others stay live below it. */
+/* The Station grid: responsive wrapping tiles so 5+ tiles never crush or overflow; Focus takes the first row. */
 .bed-grid {
 	display: grid;
 	flex-basis: 100%;
-	grid-template-columns: repeat(auto-fit, minmax(var(--size-column), 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-tile)), 1fr));
 	gap: var(--space-4);
 	min-width: 0;
 }
@@ -79,12 +87,16 @@
 }
 
 .bed-cell .tile {
-	max-width: none;
+	max-width: var(--size-fill);
 }
 
 .bed-cell[data-focused] {
 	grid-column: 1 / -1;
 	grid-row: 1;
+	padding: var(--space-3);
+	border: var(--border-width-strong) solid var(--color-line-strong);
+	border-radius: var(--radius-md);
+	background: var(--color-ground);
 }
 
 .grid-hint {

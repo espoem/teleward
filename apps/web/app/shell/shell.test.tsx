@@ -158,6 +158,7 @@ describe('the status key', () => {
 			'Live',
 			'Reconnecting',
 			'Offline',
+			'Access denied',
 			'HR',
 			'SpO2',
 			'BP',
@@ -166,5 +167,46 @@ describe('the status key', () => {
 		]) {
 			expect(key.getByText(label)).toBeTruthy();
 		}
+	});
+});
+
+describe('V1-B Critical-Alert Visibility Invariant and Slide-over Drawer', () => {
+	it('keeps unacknowledged Critical alerts visible in the top strip when the drawer is closed and clears on acknowledge', async () => {
+		const onAcknowledgeAlert = vi.fn<(id: string) => void>();
+		const critical = {
+			id: 'alert-crit-1',
+			severity: 'critical' as const,
+			code: 'SpO2',
+			value: '88',
+			unit: '%',
+			createdAt: '2026-12-15T20:08:14Z',
+			acknowledgedBy: null,
+			acknowledgedAt: null,
+		};
+		const view = renderShell({ role: 'doctor', alertCount: 1, criticalAlerts: [critical], onAcknowledgeAlert });
+		expect(screen.queryByRole('dialog')).toBeNull();
+		const banner = await screen.findByRole('alert', { name: 'Active critical alerts' });
+		expect(within(banner).getByText('Critical')).toBeTruthy();
+		expect(within(banner).getByText('SpO2 88 %')).toBeTruthy();
+		fireEvent.click(within(banner).getByRole('button', { name: /Acknowledge/ }));
+		expect(onAcknowledgeAlert).toHaveBeenCalledWith('alert-crit-1');
+		view.unmount();
+		renderShell({ role: 'doctor', alertCount: 0, criticalAlerts: [], onAcknowledgeAlert });
+		expect(await screen.findByRole('heading', { level: 1, name: 'Stations' })).toBeTruthy();
+		expect(screen.queryByRole('alert', { name: 'Active critical alerts' })).toBeNull();
+	});
+
+	it('opens the slide-over drawer, closes it on Escape, and restores focus to the trigger button', async () => {
+		renderShell({ role: 'nurse' });
+		const trigger = await screen.findByRole('button', { name: 'Clinical & Queue drawer' });
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+		fireEvent.click(trigger);
+		expect(trigger.getAttribute('aria-expanded')).toBe('true');
+		const dialog = screen.getByRole('dialog', { name: 'Clinical & WaitingRoom' });
+		expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close drawer' }));
+		fireEvent.keyDown(document, { key: 'Escape' });
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+		expect(document.activeElement).toBe(trigger);
 	});
 });

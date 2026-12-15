@@ -1,13 +1,19 @@
-import { NavLink } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import { LOCALES, useLocale, type Messages } from '~/i18n';
 import type { Role } from '~/auth';
+import type { AlertView } from '~/monitoring/monitoring-slice';
 import { isClinician, menuFor } from './menu';
+import { SeverityMark } from './status-mark';
 
 export interface ShellProps {
 	role: Role;
 	email: string | undefined;
 	/** Alerts nobody acknowledged yet, for the menu badge. */
 	alertCount: number;
+	/** Unacknowledged Critical alerts — always surfaced in the persistent top strip (V1-B invariant). */
+	criticalAlerts?: readonly AlertView[];
+	/** Direct 1-click acknowledgement handler for the persistent Critical alert strip. */
+	onAcknowledgeAlert?: (id: string) => void;
 	onSignOut: () => void;
 	children: React.ReactNode;
 }
@@ -70,10 +76,23 @@ function NoAccess({ role, email, onSignOut }: Pick<ShellProps, 'role' | 'email' 
  * A patient gets the rail without a menu (the booking pages are their whole area); any other role outside doctor and
  * nurse gets the notice instead (fails closed, docs/adr/0003).
  */
-export function Shell({ role, email, alertCount, onSignOut, children }: ShellProps) {
-	const { t } = useLocale();
+export function Shell({
+	role,
+	email,
+	alertCount,
+	criticalAlerts = [],
+	onAcknowledgeAlert,
+	onSignOut,
+	children,
+}: ShellProps) {
+	const { locale, t } = useLocale();
 	if (!isClinician(role) && role !== 'patient') return <NoAccess role={role} email={email} onSignOut={onSignOut} />;
 	const items = menuFor(role);
+	const topCritical = isClinician(role) ? criticalAlerts[0] : undefined;
+	const reading = topCritical
+		? `${topCritical.code} ${topCritical.value}${topCritical.unit ? ` ${topCritical.unit}` : ''}`
+		: '';
+	const raisedAt = topCritical ? new Date(topCritical.createdAt).toLocaleTimeString(locale) : '';
 	return (
 		<div className="shell">
 			<div className="rail">
@@ -118,7 +137,36 @@ export function Shell({ role, email, alertCount, onSignOut, children }: ShellPro
 					<Identity role={role} email={email} onSignOut={onSignOut} />
 				</div>
 			</div>
-			<main className="page">{children}</main>
+			<main className="page">
+				{topCritical ? (
+					<aside className="critical-strip" role="alert" aria-label={t.criticalBannerLabel}>
+						<div className="critical-strip-main">
+							<SeverityMark severity="critical" />
+							<span className="critical-strip-reading">{reading}</span>
+							<span className="alert-meta">{raisedAt}</span>
+							{criticalAlerts.length > 1 ? (
+								<span className="critical-strip-more">{t.criticalBannerMore(criticalAlerts.length - 1)}</span>
+							) : null}
+						</div>
+						<div className="critical-strip-actions">
+							{onAcknowledgeAlert ? (
+								<button
+									type="button"
+									className="btn btn-primary"
+									aria-label={t.acknowledgeLabel(reading)}
+									onClick={() => onAcknowledgeAlert(topCritical.id)}
+								>
+									{t.acknowledge}
+								</button>
+							) : null}
+							<Link to="/signed-in/alerts" className="btn entry-link">
+								{t.criticalBannerViewAll}
+							</Link>
+						</div>
+					</aside>
+				) : null}
+				{children}
+			</main>
 		</div>
 	);
 }

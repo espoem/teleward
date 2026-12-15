@@ -39,6 +39,7 @@ const STATES: [StreamStatus, string, string][] = [
 	['live', 'Live', 'Live, 360p.'],
 	['reconnecting', 'Reconnecting', 'The connection was lost. Reconnecting.'],
 	['offline', 'Offline', 'No camera signal for this Bed.'],
+	['unauthorized', 'Access denied', 'Stream authorization failed (401/403). Sign in again.'],
 ];
 
 describe('the Bed tile', () => {

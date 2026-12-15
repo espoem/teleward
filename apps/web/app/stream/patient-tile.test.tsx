@@ -62,15 +62,13 @@ describe('the patient view', () => {
 });
 
 describe('the patient webcam tile in the grid', () => {
-	it('is a tile of its own kind with a hexagon badge and the text "Patient webcam"', () => {
+	it('is a tile of its own kind with a hexagon badge and the text "Patient webcam" once (no duplicate header)', () => {
 		renderGrid([{ streamId: 'bed-1', number: 1 }, PATIENT]);
 		const tile = patientTile();
 		expect(tile.getAttribute('data-kind')).toBe('patient');
-		expect(
-			within(tile)
-				.getAllByText('Patient webcam')
-				.some((el) => el.className.includes('mark-patient')),
-		).toBe(true);
+		const matches = within(tile).getAllByText('Patient webcam');
+		expect(matches).toHaveLength(1);
+		expect(matches[0]!.className).toContain('mark-patient');
 		expect(screen.getByRole('article', { name: 'Bed 1' }).getAttribute('data-kind')).toBeNull();
 	});
 
@@ -86,10 +84,11 @@ describe('the patient webcam tile in the grid', () => {
 		expect(within(patientTile()).getByText('The patient camera was lost.')).toBeTruthy();
 	});
 
-	it('speaks Czech', () => {
+	it('speaks Czech without duplicating the patient camera label', () => {
 		const { app } = renderGrid([PATIENT], 'cs');
 		report(app, 'offline');
-		expect(screen.getByRole('article', { name: messages.cs.patientTileName })).toBeTruthy();
+		const tile = screen.getByRole('article', { name: messages.cs.patientTileName });
+		expect(within(tile).getAllByText(messages.cs.patientTileName)).toHaveLength(1);
 		expect(screen.getByText(messages.cs.patientStateWaiting)).toBeTruthy();
 	});
 
