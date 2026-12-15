@@ -35,6 +35,11 @@ const ALLOWLIST: Allowed[] = [
 		declaration: 'grid-template-columns: repeat(auto-fit, minmax(var(--size-column), 1fr))',
 		reason: 'responsive legend columns',
 	},
+	{
+		declaration: 'grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-tile)), 1fr))',
+		reason: 'responsive wrapping Bed grid so 5+ tiles never crush into one row or overflow',
+		files: ['tile.css'],
+	},
 	{ declaration: 'margin: calc(var(--border-width) * -1)', reason: 'sr-only: negative hairline margin' },
 	{ declaration: 'clip-path: inset(50%)', reason: 'sr-only clipping geometry' },
 	{ declaration: 'clip-path: polygon(50% 0, 100% 100%, 0 100%)', reason: 'critical triangle shape' },
@@ -197,5 +202,37 @@ describe('state marks', () => {
 		const all = shapes();
 		expect(all.get(one)).toBeDefined();
 		expect(all.get(one)).not.toBe(all.get(other));
+	});
+});
+
+const declsOf = (file: string, selector: string) => {
+	const found = new Map<string, string>();
+	parseCss(readFileSync(join(dir, file), 'utf8')).walkRules((rule) => {
+		if (!rule.selectors.includes(selector)) return;
+		rule.walkDecls((decl) => {
+			found.set(decl.prop, normalise(decl.value));
+		});
+	});
+	return found;
+};
+
+describe('tile and rack overflow containment', () => {
+	it('enforces responsive wrapping and overflow containment for 5+ tiles in .bed-grid, .tile, .tile-head and .rack', () => {
+		const grid = declsOf('tile.css', '.bed-grid');
+		expect(grid.get('grid-template-columns')).toContain('auto-fill');
+		expect(grid.get('grid-template-columns')).toContain('min(100%, var(--size-tile))');
+		expect(grid.get('min-width')).toBe('0');
+
+		const tile = declsOf('tile.css', '.tile');
+		expect(tile.get('min-width')).toBe('0');
+		expect(tile.get('overflow')).toBe('hidden');
+
+		const head = declsOf('tile.css', '.tile-head');
+		expect(head.get('flex-wrap')).toBe('wrap');
+		expect(head.get('min-width')).toBe('0');
+
+		const rack = declsOf('shell.css', '.rack');
+		expect(rack.get('min-width')).toBe('0');
+		expect(rack.get('overflow')).toBe('hidden');
 	});
 });

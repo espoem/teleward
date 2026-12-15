@@ -68,8 +68,7 @@ export function PatientTile({ streamId, focused = false, focusControl }: Patient
 			data-focused={focused ? '' : undefined}
 		>
 			<header className="tile-head">
-				<h3>{t.patientTileName}</h3>
-				<span className="mark mark-patient">{t.patientTileMark}</span>
+				<h3 className="mark mark-patient">{t.patientTileName}</h3>
 				{view === 'waiting' ? (
 					<span className="mark mark-waiting">{t.patientStateWaiting}</span>
 				) : view === 'lost' ? (
