@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.3.0](https://github.com/espoem/teleward/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* **domain,security:** harden invariants, CONTEXT.md, and STRIDE seams ([#91](https://github.com/espoem/teleward/issues/91)) ([0c6f3b8](https://github.com/espoem/teleward/commit/0c6f3b8b3c28eee1218e4a5fd70a4651d3fef34e))
+* **infra:** pin AWS deploy invariants from [#45](https://github.com/espoem/teleward/issues/45) ([#73](https://github.com/espoem/teleward/issues/73)) ([92f303a](https://github.com/espoem/teleward/commit/92f303a577b834bc1398fb6acad10dcec103ad83))
+* **local:** add one-command local:up stack and idempotent local:seed ([#89](https://github.com/espoem/teleward/issues/89)) ([8cbdc15](https://github.com/espoem/teleward/commit/8cbdc151a21bad0bbc735d6eb22a467149ee48bd))
+* **stream-sim:** add distinct visual sources and loop durations per bed ([#93](https://github.com/espoem/teleward/issues/93)) ([21dcedb](https://github.com/espoem/teleward/commit/21dcedb1178db7d99f751ff256d70acb9beac0a2))
+* **web:** add dev-only quick sign-in and polish EN/CS switcher ([#95](https://github.com/espoem/teleward/issues/95)) ([714e256](https://github.com/espoem/teleward/commit/714e256ae38ba0128ee9c642e3c96fd372a31229))
+* **web:** V1-B Focus-First Night Desk core app, critical alert strip, WS 401/403, and PatientTile fix ([#94](https://github.com/espoem/teleward/issues/94)) ([fd72cd6](https://github.com/espoem/teleward/commit/fd72cd664b4749bc44d6d8bf8440091534e37ae8))
+* **web:** V1-B Focus-First Night Desk for login and public directory ([#90](https://github.com/espoem/teleward/issues/90)) ([7c1cd12](https://github.com/espoem/teleward/commit/7c1cd12efc84b6a393755034ee0a1d802a887253))
+
+
+### Bug Fixes
+
+* **aws:** allow the CloudFormation handler reads and updates the stacks need ([766a4a4](https://github.com/espoem/teleward/commit/766a4a4c9f46db1ce8a17b65bf0fc7e552c870b9))
+* **aws:** allow the event source mapping calls Lambda authorizes against any resource ([8c343e3](https://github.com/espoem/teleward/commit/8c343e391048fc7cf3c661c3dd72e93160724db1))
+* **aws:** delete the network interfaces Lambda leaves behind when a stack delete fails ([434d564](https://github.com/espoem/teleward/commit/434d56462197b337415d2eeb1219faabc0095128))
+* **aws:** delete the network interfaces Lambda leaves behind when a stack delete fails ([73ccd86](https://github.com/espoem/teleward/commit/73ccd86da568726b7a16b4ead3be131e4b147d11))
+* **aws:** handler permissions, a teardown after every deploy ([8701544](https://github.com/espoem/teleward/commit/8701544dd1c5e978152b70002cd02d94d41074be))
+* **aws:** let CloudFormation retag the project's network resources on each pass ([bba5cb0](https://github.com/espoem/teleward/commit/bba5cb0cefd9b0b040771d8ff5bdb97a502edcca))
+* **aws:** let the CDK execution role read its bootstrap version parameter ([4b2cac5](https://github.com/espoem/teleward/commit/4b2cac54979e0f0defb539a50fd623cb417fa93c))
+* **aws:** let the CDK execution role read its bootstrap version parameter ([3bccbc4](https://github.com/espoem/teleward/commit/3bccbc4cacbd3398ec5c557e5c0065a437b0fbdd))
+* **aws:** let the teardown follow-up skip a stack that is already gone ([b2199cb](https://github.com/espoem/teleward/commit/b2199cb52b2dbcf387db77a258ca299b21ced6ac))
+* **aws:** let the teleward teardown list stacks and fail when the script fails ([c589d07](https://github.com/espoem/teleward/commit/c589d07b3cb1f858917e97a133b8d97ddf296ac0))
+* **aws:** make room for a new policy version before adding it ([58108ba](https://github.com/espoem/teleward/commit/58108ba0641c7222b3ed6d3c22d33e6812ee194f))
+* **aws:** retag project resources, prune policy versions, Express host without scheme ([0b3fbf1](https://github.com/espoem/teleward/commit/0b3fbf1f8d67396a2e42fe1ef60f8b7f7f00cc83))
+* **aws:** skip the registry stack while its application stack still stands ([594ee65](https://github.com/espoem/teleward/commit/594ee651fd0dbc35d1382f7d51de4135b391ace1))
+* **aws:** skip the registry stack while its application stack still stands ([44f8ed6](https://github.com/espoem/teleward/commit/44f8ed626b910b4da9545d4d886a1cf75d606aec))
+* **aws:** tear each deploy down after it ends, not on the late schedule ([abe36e6](https://github.com/espoem/teleward/commit/abe36e689afe7cb4cce18665c97a02cbcb2d15f1))
+* **e2e:** follow the hosted login to its code form and spend each TOTP window once ([f103918](https://github.com/espoem/teleward/commit/f103918c731179bd8824713c31e3870fc8f9790d))
+* **e2e:** follow the hosted login to its code form and spend each TOTP window once ([82b92d6](https://github.com/espoem/teleward/commit/82b92d6a3951e9d16e2c2eec2e770dc4ecead6f8))
+* **e2e:** give the TOTP sign-in tests room for the unspent-window wait ([f6ac997](https://github.com/espoem/teleward/commit/f6ac997a08a0b9c500009b59e6ed76580f1da96b))
+* **e2e:** give the TOTP sign-in tests room for the unspent-window wait ([550b6a5](https://github.com/espoem/teleward/commit/550b6a5bb1b36bb6eebcc4c395aebfdeedcfd515))
+* **infra:** carry the expiry in a stack output, so no pass redeploys the Express services ([f0d9123](https://github.com/espoem/teleward/commit/f0d9123c2a4cff4f4a96f2f2220a716ec4ea6819))
+* **infra:** carry the expiry in a stack output, so no pass redeploys the Express services ([d68a33a](https://github.com/espoem/teleward/commit/d68a33a7e631cfdee405d76e3c24d34f02ff3ddb))
+* **infra:** keep expires-at off the Express services, whose tags are create-only ([87217e6](https://github.com/espoem/teleward/commit/87217e6205499e0b0e6bcdfab11f7ace3c1569ee))
+* **infra:** keep expires-at off the Express services, whose tags are create-only ([61d8257](https://github.com/espoem/teleward/commit/61d825710740ecb81c09a81e8cfed838d464ec0e))
+* **scripts:** make the smoke step link under plain Node and gate every workflow script ([3892306](https://github.com/espoem/teleward/commit/3892306999c0a728ab7f6ed29f5bd2169ca00292))
+* **scripts:** make the smoke step link under plain Node and gate every workflow script ([883d951](https://github.com/espoem/teleward/commit/883d9517fa1eae2a59f24680375e595fef11eef7))
+* **teleward:** route by the Express host without its scheme, and read event source mappings by id ([ca447af](https://github.com/espoem/teleward/commit/ca447af390856ffc5f90d91a38bf8672576065d6))
+* **web:** answer a request the browser left, and keep the dev overlay off the e2e pages ([8b9fbb3](https://github.com/espoem/teleward/commit/8b9fbb3b19910d7f694b7c46de84203dfe8fef43))
+* **web:** forward the api paths in the web server instead of ALB rules ([c17a5ad](https://github.com/espoem/teleward/commit/c17a5adcc533ad1cdd4b9073765c37e32e31162e))
+* **web:** forward the api paths in the web server instead of ALB rules ([29bccc7](https://github.com/espoem/teleward/commit/29bccc702c1ade4d6eec5e1a48fa93ff8666281a))
+* **web:** take the public origin from Host on AWS, so the second pass deploys no service ([92f09d2](https://github.com/espoem/teleward/commit/92f09d2ccdf481d4ba9840b6ca2b6b9abd704659))
+* **web:** take the public origin from Host on AWS, so the second pass deploys no service ([754ca8c](https://github.com/espoem/teleward/commit/754ca8cd0a1e021e224436381255302f61ba07c8))
+
+
+### Performance Improvements
+
+* **api:** replace 500ms SSE polling with PostgreSQL LISTEN/NOTIFY ([#77](https://github.com/espoem/teleward/issues/77)) ([d510216](https://github.com/espoem/teleward/commit/d510216fbd173d8ecb171aa605de2840e04b1283))
+* **stream-sim:** fan out one ffmpeg encoder per rendition ([#71](https://github.com/espoem/teleward/issues/71)) ([e191bfa](https://github.com/espoem/teleward/commit/e191bfa7c22ad5561446e1b4b5ff6f888bbac03f))
+* **test:** deterministic doc-links complexity & faster media/web unit tests ([#72](https://github.com/espoem/teleward/issues/72)) ([7f1fd4f](https://github.com/espoem/teleward/commit/7f1fd4ffc03df465c8c95d4948c5b06772a718b8))
+* **test:** deterministic long-line scan check in evidence.spec ([#80](https://github.com/espoem/teleward/issues/80)) ([0b92bd7](https://github.com/espoem/teleward/commit/0b92bd76063a1e74999746b6fdc590c2a325e9d0))
+
 ## [0.2.0](https://github.com/espoem/teleward/compare/v0.1.0...v0.2.0) (2026-12-10)
 
 
