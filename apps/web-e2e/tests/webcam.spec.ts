@@ -68,14 +68,16 @@ let patientContext: BrowserContext;
 let doctorContext: BrowserContext;
 let patient: Page;
 let doctor: Page;
+let patientToken: string;
 let tokens: { patient: string; clinician: string };
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ browser }) => {
 	await linkDemoPatient();
+	// Reused for API booking calls across the file; the patient page still signs in fresh per test (ADR 0003).
+	patientToken = await tokenOf(browser, patientAccount);
 });
 
 test.beforeEach(async ({ browser, patientBrowser, baseURL }) => {
-	// Three hosted-login round trips; floci's first token after a start also runs its Lambda cold.
 	test.setTimeout(120_000);
 	await closeOpenAppointments();
 	await finishConsultations();
@@ -86,7 +88,7 @@ test.beforeEach(async ({ browser, patientBrowser, baseURL }) => {
 	await patient.addInitScript(RECORD_STREAMS);
 	// The doctor stays on the Stations page for the whole test; the patient signs in after the booking (see openPatientPage).
 	tokens = {
-		patient: await tokenOf(browser, patientAccount),
+		patient: patientToken,
 		clinician: await signInThroughHostedLogin(doctor, doctorAccount),
 	};
 });

@@ -21,18 +21,29 @@ const openRouterStubPort = process.env.E2E_OPENROUTER_STUB_PORT ?? '4610';
 // Another worktree may hold 8090: E2E_GATEWAY_PORT moves the gateway and the address the web app opens.
 const gatewayPort = process.env.E2E_GATEWAY_PORT ?? '8090';
 const mediaGatewayUrl = `ws://127.0.0.1:${gatewayPort}`;
-// Another worktree may hold 5173: WEB_PORT moves the dev server (bootstrap the identity with the matching WEB_ORIGIN).
-const webOrigin = `http://localhost:${process.env.WEB_PORT ?? '5173'}`;
+// Another worktree may hold 5173: WEB_PORT moves the web server (bootstrap the identity with the matching WEB_ORIGIN).
+const webPort = process.env.WEB_PORT ?? '5173';
+const webOrigin = `http://localhost:${webPort}`;
+// Optional browser filter for CI matrix jobs (`chromium` | `firefox` | `webkit`). Unset runs all projects.
+const browserFilter = process.env.E2E_BROWSER;
 
 const web = {
-	command: 'pnpm exec react-router dev',
+	// Production build + react-router-serve: avoids cold Vite dev-server dependency re-optimization reloads
+	// that consume the one-time OAuth authorization code on the first navigation (#38).
+	command: 'pnpm exec react-router build && pnpm exec react-router-serve build/server/index.js',
 	cwd: '../web',
 	url: webOrigin,
 	reuseExistingServer: !process.env.CI,
 	timeout: 120_000,
 	// The web server forwards the api paths to the api (routes/api-proxy.tsx), and its server-side rendering reads the
 	// Directory from it.
-	env: { VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl, DIRECTORY_API_URL: apiUrl },
+	env: {
+		NODE_ENV: 'production',
+		PORT: webPort,
+		PUBLIC_BASE_URL: webOrigin,
+		VITE_MEDIA_GATEWAY_URL: mediaGatewayUrl,
+		DIRECTORY_API_URL: apiUrl,
+	},
 };
 
 const apiServers: NonNullable<PlaywrightTestConfig['webServer']> = [
@@ -130,11 +141,7 @@ const firefoxFakeCamera = {
 export default defineConfig({
 	testDir: './tests',
 	workers: 1,
-	// The hosted-login round trip against the Vite dev server failed twice in WebKit ("Sign-in failed" on the
-	// callback) during development and has not reproduced since (96 WebKit sign-ins with full traces, no failure), so
-	// its cause is open (a known open flake). One retry in CI keeps that from failing a run that proves something else, and the
-	// github reporter annotates every retried (flaky) test so a retry is never silent.
-	retries: process.env.CI ? 1 : 0,
+	retries: 0,
 	forbidOnly: Boolean(process.env.CI),
 	reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
 	outputDir: 'test-results',
@@ -147,7 +154,7 @@ export default defineConfig({
 		video: 'retain-on-failure',
 		screenshot: 'only-on-failure',
 	},
-	projects: remote
+	projects: (remote
 		? [{ name: 'cognito-remote', use: { ...devices['Desktop Chrome'] }, testMatch: /scopes|mfa|ws-idle/ }]
 		: webcam
 			? [
@@ -162,7 +169,8 @@ export default defineConfig({
 						{ name: 'media-firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /live-tile|focus-grid/ },
 						{ name: 'media-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /live-tile|focus-grid/ },
 					]
-				: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid|webcam/ }],
+				: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /live-tile|focus-grid|webcam/ }]
+	).filter((project) => !browserFilter || project.name.endsWith(browserFilter)),
 	// A remote run drives the deployed stack: nothing starts locally.
 	webServer: remote ? [] : webcam ? webcamServers : media ? mediaServers : apiServers,
 });
