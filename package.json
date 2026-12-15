@@ -10,6 +10,8 @@
 		"format": "hk fix --all",
 		"format:check": "hk check --all",
 		"identity:bootstrap": "node scripts/cognito-bootstrap.ts",
+		"local:seed": "node scripts/local-seed.ts",
+		"local:up": "node scripts/local-up.ts",
 		"scheduling:seed": "node scripts/seed-demo-patient.ts",
 		"graphql:persist": "node scripts/persisted-operations.ts",
 		"rum:p75": "node scripts/web-vitals-p75.ts",

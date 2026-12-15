@@ -48,6 +48,26 @@ Under standard Docker (or in Linux CI), Testcontainers discovers the engine sock
 
 ## 4. Local stack
 
+### One-command quickstart
+
+```sh
+pnpm local:up
+```
+
+`pnpm local:up` starts PostgreSQL 18.7, floci (Cognito), and Grafana LGTM, bootstraps `.env.local` if missing, builds `api`, `media-gateway`, and `stream-sim` if needed, runs migrations and `pnpm local:seed` (idempotent demo beds, patients, vitals, alerts, appointments, waiting room entries, and directory providers; refuses non-local `DATABASE_URL`s), falls back from port `3000` to `3010` when `3000` is occupied, and launches `api`, `media-gateway`, `stream-sim` (`bed-1`..`bed-4` at `360p,720p`), and `web`.
+
+Open <http://localhost:5173> and sign in (password `TelewardLocal1!`):
+
+- `doctor@teleward.local` / `nurse@teleward.local`: **Stations** shows all four live Beds (`360p` grid, `720p` on Focus), **Schedule** shows the WaitingRoom (`Call next patient` + AI triage assistant), **Patients** and **Alerts** show seeded FHIR records and threshold alerts.
+- `patient@teleward.local`: **My appointments** lets you book a Slot, mark **I have arrived**, and share your webcam in a consultation.
+- Public Directory: <http://localhost:5173/en/directory>.
+
+To re-seed demo data alone against local PostgreSQL:
+
+```sh
+pnpm local:seed
+```
+
 The root `compose.yaml` starts PostgreSQL 18.7 (`postgres:18.7-alpine`), floci 2.5.0, and Grafana LGTM (`grafana/otel-lgtm:0.41.2`).
 
 ### Start
