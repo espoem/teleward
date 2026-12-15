@@ -1,11 +1,15 @@
 import { and, asc, eq, gt, gte, sql } from 'drizzle-orm';
 import type { WardEventType } from '@teleward/domain';
 import type { Database } from '../../infrastructure/persistence/database.js';
+import type { PgNotifier } from '../../infrastructure/persistence/pg-notifier.js';
 import { monitoringWardCounters, monitoringWardEvents } from '../../infrastructure/persistence/schema.js';
 import type { EventLog } from '../../interface/sse/stream-hub.js';
 
+/** PostgreSQL LISTEN/NOTIFY channel for Ward events; payload is the Station id. */
+export const WARD_EVENTS_CHANNEL = 'teleward_ward_events';
+
 /** A database or an open transaction: what the writers below need. */
-export type Executor = Pick<Database, 'insert' | 'select' | 'update'>;
+export type Executor = Pick<Database, 'execute' | 'insert' | 'select' | 'update'>;
 
 interface StoredWardEvent {
 	seq: number;
@@ -34,6 +38,7 @@ export async function appendWardEvent(
 		.returning({ seq: monitoringWardCounters.lastSeq });
 	const seq = counter!.seq;
 	await tx.insert(monitoringWardEvents).values({ stationId, seq, eventType, payload });
+	await tx.execute(sql`SELECT pg_notify(${WARD_EVENTS_CHANNEL}, ${stationId})`);
 	return seq;
 }
 
@@ -74,7 +79,8 @@ async function wardEventsAfter(
 }
 
 /** The Ward log of every Station, as the SSE stream hub reads it for replay. */
-export const wardEventLog = (db: Executor): EventLog => ({
+export const wardEventLog = (db: Executor, notifier?: PgNotifier): EventLog => ({
 	latestSeq: (scope) => latestSeq(db, scope),
 	eventsAfter: (scope, after, window) => wardEventsAfter(db, scope, after, window),
+	...(notifier ? { subscribe: (scope, onNotify) => notifier.subscribe(WARD_EVENTS_CHANNEL, scope, onNotify) } : {}),
 });

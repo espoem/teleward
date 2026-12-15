@@ -50,6 +50,12 @@ export interface EventLog {
 	latestSeq(scope: string): Promise<number>;
 	/** Events after `after` in sequence order. `since` drops events older than the replay window. */
 	eventsAfter(scope: string, after: number, options: { limit: number; since?: Date }): Promise<LoggedEvent[]>;
+	/**
+	 * Optional push wakeup for new events in `scope` (for example PostgreSQL `LISTEN/NOTIFY`). When provided, the hub
+	 * wakes immediately on notification instead of polling every `pollMs`, keeping idle DB load at 0 QPS while still
+	 * writing heartbeats every `heartbeatMs`. Returns an unsubscribe function.
+	 */
+	subscribe?(scope: string, onNotify: () => void): () => void;
 }
 
 export interface StreamTarget {
@@ -155,23 +161,80 @@ async function stream(
 	};
 
 	await write(`retry: ${RECONNECT_MS}\n\n`);
-	// A first connection starts at the newest event (the client loads its state first); a reconnection resumes.
-	let cursor = after === undefined ? (newest ?? 0) : await replayStart(log, config, scope, after, write);
+	// Subscribe before the first tail read so any event committed after `newest` or `replayStart` wakes us immediately.
+	let dirty = true;
+	let wakeup: (() => void) | undefined;
+	const wake = () => {
+		dirty = true;
+		const resolve = wakeup;
+		wakeup = undefined;
+		resolve?.();
+	};
+	const unsubscribe = log.subscribe?.(scope, wake);
 
-	while (!signal.aborted) {
-		// The replay window bounds the tail too: an event stamped before it that appears late is not delivered.
-		const since = new Date(Date.now() - config.replayWindowMs);
-		const events = await log.eventsAfter(scope, cursor, { limit: BATCH, since });
-		for (const event of events) {
-			const shown = present ? present(event) : { event: event.eventType, data: event.payload };
-			if (shown) await write(frame(event.seq, shown.event, shown.data));
-			cursor = event.seq;
+	try {
+		// A first connection starts at the newest event (the client loads its state first); a reconnection resumes.
+		let cursor = after === undefined ? (newest ?? 0) : await replayStart(log, config, scope, after, write);
+
+		while (!signal.aborted) {
+			// In push mode (`subscribe` present), query only when dirty; idle heartbeat ticks do not hit the database.
+			if (dirty || !unsubscribe) {
+				dirty = false;
+				// The replay window bounds the tail too: an event stamped before it that appears late is not delivered.
+				const since = new Date(Date.now() - config.replayWindowMs);
+				const events = await log.eventsAfter(scope, cursor, { limit: BATCH, since });
+				for (const event of events) {
+					const shown = present ? present(event) : { event: event.eventType, data: event.payload };
+					if (shown) await write(frame(event.seq, shown.event, shown.data));
+					cursor = event.seq;
+				}
+				if (events.length === BATCH || dirty) continue;
+			}
+			if (Date.now() - lastWrite >= config.heartbeatMs) await write(': heartbeat\n\n');
+			const untilHeartbeat = Math.max(0, config.heartbeatMs - (Date.now() - lastWrite));
+			if (unsubscribe) {
+				await waitForNotification(
+					untilHeartbeat,
+					signal,
+					() => dirty,
+					(resolve) => {
+						wakeup = resolve;
+					},
+				);
+			} else {
+				await sleep(Math.min(config.pollMs, untilHeartbeat), undefined, { signal });
+			}
 		}
-		if (events.length === BATCH) continue;
-		if (Date.now() - lastWrite >= config.heartbeatMs) await write(': heartbeat\n\n');
-		const untilHeartbeat = Math.max(0, config.heartbeatMs - (Date.now() - lastWrite));
-		await sleep(Math.min(config.pollMs, untilHeartbeat), undefined, { signal });
+	} finally {
+		wakeup = undefined;
+		unsubscribe?.();
 	}
+}
+
+/** Sleeps until `timeoutMs` elapses, `isDirty()` becomes true via `setWakeup`, or `signal` aborts. */
+async function waitForNotification(
+	timeoutMs: number,
+	signal: AbortSignal,
+	isDirty: () => boolean,
+	setWakeup: (resolve: (() => void) | undefined) => void,
+): Promise<void> {
+	if (signal.aborted || isDirty()) return;
+	await new Promise<void>((resolve, reject) => {
+		const done = () => {
+			clearTimeout(timer);
+			setWakeup(undefined);
+			signal.removeEventListener('abort', onAbort);
+			resolve();
+		};
+		const onAbort = () => {
+			clearTimeout(timer);
+			setWakeup(undefined);
+			reject(signal.reason);
+		};
+		const timer = setTimeout(done, timeoutMs);
+		signal.addEventListener('abort', onAbort, { once: true });
+		setWakeup(done);
+	});
 }
 
 /**

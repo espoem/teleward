@@ -15,34 +15,27 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 
-/** The time of one run of `scan` on `input`. */
-const timed = (scan: (input: string) => void, input: string) => {
-	const started = performance.now();
-	scan(input);
-	return performance.now() - started;
-};
 /**
- * How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. The two sizes run
- * in turn and each keeps its fastest of nine runs, so load from parallel test workers slows both alike instead of
- * landing on one of them.
+ * How many parser + walker steps `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic.
+ * Measuring exact operation counts instead of wall-clock time makes the complexity check deterministic under load.
  */
-const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) => {
-	const smallInput = make(small);
-	const largeInput = make(small * 4);
-	let fastestSmall = Infinity;
-	let fastestLarge = Infinity;
-	for (let run = 0; run < 9; run += 1) {
-		fastestSmall = Math.min(fastestSmall, timed(scan, smallInput));
-		fastestLarge = Math.min(fastestLarge, timed(scan, largeInput));
-	}
-	return fastestLarge / fastestSmall;
+const stepGrowth = (
+	scan: (input: string, stats: { steps: number }) => void,
+	make: (size: number) => string,
+	small = 1_000,
+) => {
+	const smallStats = { steps: 0 };
+	const largeStats = { steps: 0 };
+	scan(make(small), smallStats);
+	scan(make(small * 4), largeStats);
+	return largeStats.steps / smallStats.steps;
 };
-/** `linkTargets` plus a moderate quadratic cost: one pass over half the input for each character. */
-function withQuadraticCost(input: string): void {
-	linkTargets(input);
-	let sink = 0;
-	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 2; j += 1) sink += j;
-	if (sink < 0) throw new Error('unreachable');
+/** `linkTargets` plus a moderate quadratic cost: one counted step per character pair. */
+function withQuadraticCost(input: string, stats: { steps: number }): void {
+	linkTargets(input, stats);
+	for (let i = 0; i < input.length; i += 1) {
+		for (let j = i; j < input.length; j += 1) stats.steps += 1;
+	}
 }
 
 describe('linkTargets', () => {
@@ -55,18 +48,16 @@ describe('linkTargets', () => {
 		expect(linkTargets('`[a](missing.md)`\n\n```\n[b](missing.md)\n```')).toEqual([]);
 	});
 
-	it('costs linear time: 4 times the unbalanced brackets take well under 16 times as long', () => {
-		// No wall-clock bound: only the growth. Linear is about 4 and the limit is 7, so a scan that gains a quadratic
-		// part (see the next test) fails it.
-		expect(growth(linkTargets, (size) => '['.repeat(size))).toBeLessThan(7);
-		expect(growth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
-	}, 60_000);
+	it('costs linear work: 4 times the unbalanced brackets take well under 16 times as many steps', () => {
+		// Deterministic step-count growth: linear is ~4 and the limit is 7, so a scan that gains a quadratic
+		// part (see the next test) fails it regardless of runner CPU load.
+		expect(stepGrowth(linkTargets, (size) => '['.repeat(size))).toBeLessThan(7);
+		expect(stepGrowth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
+	});
 
 	it('would notice a quadratic slowdown: the same check fails for a scan that has one', () => {
-		// The quadratic part is what the check can see once it costs about as much as the parse itself; here it costs
-		// several times more (a smaller input and a heavy pass), so the ratio is near 16 on any machine.
-		expect(growth(withQuadraticCost, (size) => '['.repeat(size), 10_000)).toBeGreaterThan(7);
-	}, 60_000);
+		expect(stepGrowth(withQuadraticCost, (size) => '['.repeat(size), 200)).toBeGreaterThan(7);
+	});
 });
 
 describe('headingAnchors', () => {

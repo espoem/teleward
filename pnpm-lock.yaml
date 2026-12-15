@@ -377,9 +377,6 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
-      '@teleward/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
       '@teleward/monitoring-protocol':
         specifier: workspace:*
         version: link:../../packages/monitoring-protocol
@@ -854,9 +851,6 @@ importers:
       '@aws-sdk/client-sts':
         specifier: 3.1170.0
         version: 3.1170.0
-      '@teleward/domain':
-        specifier: workspace:*
-        version: link:../packages/domain
       '@teleward/monitoring-protocol':
         specifier: workspace:*
         version: link:../packages/monitoring-protocol

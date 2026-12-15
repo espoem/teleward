@@ -2,7 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { StationConsultation } from '@teleward/scheduling-protocol';
 
 /** The in-progress consultations of the Station the grid shows, one patient webcam tile each. */
-export interface ConsultationsState {
+interface ConsultationsState {
 	stationId: string | undefined;
 	items: StationConsultation[];
 	/** The last poll failed; the list still shows what the previous one returned, so a tile does not vanish on a blip. */

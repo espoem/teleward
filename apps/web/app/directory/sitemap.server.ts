@@ -5,7 +5,7 @@ import { directoryPath } from './seo';
 import type { IdPage } from './types';
 
 /** The sitemap protocol allows 50 000 URLs per file. */
-export const MAX_URLS_PER_FILE = 50_000;
+const MAX_URLS_PER_FILE = 50_000;
 
 export interface SitemapSource {
 	/** Number of providers in the directory. */

@@ -73,7 +73,7 @@ const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
 /** The patient books a Slot and arrives; returns the Appointment id. */
 /** A 409 whose problem body names the `slot-taken` code: the only answer a retry with another Slot can fix. */
-export async function isSlotTaken(response: APIResponse): Promise<boolean> {
+async function isSlotTaken(response: APIResponse): Promise<boolean> {
 	if (response.status() !== 409) return false;
 	const body: unknown = await response.json().catch(() => undefined);
 	const errors = z.safeParse(SlotTakenBody, body);

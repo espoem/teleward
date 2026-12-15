@@ -15,7 +15,7 @@ describe('the kubernetes-smoke job', () => {
 
 	it('skips fork pull requests like the Trivy image job', () => {
 		expect(smoke).toContain(
-			"if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}",
+			"github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
 		);
 	});
 
@@ -65,6 +65,13 @@ describe('workflow permissions and release concurrency', () => {
 		expect(workflow).toMatch(/\npermissions:\n {2}contents: read\n\n/);
 		expect(job('checks')).toContain('actions: read');
 		expect(job('integration')).toContain('packages: read');
+	});
+
+	it('path-gates heavy PR jobs via changes and summarizes them in ci-gate', () => {
+		expect(workflow).toContain('\n  workflow_dispatch:\n');
+		expect(job('changes')).toContain('git diff --name-only');
+		expect(job('ci-gate')).toContain('if: always()');
+		expect(job('ci-gate')).toContain('needs.*.result');
 	});
 
 	it('keys the release publish by the resolved tag at job level', () => {

@@ -6,7 +6,7 @@ import { completeSignIn, getSession, signOut } from '~/auth';
 const ISSUER = 'http://localhost:4566/test-pool';
 const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-export function idTokenWith(claims: Record<string, unknown>, nonce: string): string {
+function idTokenWith(claims: Record<string, unknown>, nonce: string): string {
 	const now = Math.floor(Date.now() / 1000);
 	const payload = { iss: ISSUER, aud: 'test-client', sub: 'user-1', iat: now, exp: now + 600, nonce, ...claims };
 	return `${base64url({ alg: 'RS256', typ: 'JWT' })}.${base64url(payload)}.signature`;

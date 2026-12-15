@@ -17,7 +17,7 @@ export const PLACEHOLDERS = {
 	VITE_MEDIA_GATEWAY_URL: 'wss://runtime-config.invalid/VITE_MEDIA_GATEWAY_URL',
 } as const;
 
-export type RuntimeVariable = keyof typeof PLACEHOLDERS;
+type RuntimeVariable = keyof typeof PLACEHOLDERS;
 
 /** What may stand in a JavaScript string literal untouched: no quote, no backslash, no whitespace, no control character. */
 const SAFE_VALUE = /^[A-Za-z0-9._~:/?#@!$&()*+,;=%-]{1,2048}$/;
