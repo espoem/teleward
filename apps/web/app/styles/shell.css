@@ -578,11 +578,8 @@ a.nav-item[aria-current='page'] {
 }
 
 .directory-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: var(--space-4);
+	display: grid;
+	gap: var(--space-3);
 	padding-bottom: var(--space-4);
 	border-bottom: var(--border-width) solid var(--color-line);
 }
