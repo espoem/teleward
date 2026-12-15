@@ -11,6 +11,7 @@ const TILE_STATES = {
 	buffering: 'stateBuffering',
 	reconnecting: 'stateReconnecting',
 	offline: 'stateOffline',
+	unauthorized: 'stateUnauthorized',
 } as const;
 const VITALS = {
 	hr: 'vitalHr',

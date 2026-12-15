@@ -3,9 +3,10 @@ import { DEFAULT_RENDITION, type Rendition } from '@teleward/media-protocol';
 
 /**
  * Where a Stream is in its life, as the tile shows it. `buffering` is the first connection and a stall,
- * `reconnecting` is a lost connection that is being retried, `offline` means the gateway has no producer.
+ * `reconnecting` is a lost connection that is being retried, `offline` means the gateway has no producer,
+ * `unauthorized` means the gateway rejected the viewer token (401/403) and retrying stopped.
  */
-export type StreamStatus = 'buffering' | 'live' | 'reconnecting' | 'offline';
+export type StreamStatus = 'buffering' | 'live' | 'reconnecting' | 'offline' | 'unauthorized';
 
 export interface StreamState {
 	status: StreamStatus;
