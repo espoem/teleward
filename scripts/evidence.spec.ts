@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readRuns } from './lighthouse-summary.ts';
 import * as z from 'zod/mini';
 import {
@@ -67,21 +67,6 @@ function raiseNumbers(node: unknown): unknown {
 		return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, raiseNumbers(child)]));
 	}
 	return node;
-}
-
-/** The fastest of three runs of `parseFocusLog` on a text, so a busy machine does not fail a timing test. */
-function fastestParse(text: string): number {
-	return Math.min(
-		...Array.from({ length: 3 }, () => {
-			const started = performance.now();
-			try {
-				parseFocusLog(text);
-			} catch {
-				// A malformed or missing line is an error; only the time matters here.
-			}
-			return performance.now() - started;
-		}),
-	);
 }
 
 describe('renderFragment', () => {
@@ -204,12 +189,33 @@ describe('parseFocusLog', () => {
 		expect(() => parseFocusLog(wrong)).toThrow(/do not give the summary/);
 	});
 
-	it('scans a long line in time that grows with its length, not with its square', () => {
-		// A quadratic scan would take 16 times as long for 4 times the input; a linear one about 4 times.
-		for (const noise of [(n: number) => 'a'.repeat(n), (n: number) => `FOCUS_SWITCH_SAMPLES {${'} '.repeat(n / 2)}`]) {
-			expect(fastestParse(noise(4_000_000)) / fastestParse(noise(1_000_000))).toBeLessThan(10);
+	it('scans a long line once: no regex, one parse per marked line, work bounded by the input size', () => {
+		// Deterministic stand-in for a timing check: a quadratic or backtracking scan would show up as regex execution
+		// or as repeated passes over the line, not as wall-clock time that depends on how busy the runner is.
+		const regexUse = [vi.spyOn(RegExp.prototype, 'exec'), vi.spyOn(RegExp.prototype, Symbol.match)];
+		const parse = vi.spyOn(JSON, 'parse');
+		const indexOf = vi.spyOn(String.prototype, 'indexOf');
+		try {
+			for (const noise of [
+				(n: number) => 'a'.repeat(n),
+				(n: number) => `FOCUS_SWITCH_SAMPLES {${'} '.repeat(n / 2)}`,
+			]) {
+				parse.mockClear();
+				indexOf.mockClear();
+				try {
+					parseFocusLog(noise(100_000));
+				} catch {
+					// A malformed or missing line is an error; only the work done matters here.
+				}
+				// Two prefixes are searched on one line, and a marked line is parsed at most once.
+				expect(indexOf.mock.calls.length).toBeLessThanOrEqual(4);
+				expect(parse.mock.calls.length).toBeLessThanOrEqual(1);
+			}
+			for (const spy of regexUse) expect(spy).not.toHaveBeenCalled();
+		} finally {
+			vi.restoreAllMocks();
 		}
-	}, 60_000);
+	});
 
 	it('refuses a log without a line, with two lines for one browser, or with a malformed line', () => {
 		expect(() => parseFocusLog('nothing here')).toThrow(/no FOCUS_SWITCH_SAMPLES/);
