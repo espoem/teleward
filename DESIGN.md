@@ -147,6 +147,15 @@ The system is operational, not decorative. Saturated colour appears only where i
 
 The visual world was chosen by a blind council (Rack 96, Flowsheet 91, Night Chart 86; `log/prototypes.md`, "08 visual world"). The tokens module keeps it swappable.
 
+## V1-B Direction: Focus-First Night Desk
+
+User selection on the 5-variant and V1 iteration councils chose **V1-B (Focus-First Night Desk)** for Teleward's night-shift tele-ICU ergonomics:
+
+- **Night-desk dark-first palette:** Deep blue-black ground (`#0b1015`) and low-glare slate panels (`#121a22`) in dark theme, paired with `light-dark()` equivalents in `apps/web/app/styles/tokens.css` so both light and dark themes pass WCAG 2.2 AA contrast (`tokens.test.ts`).
+- **Focus-First Ward Layout (PR-S5):** A single prominent 720p Focus stage above a calm horizontal 360p Bed dock, with zero permanent sidebars (slide-over drawer for Alerts, WaitingRoom, and FHIR R4 Observations).
+- **Critical-Alert Visibility Invariant:** Unacknowledged **Critical** alerts must always surface a persistent, non-hiding top-strip indicator or banner even when the slide-over drawer is closed, using WCAG AA contrast and a Not-Colour-Alone shape (triangle) plus text label.
+- **Calm Entry & Public Directory (PR #1):** The sign-in surface (`routes/home.tsx`) and bilingual public Directory (`routes/directory/index.tsx`, `routes/directory/detail.tsx`) share the same quiet hierarchy, with local-dev role onboarding hints strictly gated behind `import.meta.env.DEV`.
+
 **Key Characteristics:**
 
 - One graphite shell (the rail) in both themes; the page around it is cool white or deep blue-black.

@@ -65,9 +65,19 @@ export default function DirectoryIndex() {
 	const itemUrl = (id: string) => `${baseUrl}${directoryPath(locale, id)}`;
 	return (
 		<main className="directory">
-			<h1>{t.directoryTitle}</h1>
-			<LanguageSwitch path={(target) => directoryPath(target)} />
-			<Form method="get" className="directory-search">
+			<header className="directory-head">
+				<div>
+					<h1>{t.directoryTitle}</h1>
+					<p className="directory-sub">{t.directorySubtitle}</p>
+				</div>
+				<nav className="directory-nav" aria-label={t.directoryNavLabel}>
+					<LanguageSwitch path={(target) => directoryPath(target)} />
+					<Link to="/" className="btn entry-link">
+						{t.directorySignInLink}
+					</Link>
+				</nav>
+			</header>
+			<Form method="get" className="directory-search" role="search" aria-label={t.directorySearchLabel}>
 				<input
 					type="search"
 					name="q"
@@ -96,12 +106,14 @@ export default function DirectoryIndex() {
 					{t.directorySearchButton}
 				</button>
 			</Form>
-			<p>{t.directoryTotal(page.total)}</p>
-			{page.items.length === 0 ? <p>{t.directoryNoResults}</p> : null}
+			<p className="directory-total">{t.directoryTotal(page.total)}</p>
+			{page.items.length === 0 ? <p className="directory-empty">{t.directoryNoResults}</p> : null}
 			<ul className="directory-list">
 				{page.items.map((item) => (
-					<li key={item.id}>
-						<Link to={directoryPath(locale, item.id)}>{item.name}</Link>
+					<li key={item.id} className="directory-card">
+						<Link to={directoryPath(locale, item.id)} className="directory-card-link">
+							{item.name}
+						</Link>
 						<span className="directory-meta">{item.providerType}</span>
 					</li>
 				))}
@@ -109,6 +121,7 @@ export default function DirectoryIndex() {
 			{page.nextCursor ? (
 				<Link
 					rel="next"
+					className="btn entry-link directory-next"
 					to={{
 						search: new URLSearchParams({
 							...(q ? { q } : {}),

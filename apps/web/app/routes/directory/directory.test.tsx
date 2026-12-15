@@ -261,4 +261,28 @@ describe('list page, server-rendered', () => {
 			href: 'https://teleward.test/en/directory',
 		});
 	});
+
+	it('renders accessible search, navigation, sign-in entry, and NRPZS attribution landmarks', async () => {
+		vi.stubGlobal('fetch', async () => json(page));
+		const { html, status } = await render(':lang/directory', 'http://localhost:5173/en/directory', indexRoute);
+		expect(status).toBe(200);
+		expect(html).toContain('role="search"');
+		expect(html).toContain('aria-label="Directory navigation"');
+		expect(html).toContain('href="/"');
+		expect(html).toContain('Clinician &amp; patient sign in');
+		expect(html).toContain('CC BY 4.0');
+	});
+
+	it('refuses non-http(s) provider website schemes on the detail page', async () => {
+		vi.stubGlobal('fetch', async () =>
+			json({ ...provider, contacts: { ...provider.contacts, website: 'javascript:alert(1)' } }),
+		);
+		const { html, status } = await render(
+			':lang/directory/:id',
+			`http://localhost:5173/en/directory/${provider.id}`,
+			detailRoute,
+		);
+		expect(status).toBe(200);
+		expect(html).not.toContain('href="javascript:');
+	});
 });

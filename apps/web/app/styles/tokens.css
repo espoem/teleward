@@ -14,17 +14,17 @@
 	color-scheme: light dark;
 
 	/* Surfaces */
-	--color-ground: light-dark(#f4f7fa, #0f161c);
-	--color-surface: light-dark(#ffffff, #17202a);
-	--color-line: light-dark(#c9d4de, #2c3945); /* decorative dividers only */
+	--color-ground: light-dark(#f4f7fa, #0b1015);
+	--color-surface: light-dark(#ffffff, #121a22);
+	--color-line: light-dark(#c9d4de, #26323e); /* decorative dividers only */
 	--color-line-strong: light-dark(#6b7885, #8896a3); /* control and tile boundaries: >= 3:1 */
 
 	/* Ink */
 	--color-ink: light-dark(#12202b, #e8eef3);
-	--color-ink-2: light-dark(#44566a, #a3b2bf);
+	--color-ink-2: light-dark(#44566a, #9fb0c0);
 
 	/* Rail: graphite in both themes */
-	--color-rail: light-dark(#1f262d, #0a0f14);
+	--color-rail: light-dark(#1f262d, #070a0e);
 	--color-rail-ink: light-dark(#e6ecf1, #e6ecf1);
 	--color-rail-ink-2: light-dark(#a9b6c2, #a9b6c2);
 	--color-rail-line: light-dark(#36424d, #26323c);
