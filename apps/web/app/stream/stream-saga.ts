@@ -35,11 +35,14 @@ export const defaultStreamDeps: StreamDeps = {
 	healthyAfterMs: 5000,
 };
 
+/** WebSocket close codes that indicate auth/scope rejection (401/403/Policy Violation) and must not retry silently. */
+const UNAUTHORIZED_CLOSE_CODES = new Set([1008, 4401, 4403]);
+
 type SocketEvent =
 	| { kind: 'message'; message: ViewerMessage }
 	| { kind: 'media'; bytes: Uint8Array }
 	| { kind: 'player'; event: PlayerEvent }
-	| { kind: 'closed' };
+	| { kind: 'closed'; code: number };
 
 /**
  * Opens the viewer WebSocket. The access token travels as a subprotocol, not in the URL, so it never reaches a
@@ -65,9 +68,9 @@ function connect(
 			const message = decodeViewerMessage(data);
 			if (message) emit({ kind: 'message', message });
 		});
-		socket.addEventListener('close', () => {
+		socket.addEventListener('close', (event: CloseEvent) => {
 			connection.end();
-			emit({ kind: 'closed' });
+			emit({ kind: 'closed', code: event.code });
 		});
 		const unsubscribe = player.subscribe((event) => emit({ kind: 'player', event }));
 		return () => {
@@ -88,7 +91,7 @@ function* viewSession(
 	token: string,
 	video: HTMLVideoElement,
 	attempt: number,
-	outcome: { playedAt?: number },
+	outcome: { playedAt?: number; unauthorized?: boolean },
 ) {
 	const report = (status: StreamStatus) => put(statusChanged({ ...feed, status, attempt }));
 	let player: Player | undefined;
@@ -99,7 +102,10 @@ function* viewSession(
 		channel = yield call(connect, deps, feed, token, player);
 		while (true) {
 			const event: SocketEvent = yield take(channel!);
-			if (event.kind === 'closed') return;
+			if (event.kind === 'closed') {
+				if (UNAUTHORIZED_CLOSE_CODES.has(event.code)) outcome.unauthorized = true;
+				return;
+			}
 			if (event.kind === 'media') player.append(event.bytes);
 			else if (event.kind === 'message' && event.message.type === 'stream') {
 				player.reset(event.message.codec);
@@ -134,11 +140,15 @@ function* keepStreamPlaying(deps: StreamDeps, feed: FeedRef) {
 		}
 		// A failure inside one session (a rejected append, a player that cannot be created) ends that session only.
 		// The loop below still backs off and reconnects. Cancelling the watch is not an exception and passes through.
-		const outcome: { playedAt?: number } = {};
+		const outcome: { playedAt?: number; unauthorized?: boolean } = {};
 		try {
 			yield call(viewSession, deps, feed, token, video, attempt, outcome);
 		} catch (error) {
 			console.error('The Stream session failed; reconnecting.', error);
+		}
+		if (outcome.unauthorized) {
+			yield put(statusChanged({ ...feed, status: 'unauthorized', attempt }));
+			return;
 		}
 		// A Stream that played for a while before its session failed was healthy, so the backoff starts over. One that
 		// plays a moment and fails again (a cached GOP that decodes once and then errors) keeps backing off.

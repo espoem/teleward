@@ -17,7 +17,7 @@ export interface PatientTileProps {
  * What the clinician sees of the patient's camera. The patient is the producer, so "offline" has two meanings the
  * clinician must tell apart: the camera never came (waiting) and the camera was there and went (lost).
  */
-export type PatientView = 'waiting' | 'lost' | 'live' | 'buffering' | 'reconnecting';
+export type PatientView = 'waiting' | 'lost' | 'live' | 'buffering' | 'reconnecting' | 'unauthorized';
 
 export function patientView(status: StreamStatus, wasLive: boolean): PatientView {
 	if (status !== 'offline') return status;
@@ -56,6 +56,7 @@ export function PatientTile({ streamId, focused = false, focusControl }: Patient
 		live: t.patientTileNoteLive,
 		buffering: t.patientTileNoteBuffering,
 		reconnecting: t.patientTileNoteReconnecting,
+		unauthorized: t.tileNoteUnauthorized,
 	};
 	return (
 		<article

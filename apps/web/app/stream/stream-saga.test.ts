@@ -394,4 +394,13 @@ describe('the stream saga', () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(requests).toHaveLength(0);
 	});
+
+	it.each([1008, 4401, 4403])('marks the stream unauthorized and stops retrying on close code %d', async (code) => {
+		await watch();
+		sockets[0]!.close(code, 'unauthorized');
+		await until(() => status().status === 'unauthorized', 'unauthorized');
+		// Backoff maxDelay is 10ms in this test suite; waiting 100ms proves the retry loop terminated.
+		await sleep(100);
+		expect(requests).toHaveLength(1);
+	});
 });

@@ -179,3 +179,8 @@ export const selectAlerts = createSelector(
 );
 export const selectOpenAlertCount = (state: State): number =>
 	Object.values(state.monitoring.alerts).filter((alert) => !alert.acknowledgedAt).length;
+
+/** Unacknowledged Critical alerts, newest first — always surfaced in the persistent top strip (V1-B invariant). */
+export const selectOpenCriticalAlerts = createSelector(selectAlerts, (alerts): AlertView[] =>
+	alerts.filter((alert) => alert.acknowledgedAt === null && alert.severity === 'critical'),
+);
