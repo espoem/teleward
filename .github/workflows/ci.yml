@@ -36,6 +36,7 @@ jobs:
       kubernetes: ${{ steps.filter.outputs.kubernetes }}
       aws_deploy: ${{ steps.filter.outputs.aws_deploy }}
       api_image: ${{ steps.filter.outputs.api_image }}
+      zizmor: ${{ steps.filter.outputs.zizmor }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -51,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           all_true() {
-            for k in integration floci e2e media_e2e webcam_e2e fhir lighthouse kubernetes aws_deploy api_image; do
+            for k in integration floci e2e media_e2e webcam_e2e fhir lighthouse kubernetes aws_deploy api_image zizmor; do
               echo "${k}=true" >> "$GITHUB_OUTPUT"
             done
           }
@@ -64,7 +65,10 @@ jobs:
             exit 1
           fi
           changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
-          shared='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|nx\.json|tsconfig.*\.json|mise\.toml|mise\.lock|compose\.yaml|\.github/workflows/ci\.yml|\.github/actions/)'
+          shared='^(package\.json|pnpm-workspace\.yaml|nx\.json|tsconfig.*\.json|mise\.toml|mise\.lock|\.github/workflows/ci\.yml|\.github/actions/)'
+          if printf '%s\n' "$changed" | grep -Eq '^pnpm-lock\.yaml$' && ! printf '%s\n' "$changed" | grep -Eq '(^|/)package\.json$'; then
+            shared='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|nx\.json|tsconfig.*\.json|mise\.toml|mise\.lock|\.github/workflows/ci\.yml|\.github/actions/)'
+          fi
           emit() {
             local key="$1"
             local pattern="$2"
@@ -74,16 +78,26 @@ jobs:
               echo "${key}=false" >> "$GITHUB_OUTPUT"
             fi
           }
-          emit integration '^(apps/(api|functions|media-gateway)/|packages/)'
+          emit_exact() {
+            local key="$1"
+            local pattern="$2"
+            if printf '%s\n' "$changed" | grep -Eq "$pattern"; then
+              echo "${key}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${key}=false" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          emit integration '^(compose\.yaml|apps/(api|functions|media-gateway)/|packages/)'
           emit floci '^(compose\.yaml|scripts/(floci-probe|cognito-bootstrap)|apps/(api|functions|web-e2e)/|infra/)'
-          emit e2e '^(apps/(api|web|web-e2e)/|packages/|scripts/(cognito-bootstrap|seed-demo-patient|install-playwright-browsers))'
-          emit media_e2e '^(apps/(media-gateway|stream-sim|web|web-e2e)/|packages/(media-protocol|monitoring-protocol|ffmpeg|identity|runtime|domain)/|scripts/(cognito-bootstrap|install-playwright-browsers))'
-          emit webcam_e2e '^(apps/(api|media-gateway|web|web-e2e)/|packages/|scripts/(cognito-bootstrap|seed-demo-patient|install-playwright-browsers))'
-          emit fhir '^(apps/api/|packages/(domain|scheduling-protocol)/|scripts/fhir-validate\.sh)'
-          emit lighthouse '^(apps/(api|web)/|packages/|lighthouse/|scripts/lighthouse-summary\.ts)'
+          emit e2e '^(compose\.yaml|apps/(api|web|web-e2e)/|packages/|scripts/(cognito-bootstrap|seed-demo-patient|install-playwright-browsers))'
+          emit media_e2e '^(compose\.yaml|apps/(media-gateway|stream-sim|web|web-e2e)/|packages/(media-protocol|monitoring-protocol|ffmpeg|identity|runtime|domain)/|scripts/(cognito-bootstrap|install-playwright-browsers))'
+          emit webcam_e2e '^(compose\.yaml|apps/(api|media-gateway|web|web-e2e)/|packages/|scripts/(cognito-bootstrap|seed-demo-patient|install-playwright-browsers))'
+          emit_exact fhir '^(apps/api/|packages/(domain|scheduling-protocol)/|scripts/fhir-validate\.sh|mise\.(toml|lock)|\.github/workflows/ci\.yml)'
+          emit lighthouse '^(compose\.yaml|apps/(api|web)/|packages/|lighthouse/|scripts/lighthouse-summary\.ts)'
           emit kubernetes '^(apps/|packages/|deploy/|scripts/k8s-)'
           emit aws_deploy '^(infra/|scripts/aws-|apps/(api|functions|web|media-gateway|stream-sim)/|packages/|deploy/)'
           emit api_image '^(apps/api/|packages/|deploy/api\.Dockerfile|scripts/api-image-migrations\.sh)'
+          emit_exact zizmor '^(\.github/|mise\.(toml|lock))'
 
   checks:
     name: lint, typecheck, test, build
@@ -286,6 +300,8 @@ jobs:
 
   zizmor:
     name: zizmor
+    needs: changes
+    if: ${{ needs.changes.outputs.zizmor == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -13,25 +13,116 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  codeql:
-    name: CodeQL (${{ matrix.language }})
+  changes:
+    name: detect security paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codeql_js: ${{ steps.filter.outputs.codeql_js }}
+      codeql_actions: ${{ steps.filter.outputs.codeql_actions }}
+      dependency_review: ${{ steps.filter.outputs.dependency_review }}
+      trivy_fs: ${{ steps.filter.outputs.trivy_fs }}
+      trivy_image: ${{ steps.filter.outputs.trivy_image }}
+      trivy_services: ${{ steps.filter.outputs.trivy_services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            for k in codeql_js codeql_actions dependency_review trivy_fs trivy_image; do
+              echo "${k}=true" >> "$GITHUB_OUTPUT"
+            done
+            echo "trivy_services=api web media-gateway stream-sim" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::base/head SHA must be 40 lowercase hex characters"
+            exit 1
+          fi
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          emit() {
+            local key="$1"
+            local pattern="$2"
+            if printf '%s\n' "$changed" | grep -Eq "$pattern"; then
+              echo "${key}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${key}=false" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          emit codeql_js '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$|package\.json|pnpm-lock\.yaml|\.github/workflows/security\.yml'
+          emit codeql_actions '^\.github/'
+          emit dependency_review 'package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|Dockerfile|compose\.yaml|mise\.(toml|lock)|^\.github/workflows/'
+          emit trivy_fs 'package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|Dockerfile|compose\.yaml|mise\.(toml|lock)|^deploy/|^infra/|\.trivyignore|^\.github/workflows/security\.yml'
+
+          all_services="api web media-gateway stream-sim"
+          trivy_services=""
+          if printf '%s\n' "$changed" | grep -Eq '^(package\.json$|pnpm-workspace\.yaml$|packages/|\.trivyignore$|\.github/workflows/security\.yml$)'; then
+            trivy_services="$all_services"
+          elif printf '%s\n' "$changed" | grep -Eq '^pnpm-lock\.yaml$' && ! printf '%s\n' "$changed" | grep -Eq '(^|/)package\.json$'; then
+            trivy_services="$all_services"
+          else
+            for svc in api web media-gateway stream-sim; do
+              if printf '%s\n' "$changed" | grep -Eq "^(apps/${svc}/|deploy/${svc}\.Dockerfile$)" || { [[ "$svc" == "web" ]] && printf '%s\n' "$changed" | grep -Eq '^deploy/web-runtime-config\.ts$'; }; then
+                trivy_services="${trivy_services:+${trivy_services} }${svc}"
+              fi
+            done
+          fi
+          echo "trivy_services=${trivy_services}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$trivy_services" ]]; then
+            echo "trivy_image=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "trivy_image=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  codeql-js:
+    name: CodeQL (javascript-typescript)
+    needs: changes
+    if: ${{ needs.changes.outputs.codeql_js == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read # checkout the repository
       security-events: write # upload SARIF results
       actions: read # read workflow metadata for CodeQL
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [javascript-typescript, actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          languages: ${{ matrix.language }}
+          languages: javascript-typescript
+      - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+  codeql-actions:
+    name: CodeQL (actions)
+    needs: changes
+    if: ${{ needs.changes.outputs.codeql_actions == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout the repository
+      security-events: write # upload SARIF results
+      actions: read # read workflow metadata for CodeQL
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: actions
       - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
@@ -39,7 +130,8 @@ jobs:
   # fails with HTTP 403 "Dependency review is not supported on this repository"; see docs/adr/0004-supply-chain-and-release.md.
   dependency-review:
     name: dependency review
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.dependency_review == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -74,6 +166,8 @@ jobs:
 
   trivy-fs:
     name: Trivy filesystem scan
+    needs: changes
+    if: ${{ needs.changes.outputs.trivy_fs == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -103,9 +197,10 @@ jobs:
 
   trivy-image:
     name: Trivy image scan (all application images)
+    needs: changes
     # The image build reads @espoem/proxyloom-contracts from GitHub Packages, and a fork pull request gets no
     # token for it, so forks skip this scan. The filesystem scan above still gates them.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.trivy_image == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -123,16 +218,21 @@ jobs:
           # Reaches the builds only as a BuildKit secret. Same fallback as every other job: GH_PACKAGES_TOKEN when
           # set (the package's access list names a token, not this repository), otherwise GITHUB_TOKEN.
           NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] the job runs only for same-repo events
+          TRIVY_SERVICES: ${{ needs.changes.outputs.trivy_services }}
         run: |
-          for service in api web media-gateway stream-sim; do
+          read -ra services <<< "$TRIVY_SERVICES"
+          for service in "${services[@]}"; do
             docker build -f "deploy/${service}.Dockerfile" \
               --secret id=npm_token,env=NODE_AUTH_TOKEN \
               -t "teleward-${service}:local" .
           done
       - name: Scan each image
+        env:
+          TRIVY_SERVICES: ${{ needs.changes.outputs.trivy_services }}
         run: |
           trivy --version
-          for service in api web media-gateway stream-sim; do
+          read -ra services <<< "$TRIVY_SERVICES"
+          for service in "${services[@]}"; do
             echo "== teleward-${service}:local =="
             trivy image \
               --severity HIGH,CRITICAL \
