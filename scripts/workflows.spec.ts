@@ -91,9 +91,7 @@ describe('the Trivy image scan', () => {
 	});
 
 	it('prints the Trivy version once, before the per-image loop', () => {
-		const loop = security.indexOf(
-			'for service in api web media-gateway stream-sim; do\n            echo "== teleward-',
-		);
+		const loop = security.indexOf('for service in "${services[@]}"; do\n            echo "== teleward-');
 		expect(loop).toBeGreaterThan(0);
 		expect(security.split('trivy --version')).toHaveLength(2);
 		expect(security.indexOf('trivy --version')).toBeLessThan(loop);
