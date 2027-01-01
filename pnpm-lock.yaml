@@ -507,11 +507,11 @@ importers:
   apps/web:
     dependencies:
       '@fontsource/barlow':
-        specifier: 6.0.3
-        version: 6.0.3
+        specifier: 6.0.2
+        version: 6.0.2
       '@fontsource/barlow-condensed':
-        specifier: 6.0.3
-        version: 6.0.3
+        specifier: 6.0.2
+        version: 6.0.2
       '@fontsource/ibm-plex-mono':
         specifier: 6.0.2
         version: 6.0.2
@@ -1918,11 +1918,11 @@ packages:
   '@fastify/busboy@3.2.6':
     resolution: {integrity: sha512-UPXdyAMbz/gNvjS8HONpJR2TDaHM3wQKMtSRPFkoh2LTeRRtnm+ICVYKgBYkTwlPOVzDNynOd34EH8qapwfelQ==}
 
-  '@fontsource/barlow-condensed@6.0.3':
-    resolution: {integrity: sha512-N+JrbvmAb0NXpzqQCAUkpctlxi6Fp25N2rQViTK1d0NXlOdZFp0LXoH2CTWFr9DtueQFjCmvcUZmMLyCd5UwRA==}
+  '@fontsource/barlow-condensed@6.0.2':
+    resolution: {integrity: sha512-aUEP1DM6ot/sG3wNwPseY0nNSoxZgDehH8K1sCXFWqEGJ1J+7gk0hLI5QIbjhGOAiVHTlweMaEtqg1ZpJamwKQ==}
 
-  '@fontsource/barlow@6.0.3':
-    resolution: {integrity: sha512-DVkUetD3slQLseYrYFH4BI5mp4H/arp/QukwsiwIFWK1txsY9YEhbHSJgezjmcqzJ0AJyLK3bUR/8rMqRCOJ+g==}
+  '@fontsource/barlow@6.0.2':
+    resolution: {integrity: sha512-nHV8hCo9bT3QlJ6Ds6bC1jmGmfBpj12T3zqDV/4wY/ZERx/KsIjndzZtlBUSqEUuLHGyu7GkvqHOH1ypLS08tQ==}
 
   '@fontsource/ibm-plex-mono@6.0.2':
     resolution: {integrity: sha512-V/9XUpu/iwziyfqqoXkUIaj5ZtlEqXOazKImPg9WSL2vlx4GK1zUhSgnquJuv8S4f+FGAl9YdQCBsa16OR0sig==}
@@ -8159,9 +8159,9 @@ snapshots:
 
   '@fastify/busboy@3.2.6': {}
 
-  '@fontsource/barlow-condensed@6.0.3': {}
+  '@fontsource/barlow-condensed@6.0.2': {}
 
-  '@fontsource/barlow@6.0.3': {}
+  '@fontsource/barlow@6.0.2': {}
 
   '@fontsource/ibm-plex-mono@6.0.2': {}
 
