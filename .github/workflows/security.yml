@@ -55,7 +55,7 @@ jobs:
           emit() {
             local key="$1"
             local pattern="$2"
-            if printf '%s\n' "$changed" | grep -Eq "$pattern"; then
+            if grep -Eq "$pattern" <<< "$changed"; then
               echo "${key}=true" >> "$GITHUB_OUTPUT"
             else
               echo "${key}=false" >> "$GITHUB_OUTPUT"
@@ -63,18 +63,18 @@ jobs:
           }
           emit codeql_js '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$|package\.json|pnpm-lock\.yaml|\.github/workflows/security\.yml'
           emit codeql_actions '^\.github/'
-          emit dependency_review 'package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|Dockerfile|compose\.yaml|mise\.(toml|lock)|^\.github/workflows/'
-          emit trivy_fs 'package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|Dockerfile|compose\.yaml|mise\.(toml|lock)|^deploy/|^infra/|\.trivyignore|^\.github/workflows/security\.yml'
+          emit dependency_review 'package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|Dockerfile|compose\.yaml|mise\.(toml|lock)|^\.github/workflows/'
+          emit trivy_fs 'package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.dockerignore|Dockerfile|compose\.yaml|mise\.(toml|lock)|^deploy/|^infra/|\.trivyignore|^\.github/workflows/security\.yml'
 
           all_services="api web media-gateway stream-sim"
           trivy_services=""
-          if printf '%s\n' "$changed" | grep -Eq '^(package\.json$|pnpm-workspace\.yaml$|packages/|\.trivyignore$|\.github/workflows/security\.yml$)'; then
+          if grep -Eq '^(package\.json$|pnpm-workspace\.yaml$|packages/|\.trivyignore$|\.github/workflows/security\.yml$|\.npmrc$|\.dockerignore$|nx\.json$|tsconfig.*\.json$)' <<< "$changed"; then
             trivy_services="$all_services"
-          elif printf '%s\n' "$changed" | grep -Eq '^pnpm-lock\.yaml$' && ! printf '%s\n' "$changed" | grep -Eq '(^|/)package\.json$'; then
+          elif grep -Eq '^pnpm-lock\.yaml$' <<< "$changed" && ! grep -Eq '(^|/)package\.json$' <<< "$changed"; then
             trivy_services="$all_services"
           else
             for svc in api web media-gateway stream-sim; do
-              if printf '%s\n' "$changed" | grep -Eq "^(apps/${svc}/|deploy/${svc}\.Dockerfile$)" || { [[ "$svc" == "web" ]] && printf '%s\n' "$changed" | grep -Eq '^deploy/web-runtime-config\.ts$'; }; then
+              if grep -Eq "^(apps/${svc}/|deploy/${svc}\.Dockerfile$)" <<< "$changed" || { [[ "$svc" == "web" ]] && grep -Eq '^deploy/web-runtime-config\.ts$' <<< "$changed"; }; then
                 trivy_services="${trivy_services:+${trivy_services} }${svc}"
               fi
             done
@@ -241,3 +241,34 @@ jobs:
               --exit-code 1 \
               "teleward-${service}:local"
           done
+
+  security-gate:
+    name: security gate
+    needs:
+      - changes
+      - codeql-js
+      - codeql-actions
+      - dependency-review
+      - gitleaks
+      - trivy-fs
+      - trivy-image
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify all executed security jobs succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::changes job did not succeed ($CHANGES_RESULT): $RESULTS"
+            exit 1
+          fi
+          if grep -Eq '"(failure|cancelled)"' <<< "$RESULTS"; then
+            echo "::error::One or more security jobs failed or were cancelled: $RESULTS"
+            exit 1
+          fi
+          echo "All executed security jobs passed (skipped path-gated jobs allowed): $RESULTS"
